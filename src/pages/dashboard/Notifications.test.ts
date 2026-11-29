@@ -34,4 +34,10 @@ describe('notification visibility', () => {
     expect(safeNotificationRoute({ ...notification('listing.published', 'listing_changes'), navigation: { route: '/messages/\u0001conversation' } })).toBeNull();
     expect(safeNotificationRoute({ ...notification('listing.published', 'listing_changes'), navigation: { publicReference: 'RTQ-PROP-ABC123' } })).toBe('/properties/RTQ-PROP-ABC123');
   });
+  it('opens a server-provided Admin retention-review deep link as an internal route', () => {
+    expect(safeNotificationRoute({
+      ...notification('data_retention.review_required', 'legal'),
+      navigation: { route: '/admin/data-retention-suggestions/suggestion-123' },
+    })).toBe('/admin/data-retention-suggestions/suggestion-123');
+  });
 });

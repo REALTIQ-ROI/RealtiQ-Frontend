@@ -21,6 +21,7 @@ const navLinks = [
   { to: '/dashboard/admin/manage-users', label: 'Manage Users', icon: 'group', capability: 'accounts.read' },
   { to: '/dashboard/admin/kyc', label: 'KYC Review', icon: 'verified_user', capability: 'verification.read' },
   { to: '/dashboard/admin/data-protection-execution', label: 'Privacy Execution', icon: 'privacy_tip', capability: 'privacy.read' },
+  { to: '/admin/data-retention-suggestions', label: 'Data Retention Reviews', icon: 'manage_history', capability: 'privacy.read' },
   { to: '/dashboard/admin/legal-holds', label: 'Legal Holds', icon: 'gavel', capability: 'legal_holds.read' },
   { to: '/dashboard/admin/staff-access-changes', label: 'Staff Access', icon: 'admin_panel_settings', capability: 'staff.access.manage' },
   { to: '/dashboard/admin/manage-inquiries', label: 'Inquiries', icon: 'mail', capability: 'support.read' },

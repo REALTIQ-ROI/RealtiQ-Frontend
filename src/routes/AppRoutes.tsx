@@ -119,6 +119,7 @@ import AdminEscrowDisputes from '../pages/dashboard/Admin/AdminEscrowDisputes';
 import AdminEscrowDisputeDetails from '../pages/dashboard/Admin/AdminEscrowDisputeDetails';
 import KycManagement from '../pages/dashboard/Admin/KycManagement';
 import AdminDataProtectionExecution from '../pages/dashboard/Admin/AdminDataProtectionExecution';
+import DataRetentionSuggestions from '../pages/dashboard/Admin/DataRetentionSuggestions';
 import EscrowList from '../pages/dashboard/Escrow/EscrowList';
 import EscrowDetails from '../pages/dashboard/Escrow/EscrowDetails';
 import CreateEscrow from '../pages/dashboard/Escrow/CreateEscrow';
@@ -390,6 +391,11 @@ const AppRoutes = () => {
             <Route path='/dashboard/admin/landlord-details/:id' element={adminPage('accounts.read', <LandlordDetails />)} />
             <Route path="/dashboard/admin/kyc" element={adminPage('verification.read', <KycManagement />)} />
             <Route path="/dashboard/admin/data-protection-execution" element={adminPage('privacy.read', <AdminDataProtectionExecution />)} />
+            <Route path="/dashboard/admin/data-retention-suggestions" element={adminPage('privacy.read', <DataRetentionSuggestions />, true)} />
+            <Route path="/dashboard/admin/data-retention-suggestions/:id" element={adminPage('privacy.read', <DataRetentionSuggestions />, true)} />
+            {/* Notification links use the shorter /admin URL; keep it protected by the same access boundary. */}
+            <Route path="/admin/data-retention-suggestions" element={adminPage('privacy.read', <DataRetentionSuggestions />, true)} />
+            <Route path="/admin/data-retention-suggestions/:id" element={adminPage('privacy.read', <DataRetentionSuggestions />, true)} />
             <Route path="/dashboard/admin/title-verifications" element={adminPage('title_verification.read', <TitleVerificationReview />)} />
             <Route path="/admin/kyc" element={adminPage('verification.read', <KycManagement />)} />
             <Route path="/dashboard/admin/featured" element={adminPage('marketing.manage', <FeaturedListings />)} />
