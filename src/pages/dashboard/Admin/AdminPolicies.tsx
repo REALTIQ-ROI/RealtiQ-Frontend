@@ -19,11 +19,13 @@ import {
   type AdminPolicySnapshot,
   type AdminPolicyValue,
   type PrepareAdminPolicyRevisionInput,
+  type EffectiveRetentionPeriod,
 } from '../../../services/adminPolicyService';
 import {
   adminPolicyKeys,
   getAdminPolicyCategories,
   getAdminPolicyMetadata,
+  retentionPeriodFields,
 } from '../../../services/adminPolicyRegistry';
 import {
   createPolicyDraft,
@@ -147,6 +149,48 @@ const validationMessages = (error: unknown): string[] => {
 };
 
 const draftSignature = (draft: EditorDraft) => JSON.stringify(draft);
+const retentionModesKey = '__retentionPeriodModes';
+const retentionInputsKey = '__retentionPeriodInputs';
+type RetentionPeriodMode = 'environment' | 'console';
+
+const effectiveRetentionPeriodsReady = (periods: EffectiveRetentionPeriod[] | undefined) =>
+  Array.isArray(periods) && retentionPeriodFields.every(({ key }) => {
+    const period = periods.find((item) => item.key === key);
+    return Boolean(period && period.unit === 'days'
+      && ['database', 'environment'].includes(period.source)
+      && Number.isInteger(period.value) && period.value >= 1 && period.value <= 36500
+      && Number.isInteger(period.environmentDefault) && period.environmentDefault >= 1 && period.environmentDefault <= 36500
+      && typeof period.environmentVariable === 'string' && period.environmentVariable.length > 0);
+  });
+
+const createPolicyEditorDraft = (policyKey: AdminPolicyKey, fields: ReturnType<typeof getAdminPolicyMetadata>['fields'], policy?: AdminPolicySnapshot): EditorDraft => {
+  const value = createPolicyDraft(fields, policy?.value ?? null);
+  if (policyKey === 'retention') {
+    const policyValue = isObject(policy?.value) ? policy.value : {};
+    const modes: Record<string, RetentionPeriodMode> = {};
+    const inputs: Record<string, string> = {};
+    for (const { key } of retentionPeriodFields) {
+      const effective = policy?.effectiveRetentionPeriods?.find((item) => item.key === key);
+      modes[key] = effective?.source === 'database' ? 'console' : 'environment';
+      const persisted = policyValue[key];
+      const input = typeof persisted === 'number' ? persisted : effective?.value;
+      inputs[key] = typeof input === 'number' ? String(input) : '';
+    }
+    value[retentionModesKey] = modes;
+    value[retentionInputsKey] = inputs;
+  }
+  return { value, reason: '' };
+};
+
+const retentionModeFor = (draft: Record<string, unknown>, key: string): RetentionPeriodMode => {
+  const modes = isObject(draft[retentionModesKey]) ? draft[retentionModesKey] : {};
+  return modes[key] === 'console' ? 'console' : 'environment';
+};
+
+const retentionInputFor = (draft: Record<string, unknown>, key: string): string => {
+  const inputs = isObject(draft[retentionInputsKey]) ? draft[retentionInputsKey] : {};
+  return typeof inputs[key] === 'string' ? inputs[key] as string : '';
+};
 
 interface PolicyEditorProps {
   policyKey: AdminPolicyKey;
@@ -178,10 +222,21 @@ const PolicyEditor = ({
     ? (mapConfig?.supportedProviders ?? []).filter((provider) => hasMapCredential(provider.id))
     : [];
   const mapProviderOptions = availableMapProviders.map((provider) => ({ value: provider.id, label: provider.label }));
-  const [draft, setDraft] = useState<EditorDraft>(() => ({ value: createPolicyDraft(metadata.fields, policy?.value ?? null), reason: '' }));
+  const [draft, setDraft] = useState<EditorDraft>(() => createPolicyEditorDraft(policyKey, metadata.fields, policy));
   const [formError, setFormError] = useState<string | null>(null);
   const baseline = useRef(draftSignature(draft));
   const [dirty, setDirty] = useState(false);
+  const policyFingerprint = policy ? JSON.stringify({ revision: policy.revision, state: policy.state, value: policy.value, effectiveRetentionPeriods: policy.effectiveRetentionPeriods }) : null;
+  const initializedPolicyFingerprint = useRef(policyFingerprint);
+
+  useEffect(() => {
+    if (!policy || !policyFingerprint || initializedPolicyFingerprint.current === policyFingerprint) return;
+    initializedPolicyFingerprint.current = policyFingerprint;
+    if (draftSignature(draft) !== baseline.current) return;
+    const next = createPolicyEditorDraft(policyKey, metadata.fields, policy);
+    baseline.current = draftSignature(next);
+    setDraft(next);
+  }, [draft, metadata.fields, policy, policyFingerprint, policyKey]);
 
   useEffect(() => {
     const nextDirty = draftSignature(draft) !== baseline.current;
@@ -248,8 +303,47 @@ const PolicyEditor = ({
     setFormError(null);
   };
 
+  const updateRetentionChoice = (key: string, mode: RetentionPeriodMode) => {
+    setDraft((current) => {
+      const modes = isObject(current.value[retentionModesKey]) ? current.value[retentionModesKey] : {};
+      return { ...current, value: { ...current.value, [retentionModesKey]: { ...modes, [key]: mode } } };
+    });
+    setFormError(null);
+  };
+
+  const updateRetentionInput = (key: string, input: string) => {
+    setDraft((current) => {
+      const inputs = isObject(current.value[retentionInputsKey]) ? current.value[retentionInputsKey] : {};
+      return { ...current, value: { ...current.value, [retentionInputsKey]: { ...inputs, [key]: input } } };
+    });
+    setFormError(null);
+  };
+
   const parseValue = (): AdminPolicyValue | null => {
-    const result = serializePolicyDraft(policyKey, metadata.fields, draft.value);
+    const valueDraft = { ...draft.value };
+    if (policyKey === 'retention') {
+      const periodErrors: string[] = [];
+      delete valueDraft[retentionModesKey];
+      const inputs = isObject(draft.value[retentionInputsKey]) ? draft.value[retentionInputsKey] : {};
+      delete valueDraft[retentionInputsKey];
+      for (const { key, label } of retentionPeriodFields) {
+        if (retentionModeFor(draft.value, key) === 'environment') {
+          delete valueDraft[key];
+          continue;
+        }
+        const raw = inputs[key];
+        const number = typeof raw === 'string' && raw.trim() ? Number(raw) : NaN;
+        if (!Number.isInteger(number) || number < 1 || number > 36500) {
+          periodErrors.push(`${label}: enter a whole number of days from 1 to 36,500, or choose Use environment default.`);
+        }
+        valueDraft[key] = typeof raw === 'string' ? raw : '';
+      }
+      if (periodErrors.length) {
+        setFormError(periodErrors.join(' '));
+        return null;
+      }
+    }
+    const result = serializePolicyDraft(policyKey, metadata.fields, valueDraft);
     if (result.errors.length || result.value === null) {
       setFormError(result.errors.join(' '));
       return null;
@@ -300,6 +394,12 @@ const PolicyEditor = ({
   const currentHasSecret = policy.value !== null && hasSensitiveFields(policy.value);
   const schemaDrift = findPolicySchemaDrift(metadata.fields, policy.value);
   const schemaAvailable = schemaDrift.length === 0 && !currentHasSecret;
+  const retentionPeriodsReady = policyKey !== 'retention' || effectiveRetentionPeriodsReady(policy.effectiveRetentionPeriods);
+  const retentionPeriodKeys = new Set<string>(retentionPeriodFields.map(({ key }) => key));
+  const policyEditorFields = policyKey === 'retention'
+    ? metadata.fields.filter((field) => !retentionPeriodKeys.has(field.key))
+    : metadata.fields;
+  const retentionPeriodDisabled = protectedBusy || !schemaAvailable || !retentionPeriodsReady;
 
   return <section className="rounded-2xl border border-outline-variant/15 bg-white p-5 shadow-sm sm:p-7" aria-labelledby={`${policyKey}-heading`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -319,6 +419,13 @@ const PolicyEditor = ({
         <p className="text-sm">State: <strong className="capitalize">{policy.state}</strong></p>
         <p className="text-sm">Approved revision: <strong>{policy.revision}</strong></p>
         {policy.approvedAt ? <p className="text-sm">Approved/effective: {safeDate(policy.approvedAt)}</p> : null}
+        {policyKey === 'retention' ? <section className="space-y-3 rounded-lg border border-outline-variant/15 bg-surface-container-low p-4" aria-label="Effective retention periods">
+          <div><h3 className="font-bold">Effective retention periods</h3><p className="mt-1 text-xs text-secondary">These are the current values used by the backend. The source and environment fallback are returned by the server.</p></div>
+          {policy.effectiveRetentionPeriods?.length ? <dl className="grid gap-3 sm:grid-cols-2">{retentionPeriodFields.map(({ key, label }) => {
+            const period = policy.effectiveRetentionPeriods?.find((item) => item.key === key);
+            return <div key={key} className="rounded-lg bg-white p-3 text-sm"><dt className="font-bold">{label}</dt><dd className="mt-1"><strong>{period ? `${period.value} ${period.unit}` : 'Unavailable'}</strong>{period ? ` · Source: ${period.source === 'database' ? 'Console value (database)' : 'Environment'}` : null}</dd>{period ? <dd className="mt-1 text-xs text-secondary">Environment default: {period.environmentDefault} {period.unit} · <code>{period.environmentVariable}</code></dd> : null}</div>;
+          })}</dl> : <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Effective period values have not been returned. Refresh the policy before changing retention periods.</p>}
+        </section> : null}
         {policyKey === 'map_display_provider' && mapConfig ? <div className="rounded-lg bg-surface-container-low p-4 text-sm" aria-label="Effective map renderer">
           <p>Active renderer: <strong>{mapConfig.supportedProviders.find((provider) => provider.id === mapConfig.provider)?.label ?? mapConfig.provider}</strong></p>
           <p className="mt-1 text-xs text-secondary">{mapConfig.selectionSource === 'default' ? 'Backend default · no explicit policy selected' : `Selected by Console policy · revision ${mapConfig.policyRevision}`}</p>
@@ -343,15 +450,30 @@ const PolicyEditor = ({
         </div>
         {metadata.note ? <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{metadata.note}</p> : null}
         {!schemaAvailable ? <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{currentHasSecret ? 'This policy contains sensitive fields and is read-only in this editor.' : `The active value contains fields not represented by this editor: ${schemaDrift.join(', ')}. Refresh or ask the policy owner to reconcile the schema before editing.`}</p> : null}
+        {policyKey === 'retention' ? <section className="space-y-4 rounded-lg border border-outline-variant/15 p-4" aria-label="Editable retention periods">
+          <div><h4 className="font-bold">Retention period settings</h4><p className="mt-1 text-xs leading-5 text-secondary">Choose the environment default or set a Console value for each period. Periods use whole days from 1 to 36,500. An inactive-account period triggers an administrator review suggestion; reaching a period does not automatically delete every record. Legal holds and the approved deletion workflow still apply.</p></div>
+          {!retentionPeriodsReady ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">The backend did not return all effective retention periods with valid sources and defaults. Refresh this policy before editing period settings.</p> : null}
+          {retentionPeriodFields.map(({ key, label, help }) => {
+            const period = policy.effectiveRetentionPeriods?.find((item) => item.key === key);
+            const mode = retentionModeFor(draft.value, key);
+            const helpId = `retention-${key}-help`;
+            return <div key={key} className="grid gap-3 rounded-lg bg-surface-container-low p-3 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.8fr)] sm:items-start">
+              <div><h5 className="text-sm font-bold">{label}</h5><p id={helpId} className="mt-1 text-xs leading-5 text-secondary">{help}</p><p className="mt-2 text-xs text-secondary">Currently active: <strong>{period ? `${period.value} days` : 'Unavailable'}</strong> · {period ? (period.source === 'database' ? 'Console value' : 'Environment default') : 'Source unavailable'}</p>{period ? <p className="mt-1 text-xs text-secondary">Environment default: {period.environmentDefault} days · <code>{period.environmentVariable}</code></p> : null}</div>
+              <div><label className="block text-xs font-bold" htmlFor={`retention-mode-${key}`}>Period source<select id={`retention-mode-${key}`} aria-label={`${label} period source`} aria-describedby={helpId} className="mt-1 w-full rounded-lg border border-outline-variant/30 bg-white px-3 py-2 text-sm font-normal" disabled={retentionPeriodDisabled || !period} value={mode} onChange={(event) => updateRetentionChoice(key, event.target.value === 'console' ? 'console' : 'environment')}><option value="environment">Use environment default{period ? ` (${period.environmentDefault} days)` : ''}</option><option value="console">Set a Console value</option></select></label>
+                {mode === 'console' ? <label className="mt-2 block text-xs font-bold" htmlFor={`retention-value-${key}`}>Console value (days)<input id={`retention-value-${key}`} aria-label={`${label} Console value in days`} aria-describedby={helpId} type="number" min={1} max={36500} step={1} inputMode="numeric" className="mt-1 w-full rounded-lg border border-outline-variant/30 bg-white px-3 py-2 text-sm font-normal" disabled={retentionPeriodDisabled} value={retentionInputFor(draft.value, key)} onChange={(event) => updateRetentionInput(key, event.target.value)} /></label> : null}
+              </div>
+            </div>;
+          })}
+        </section> : null}
         {policyKey === 'map_display_provider' && !availableMapProviders.length && mapConfigStatus === 'ready' ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No supported map renderer has a browser SDK credential configured for this deployment. Ask the site operator to configure a restricted public browser key.</p> : null}
-        <AdminPolicyValueEditor fields={metadata.fields} value={draft.value} onChange={updateValue} disabled={protectedBusy || !schemaAvailable || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))} enumOptions={policyKey === 'map_display_provider' ? { provider: mapProviderOptions } : undefined} />
+        <AdminPolicyValueEditor fields={policyEditorFields} value={draft.value} onChange={updateValue} disabled={protectedBusy || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))} enumOptions={policyKey === 'map_display_provider' ? { provider: mapProviderOptions } : undefined} />
         <label className="block text-sm font-semibold">Reason<textarea aria-label="Reason" required className="mt-1 w-full rounded-lg border border-outline-variant/30 px-3 py-2" rows={3} maxLength={500} value={draft.reason} onChange={(event) => updateReason(event.target.value)} /><span className="mt-1 block text-xs font-normal text-secondary">{draft.reason.trim().length}/500 characters</span></label>
         {formError ? <p role="alert" className="text-sm text-red-700">{formError}</p> : null}
         {panel.validationErrors.length ? <ul role="alert" aria-label="Server validation errors" className="list-disc space-y-1 rounded-lg bg-red-50 p-3 pl-8 text-sm text-red-800">{panel.validationErrors.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul> : null}
         {panel.needsReview ? <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><input className="mt-1" type="checkbox" onChange={() => onAcknowledgeReview(policyKey)} /><span>I reviewed the refreshed current policy and revision history before preparing another revision.</span></label> : null}
         {panel.notice ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>{panel.notice}</p>{panel.notice.toLowerCase().includes('authenticator') ? <Link className="mt-2 inline-block font-bold text-primary underline" to="/dashboard/admin/settings">Open account security settings</Link> : null}</div> : null}
         {panel.writeDenied ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">The backend denied policy write access for this selected staff profile. Policy changes are disabled.</p> : null}
-        <Button type={panel.writeDenied ? 'button' : 'submit'} loading={protectedBusy} disabled={panel.writeDenied || protectedBusy || panel.loading || panel.needsReview || !schemaAvailable || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))}>{panel.writeDenied ? 'Policy editing unavailable' : 'Submit policy revision'}</Button>
+        <Button type={panel.writeDenied ? 'button' : 'submit'} loading={protectedBusy} disabled={panel.writeDenied || protectedBusy || panel.loading || panel.needsReview || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))}>{panel.writeDenied ? 'Policy editing unavailable' : 'Submit policy revision'}</Button>
       </form> : <div className="space-y-3 rounded-xl border border-outline-variant/15 bg-surface-container-low p-4"><h3 className="font-bold">Read-only policy access</h3><p className="text-sm text-secondary">The current staff access projection permits viewing this policy but does not include policy revision authority.</p></div>}
     </div>
 
@@ -488,6 +610,11 @@ const AdminPolicies = () => {
 
   const canManagePolicy = (key: AdminPolicyKey) => {
     if (!canManagePolicies) return false;
+    if (key === 'retention') {
+      return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly &&
+        adminAccess.staffDepartments.includes('compliance_data_protection') &&
+        hasAdminCapability(adminAccess, 'policies.manage'));
+    }
     if (key !== 'map_display_provider') return true;
     return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly &&
       adminAccess.staffDepartments.includes('technical') &&
@@ -627,9 +754,12 @@ const AdminPolicies = () => {
     actionRef.current = null;
     if (action.kind === 'prepare') editorCommitRef.current?.();
     const responseState = result.value.state;
+    const revisionLabel = action.key === 'retention'
+      ? `Retention policy revision ${result.value.basedOnRevision + 1}`
+      : `Revision ${result.value.id}`;
     let message = action.kind === 'prepare'
-      ? `Revision ${result.value.id} was submitted. The server reports its state as “${responseState}”.`
-      : `Revision ${result.value.id} is ${responseState} according to the server.`;
+      ? `${revisionLabel} was submitted. The server reports its state as “${responseState}”.`
+      : `${revisionLabel} is ${responseState} according to the server.`;
     setPanels((current) => ({ ...current, [action.key]: { ...current[action.key], notice: message } }));
     const refreshedMapConfig = await refreshPolicy(action.key, true);
     if (action.key === 'map_display_provider') {

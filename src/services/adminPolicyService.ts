@@ -37,12 +37,22 @@ export type AdminPolicyJsonValue =
 
 export type AdminPolicyValue = AdminPolicyJsonValue;
 
+export interface EffectiveRetentionPeriod {
+  key: string;
+  environmentVariable: string;
+  unit: 'days';
+  value: number;
+  source: 'database' | 'environment';
+  environmentDefault: number;
+}
+
 export interface AdminPolicySnapshot {
   key: AdminPolicyKey;
   state: string;
   revision: number;
   value: AdminPolicyValue | null;
   approvedAt?: string | null;
+  effectiveRetentionPeriods?: EffectiveRetentionPeriod[];
 }
 
 export interface AdminPolicyRevision {

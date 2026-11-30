@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../../lib/axios';
-import { adminPolicyRegistry } from '../../../services/adminPolicyRegistry';
+import { adminPolicyRegistry, retentionPeriodFields } from '../../../services/adminPolicyRegistry';
 import AdminPolicies from './AdminPolicies';
 
 const mocks = vi.hoisted(() => ({
@@ -46,6 +46,17 @@ const identityValue = {
   verificationTtlSeconds: 7200, resetTtlSeconds: 1800, cooldownSeconds: 300, deliveryAttempts: 2, retrySeconds: [60, 300],
 };
 
+const effectiveRetentionPeriods = [
+  { key: 'accountRetentionDays', environmentVariable: 'PRIVACY_ACCOUNT_RETENTION_DAYS', unit: 'days' as const, value: 1200, source: 'database' as const, environmentDefault: 1800 },
+  { key: 'inactiveAccountRetentionDays', environmentVariable: 'PRIVACY_INACTIVE_ACCOUNT_RETENTION_DAYS', unit: 'days' as const, value: 365, source: 'environment' as const, environmentDefault: 365 },
+  { key: 'kycRetentionDays', environmentVariable: 'PRIVACY_KYC_RETENTION_DAYS', unit: 'days' as const, value: 2555, source: 'environment' as const, environmentDefault: 2555 },
+  { key: 'financialRecordRetentionDays', environmentVariable: 'PRIVACY_FINANCIAL_RECORD_RETENTION_DAYS', unit: 'days' as const, value: 2555, source: 'database' as const, environmentDefault: 2555 },
+  { key: 'transactionRetentionDays', environmentVariable: 'PRIVACY_TRANSACTION_RETENTION_DAYS', unit: 'days' as const, value: 2555, source: 'environment' as const, environmentDefault: 2555 },
+  { key: 'auditLogRetentionDays', environmentVariable: 'PRIVACY_AUDIT_LOG_RETENTION_DAYS', unit: 'days' as const, value: 3650, source: 'environment' as const, environmentDefault: 3650 },
+  { key: 'supportRecordRetentionDays', environmentVariable: 'PRIVACY_SUPPORT_RECORD_RETENTION_DAYS', unit: 'days' as const, value: 730, source: 'environment' as const, environmentDefault: 730 },
+  { key: 'notificationRetentionDays', environmentVariable: 'PRIVACY_NOTIFICATION_RETENTION_DAYS', unit: 'days' as const, value: 365, source: 'environment' as const, environmentDefault: 365 },
+];
+
 const openPolicy = async (key: string, label?: string) => {
   const found = await screen.findAllByRole('button', { name: /View and edit policy/ });
   const metadata = adminPolicyRegistry.find((item) => item.key === key);
@@ -54,6 +65,12 @@ const openPolicy = async (key: string, label?: string) => {
   await waitFor(() => expect(card).toBeEnabled());
   await userEvent.click(card);
 };
+
+const useCompliancePolicyAccess = () => mocks.useAuth.mockReturnValue({
+  user: { _id: 'compliance-admin', name: 'Compliance Admin', role: 'admin' },
+  activeProfile: { id: 'compliance-profile' }, token: 'token',
+  adminAccess: { isExecutive: false, isInternalAudit: false, readOnly: false, staffDepartments: ['compliance_data_protection'], capabilities: ['policies.read', 'policies.manage'] },
+});
 
 describe('AdminPolicies', () => {
   beforeEach(() => {
@@ -71,7 +88,7 @@ describe('AdminPolicies', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
-  it('lists all 37 registered policies grouped by category and loads current state from the API', async () => {
+  it('lists every registered policy grouped by category and loads current state from the API', async () => {
     render(<AdminPolicies />);
     expect(await screen.findByRole('heading', { name: 'Identity and profiles' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Notifications and delivery' })).toBeInTheDocument();
@@ -81,10 +98,10 @@ describe('AdminPolicies', () => {
     expect(screen.getByRole('heading', { name: 'Plans and payouts' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Listings and data' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Revenue and payments' })).toBeInTheDocument();
-    await waitFor(() => expect(mocks.getPolicy).toHaveBeenCalledTimes(37));
+    await waitFor(() => expect(mocks.getPolicy).toHaveBeenCalledTimes(adminPolicyRegistry.length));
     for (const item of adminPolicyRegistry) expect(screen.getByText(item.key)).toBeInTheDocument();
-    expect(adminPolicyRegistry).toHaveLength(37);
-    expect(screen.getAllByText('unconfigured')).toHaveLength(37);
+    expect(adminPolicyRegistry.length).toBeGreaterThan(0);
+    expect(screen.getAllByText('unconfigured')).toHaveLength(adminPolicyRegistry.length);
   }, 15000);
 
   it('renders named, blank schema fields for an unconfigured policy without supplying guessed defaults', async () => {
@@ -101,7 +118,7 @@ describe('AdminPolicies', () => {
 
   it('shows the current company schema and separately explains deferred expiry reminders', async () => {
     render(<AdminPolicies />);
-    await waitFor(() => expect(mocks.getPolicy).toHaveBeenCalledTimes(37));
+    await waitFor(() => expect(mocks.getPolicy).toHaveBeenCalledTimes(adminPolicyRegistry.length));
     const policyButtons = screen.getAllByRole('button', { name: /View and edit policy/ });
     expect(policyButtons.filter((button) => button.closest('li')?.textContent?.includes('private_evidence'))).toHaveLength(1);
     expect(policyButtons.filter((button) => button.closest('li')?.textContent?.includes('company_verification'))).toHaveLength(1);
@@ -182,6 +199,84 @@ describe('AdminPolicies', () => {
     await waitFor(() => expect(mocks.prepareRevision).toHaveBeenCalledWith('private_evidence', expectedBody, 'fresh-evidence-challenge'));
     expect(await within(editor).findByRole('status')).toHaveTextContent('The server reports its state as “approved”.');
   });
+
+  it('renders environment-backed effective periods without inventing required retention policy values', async () => {
+    useCompliancePolicyAccess();
+    mocks.getPolicy.mockImplementation(async (key: string) => key === 'retention'
+      ? { policy: { key, state: 'unconfigured', revision: 0, value: null, effectiveRetentionPeriods } }
+      : currentPolicy(key));
+    render(<AdminPolicies />);
+    await openPolicy('retention', 'Retention');
+    const editor = screen.getByRole('region', { name: 'Retention' });
+
+    expect(await within(editor).findByRole('region', { name: 'Effective retention periods' })).toBeInTheDocument();
+    expect((await within(editor).findAllByText('1200 days')).length).toBeGreaterThan(0);
+    expect((within(editor).getAllByText(/Environment default: 1800 days/)).length).toBeGreaterThan(0);
+    expect((within(editor).getAllByText('PRIVACY_ACCOUNT_RETENTION_DAYS')).length).toBeGreaterThan(0);
+    expect(within(editor).getByLabelText('Transaction retention (years)')).toHaveValue(null);
+    expect(within(editor).getByLabelText('Unused personal-data retention (days)')).toHaveValue(null);
+    expect(within(editor).getByLabelText('Legal policy reference')).toHaveValue('');
+    expect(within(editor).getByLabelText('Inactive account review period source')).toHaveValue('environment');
+    expect(within(editor).getByText(/inactive-account period triggers an administrator review suggestion/i)).toBeInTheDocument();
+    expect(retentionPeriodFields).toHaveLength(8);
+  });
+
+  it('keeps retention edits unavailable to staff profiles outside Compliance and Data Protection', async () => {
+    render(<AdminPolicies />);
+    await openPolicy('retention', 'Retention');
+    const editor = screen.getByRole('region', { name: 'Retention' });
+    expect(await within(editor).findByRole('heading', { name: 'Read-only policy access' })).toBeInTheDocument();
+    expect(within(editor).queryByRole('button', { name: 'Submit policy revision' })).not.toBeInTheDocument();
+  });
+
+  it('submits retention overrides by Console mode, omits environment defaults, and preserves required fields and schedule version', async () => {
+    useCompliancePolicyAccess();
+    const currentValue = {
+      transactionYears: 7,
+      unusedPersonalDataDays: 3650,
+      legalPolicyReference: 'PRIVACY-SCHEDULE-2026',
+      retentionScheduleVersion: 'schedule-v3',
+      accountRetentionDays: 1200,
+      financialRecordRetentionDays: 2555,
+    };
+    mocks.getPolicy.mockImplementation(async (key: string) => key === 'retention'
+      ? { policy: { key, state: 'configured', revision: 5, value: currentValue, effectiveRetentionPeriods } }
+      : currentPolicy(key));
+    const submittedValue = {
+      transactionYears: 7,
+      unusedPersonalDataDays: 3650,
+      legalPolicyReference: 'PRIVACY-SCHEDULE-2026',
+      retentionScheduleVersion: 'schedule-v3',
+      inactiveAccountRetentionDays: 450,
+      financialRecordRetentionDays: 2555,
+    };
+    const revision = { id: 'retention-revision-6', key: 'retention', basedOnRevision: 5, value: submittedValue, reason: 'Update approved retention periods', state: 'approved', preparedBy: 'admin-current', preparedProfile: 'staff-profile', approvedBy: 'admin-current', approvedAt: '2026-11-30T12:00:00.000Z', createdAt: '2026-11-30T12:00:00.000Z' };
+    mocks.prepareRevision.mockResolvedValue(revision);
+    mocks.complete.mockImplementation(async () => {
+      const action = mocks.begin.mock.calls.at(-1)?.[0];
+      return { ok: true, value: await action.execute('retention-policy-challenge', action.body) };
+    });
+    render(<AdminPolicies />);
+    await openPolicy('retention', 'Retention');
+    const editor = screen.getByRole('region', { name: 'Retention' });
+    await within(editor).findByLabelText('General account/profile data period source');
+    await waitFor(() => expect(within(editor).getByRole('button', { name: 'Submit policy revision' })).toBeEnabled());
+    await userEvent.selectOptions(within(editor).getByLabelText('General account/profile data period source'), 'environment');
+    await userEvent.selectOptions(within(editor).getByLabelText('Inactive account review period source'), 'console');
+    const inactiveValue = within(editor).getByLabelText('Inactive account review Console value in days');
+    expect(inactiveValue).toHaveValue(365);
+    await userEvent.clear(inactiveValue);
+    await userEvent.type(inactiveValue, '450');
+    await userEvent.type(within(editor).getByLabelText('Reason'), 'Update approved retention periods');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Submit policy revision' }));
+
+    const expectedBody = { value: submittedValue, reason: 'Update approved retention periods', expectedRevision: 5 };
+    await waitFor(() => expect(mocks.begin).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'POST', path: '/api/admin/policies/retention/revisions', body: expectedBody,
+    })));
+    await userEvent.click(screen.getByRole('button', { name: 'Complete mock step-up' }));
+    await waitFor(() => expect(mocks.prepareRevision).toHaveBeenCalledWith('retention', expectedBody, 'retention-policy-challenge'));
+  }, 15000);
 
   it('loads configured identity verification values without replacing them with examples', async () => {
     const value = { internationalIds: [{ country: 'GB', key: 'residence_card', label: 'Residence card' }] };

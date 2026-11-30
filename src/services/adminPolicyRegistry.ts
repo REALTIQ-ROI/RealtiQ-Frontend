@@ -56,6 +56,17 @@ const sourceOptions = ['original_document', 'official_registry', 'approved_provi
 const keyPattern = '^[a-z][a-z0-9_]{0,79}$';
 const objectArray = (key: string, label: string, fields: readonly AdminPolicyField[], minItems: number, maxItems: number, help?: string) => arr(key, label, obj('_item', 'Entry', fields), minItems, maxItems, { help });
 
+export const retentionPeriodFields = [
+  { key: 'accountRetentionDays', label: 'General account/profile data', help: 'How long general account and profile data is retained under the approved privacy workflow.' },
+  { key: 'inactiveAccountRetentionDays', label: 'Inactive account review', help: 'After this period without a successful login, the backend may suggest the account for administrator review. It does not automatically delete the account.' },
+  { key: 'kycRetentionDays', label: 'Identity verification records', help: 'How long identity verification records are retained. Legal holds and record-specific requirements still apply.' },
+  { key: 'financialRecordRetentionDays', label: 'Financial records', help: 'How long personal or provider data related to financial records may be retained or redacted under the approved workflow; ledger evidence may be retained.' },
+  { key: 'transactionRetentionDays', label: 'Transaction records', help: 'How long transaction records are retained under the approved schedule.' },
+  { key: 'auditLogRetentionDays', label: 'Audit logs', help: 'How long audit logs are retained under the approved schedule.' },
+  { key: 'supportRecordRetentionDays', label: 'Support records', help: 'How long customer-support records are retained under the approved schedule.' },
+  { key: 'notificationRetentionDays', label: 'Notifications', help: 'How long notifications are retained under the approved schedule.' },
+] as const;
+
 const definitions = {
   map_display_provider: {
     label: 'Map display provider', category: 'Listings and data', department: 'technical',
@@ -278,8 +289,15 @@ const definitions = {
   },
   retention: {
     label: 'Retention', category: 'Listings and data', department: 'compliance_data_protection',
-    fields: [n('transactionYears', 'Transaction retention (years)', 1, 100), n('unusedPersonalDataDays', 'Unused personal-data retention (days)', 1, 36500), s('legalPolicyReference', 'Legal policy reference', { minLength: 1 }), s('retentionScheduleVersion', 'Retention schedule version', { required: false, maxLength: 80, pattern: '^[A-Za-z0-9._-]{1,80}$' })],
+    fields: [
+      n('transactionYears', 'Transaction retention (years)', 1, 100),
+      n('unusedPersonalDataDays', 'Unused personal-data retention (days)', 1, 36500),
+      s('legalPolicyReference', 'Legal policy reference', { minLength: 1 }),
+      s('retentionScheduleVersion', 'Retention schedule version', { required: false, maxLength: 80, pattern: '^[A-Za-z0-9._-]{1,80}$' }),
+      ...retentionPeriodFields.map(({ key, label, help }) => n(key, label, 1, 36500, { required: false, help })),
+    ],
     note: 'Saving this policy does not immediately delete data or authorize deletion of financial evidence or permanent staff audit records.',
+    unconfiguredNote: 'No approved retention-policy value is configured. Enter the required transaction retention, unused personal-data period, and legal policy reference below. Effective periods shown are still the current server-reported environment defaults until changed.',
   },
 } satisfies Record<string, AdminPolicyDefinition>;
 
