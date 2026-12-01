@@ -27,6 +27,8 @@ export class ApiRequestError extends Error {
   existingAccess?: boolean;
   existingRequestId?: string;
   invalidItems?: unknown;
+  invalidFields?: string[];
+  unavailableInputs?: string[];
   fieldErrors?: ApiFieldError[];
   passwordChangeRequired?: boolean;
   publicationReadiness?: { projectBlockers?: Array<{ field: string; code: string }>; units?: Array<{ unitId: string; blockers: Array<{ field: string; code: string }> }> };
@@ -50,6 +52,8 @@ export class ApiRequestError extends Error {
     existingAccess?: boolean;
     existingRequestId?: string;
     invalidItems?: unknown;
+    invalidFields?: string[];
+    unavailableInputs?: string[];
     fieldErrors?: ApiFieldError[];
     passwordChangeRequired?: boolean;
     publicationReadiness?: ApiRequestError['publicationReadiness'];
@@ -181,14 +185,16 @@ export const normalizeApiError = (error: AxiosError<unknown>): Error => {
     existingAccess: typeof payload?.existingAccess === 'boolean' ? payload.existingAccess : undefined,
     existingRequestId: typeof payload?.existingRequestId === 'string' ? payload.existingRequestId : undefined,
     invalidItems: payload?.invalidItems,
+    invalidFields: Array.isArray(payload?.invalidFields) ? payload.invalidFields.filter((item): item is string => typeof item === 'string') : undefined,
+    unavailableInputs: Array.isArray(payload?.unavailableInputs) ? payload.unavailableInputs.filter((item): item is string => typeof item === 'string') : undefined,
     fieldErrors,
     passwordChangeRequired: typeof payload?.passwordChangeRequired === 'boolean' ? payload.passwordChangeRequired : undefined,
     publicationReadiness: payload?.publicationReadiness as ApiRequestError['publicationReadiness'],
   });
 };
 
-const defaultBaseURL = import.meta.env.DEV ? '/api' : 'https://api.realtiq.com.ng/api';
-// const defaultBaseURL = import.meta.env.DEV ? '/api' : 'http://localhost:6000/api';
+// const defaultBaseURL = import.meta.env.DEV ? '/api' : 'https://api.realtiq.com.ng/api';
+const defaultBaseURL = import.meta.env.DEV ? '/api' : 'http://localhost:6000/api';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? defaultBaseURL,

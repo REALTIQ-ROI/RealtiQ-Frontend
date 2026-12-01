@@ -49,6 +49,14 @@ describe('API profile context', () => {
 });
 
 describe('API error normalization', () => {
+  it('preserves ROI invalid and unavailable field lists', () => {
+    expect(normalizeApiError(responseError(422, {
+      code: 'INPUT_ROI_ASSUMPTIONS_INVALID', invalidFields: ['usdNgn', null, 5],
+    }))).toMatchObject({ status: 422, code: 'INPUT_ROI_ASSUMPTIONS_INVALID', invalidFields: ['usdNgn'] });
+    expect(normalizeApiError(responseError(503, {
+      code: 'FEATURE_ROI_MARKET_DATA_UNAVAILABLE', unavailableInputs: ['inflation', 'mmf'],
+    }))).toMatchObject({ status: 503, unavailableInputs: ['inflation', 'mmf'] });
+  });
   it('normalizes validation envelopes without a message and preserves nested field paths and request IDs', () => {
     const normalized = normalizeApiError(responseError(422, {
       code: 'VALIDATION_FAILED',

@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
+import { Link } from 'react-router-dom';
+import { ApiRequestError } from '../../lib/axios';
+import { roiErrorMessage, roiFieldErrors } from './roiAssumptions';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
 import Input from '../ui/Input';
@@ -30,15 +33,6 @@ const defaultInputs: ROICalculationInputs = {
   cost: 0,
   startDate: currentMonth,
   endDate: futureMonth,
-  inflation: 0,
-  mmf: 0,
-  mpr: 0,
-  usdNgn: 1,
-  entryUsdNgn: 1,
-  usInflation: 0,
-  usTreasury: 0,
-  alpha: 15,
-  beta: 0.25,
   targetUsd: 0,
 };
 
@@ -61,7 +55,7 @@ const fieldLabels: Record<keyof ROICalculationInputs, string> = {
   startDate: 'Start Month',
   endDate: 'End Month',
   inflation: 'Inflation',
-  mmf: 'MMF',
+  mmf: 'Zenith Money Market Fund yield',
   mpr: 'MPR',
   usdNgn: 'Current USD/NGN',
   entryUsdNgn: 'Entry USD/NGN',
@@ -72,24 +66,10 @@ const fieldLabels: Record<keyof ROICalculationInputs, string> = {
   targetUsd: 'Target USD',
 };
 
-const buildInputs = (property?: Property | null, assumptions?: ROIAssumptions | null): ROICalculationInputs => {
-  const cost = property?.price ?? defaultInputs.cost;
-  const usdNgn = assumptions?.usdNgn || defaultInputs.usdNgn;
-  return {
-    ...defaultInputs,
-    cost,
-    targetUsd: cost && usdNgn ? Math.round(cost / usdNgn) : 0,
-    inflation: assumptions?.inflation ?? defaultInputs.inflation,
-    mmf: assumptions?.mmf ?? defaultInputs.mmf,
-    mpr: assumptions?.mpr ?? defaultInputs.mpr,
-    usdNgn,
-    entryUsdNgn: usdNgn,
-    usInflation: assumptions?.usInflation ?? defaultInputs.usInflation,
-    usTreasury: assumptions?.usTreasury ?? defaultInputs.usTreasury,
-    alpha: assumptions?.defaultAlpha ?? defaultInputs.alpha,
-    beta: assumptions?.defaultBeta ?? defaultInputs.beta,
-  };
-};
+const buildInputs = (property?: Property | null): ROICalculationInputs => ({
+  ...defaultInputs,
+  cost: property?.price ?? defaultInputs.cost,
+});
 
 const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
   const [assumptions, setAssumptions] = useState<ROIAssumptions | null>(null);
@@ -101,6 +81,8 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
   const [calculating, setCalculating] = useState(false);
   const [loadingBenchmark, setLoadingBenchmark] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [requestError, setRequestError] = useState<unknown>(null);
+  const targetEdited = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -109,9 +91,15 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
       try {
         const nextAssumptions = await roiService.getAssumptions();
         if (!active) return;
-        setAssumptions(nextAssumptions);
-        setInputs(buildInputs(property, nextAssumptions));
+        setAssumptions(nextAssumptions.assumptions);
+        const rate = nextAssumptions.assumptions.usdNgn;
+        if (!targetEdited.current && property?.price && rate != null && Number.isFinite(rate) && rate > 0) {
+          const targetUsd = Math.round(property.price / rate);
+          setInputs((current) => ({ ...current, targetUsd }));
+        }
       } catch (error) {
+        if (!active) return;
+        setRequestError(error);
         toast.error(error instanceof Error ? error.message : 'Unable to load ROI assumptions.');
       } finally {
         if (active) setLoadingAssumptions(false);
@@ -126,7 +114,8 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
   const hasResults = useMemo(() => results !== null, [results]);
 
   const updateNumber = (field: keyof ROICalculationInputs, value: string) => {
-    setInputs((current) => ({ ...current, [field]: Number(value) }));
+    if (field === 'targetUsd') targetEdited.current = true;
+    setInputs((current) => ({ ...current, [field]: value.trim() === '' && !['cost', 'targetUsd'].includes(field) ? undefined : Number(value) }));
     setErrors((current) => ({ ...current, [field]: undefined }));
     setResults(null);
   };
@@ -140,6 +129,7 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
   const validate = () => {
     const nextErrors: ROIFormErrors = {};
     numericFields.forEach((field) => {
+      if (inputs[field] === undefined) return;
       const value = Number(inputs[field]);
       if (!Number.isFinite(value)) nextErrors[field] = `${fieldLabels[field]} must be a number.`;
       if (['cost', 'usdNgn', 'entryUsdNgn'].includes(field) && value <= 0) {
@@ -154,6 +144,9 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
     if (inputs.startDate && inputs.endDate && inputs.endDate <= inputs.startDate) {
       nextErrors.endDate = 'End month must be after start month.';
     }
+    const [startYear, startMonth] = inputs.startDate.split('-').map(Number);
+    const [endYear, endMonth] = inputs.endDate.split('-').map(Number);
+    if ((endYear - startYear) * 12 + endMonth - startMonth > 60) nextErrors.endDate = 'The calculation horizon cannot exceed 60 months.';
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -162,11 +155,15 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
     event?.preventDefault();
     if (!validate()) return;
     setCalculating(true);
+    setRequestError(null);
+    setResults(null);
     try {
       const nextResults = await roiService.calculate(inputs);
       setResults(nextResults);
       toast.success('ROI calculation complete.');
     } catch (error) {
+      setRequestError(error);
+      setErrors(roiFieldErrors(error));
       toast.error(error instanceof Error ? error.message : 'Unable to calculate ROI.');
     } finally {
       setCalculating(false);
@@ -197,19 +194,17 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
     if (!validate()) return;
 
     setSaving(true);
+    setRequestError(null);
     try {
       await roiService.savePropertyScenario(propertyReference, {
         source: 'property_detail',
-        inputs: {
-          startDate: inputs.startDate,
-          endDate: inputs.endDate,
-          alpha: inputs.alpha,
-          beta: inputs.beta,
-        },
+        inputs,
       });
       toast.success('ROI scenario saved.');
       onScenarioSaved?.();
     } catch (error) {
+      setRequestError(error);
+      setErrors(roiFieldErrors(error));
       toast.error(error instanceof Error ? error.message : 'Unable to save ROI scenario.');
     } finally {
       setSaving(false);
@@ -219,6 +214,10 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
   return (
     <div className="space-y-6">
       <ROIAssumptionsDisplay assumptions={assumptions} loading={loadingAssumptions} />
+      {requestError != null && <div role="alert" className="rounded-xl bg-red-50 text-error p-4 space-y-2">
+        <p>{roiErrorMessage(requestError)}</p>
+        {requestError instanceof ApiRequestError && requestError.code === 'FEATURE_ROI_MARKET_DATA_UNAVAILABLE' && <p>Provide the missing values below or ask an authorized admin to <Link className="underline font-bold" to="/dashboard/admin/roi-assumptions">review ROI assumptions</Link>.</p>}
+      </div>}
 
       <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-6">
         <Card className="overflow-hidden">
@@ -251,6 +250,7 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
 
             <section>
               <h2 className="text-xl font-bold mb-4">Assumption Overrides</h2>
+              <p className="text-sm text-secondary mb-4">Leave overrides blank to use saved assumptions or available market observations. Entry USD/NGN defaults to the resolved current rate. Alpha and Beta are model parameters.</p>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {numericFields.filter((field) => !['cost', 'targetUsd'].includes(field)).map((field) => (
                   <Input
@@ -260,7 +260,7 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
                     type="number"
                     step="any"
                     min={['usdNgn', 'entryUsdNgn'].includes(field) ? 0 : undefined}
-                    value={Number(inputs[field])}
+                    value={inputs[field] ?? ''}
                     error={errors[field]}
                     onChange={(event) => updateNumber(field, event.target.value)}
                   />

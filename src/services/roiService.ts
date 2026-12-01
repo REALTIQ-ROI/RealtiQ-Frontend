@@ -1,32 +1,63 @@
-import api from '../lib/axios';
+import api, { type AuthlessRequestConfig } from '../lib/axios';
 import type { MediaItem } from '../types';
+
+export const marketFields = ['inflation', 'mmf', 'mpr', 'usdNgn', 'usInflation', 'usTreasury'] as const;
+export type MarketField = typeof marketFields[number];
+export type AssumptionSource = 'admin_configured' | 'market' | 'unavailable' | 'model_parameter';
+export interface ROIMarketObservation {
+  key: string;
+  label: string;
+  status: 'available' | 'stale' | 'unavailable';
+  value: number | null;
+  unit: 'percent' | 'NGN_per_USD';
+  provider: string | null;
+  series: string | null;
+  sourceUrl: string | null;
+  effectiveAt: string | null;
+  fetchedAt: string | null;
+  attemptedAt: string | null;
+  sourceNote: string | null;
+  reasonCode: string | null;
+}
 
 export interface ROIAssumptions {
   _id?: string;
-  inflation: number;
-  mmf: number;
-  mpr: number;
-  usdNgn: number;
-  usInflation: number;
-  usTreasury: number;
+  inflation: number | null;
+  mmf: number | null;
+  mpr: number | null;
+  usdNgn: number | null;
+  usInflation: number | null;
+  usTreasury: number | null;
   defaultAlpha: number;
   defaultBeta: number;
-  effectiveDate?: string;
+  effectiveDate?: string | null;
+  updatedBy?: string | null;
 }
+
+export interface ROIAssumptionsResponse {
+  assumptions: ROIAssumptions;
+  marketValues: Record<MarketField, ROIMarketObservation>;
+  marketDataRefreshedAt: string | null;
+  sourcesByField: Record<MarketField | 'defaultAlpha' | 'defaultBeta', AssumptionSource>;
+}
+
+export type SaveROIAssumptionsPayload = Partial<Record<MarketField | 'defaultAlpha' | 'defaultBeta', number>> & {
+  effectiveDate?: string;
+};
 
 export interface ROICalculationInputs {
   cost: number;
   startDate: string;
   endDate: string;
-  inflation: number;
-  mmf: number;
-  mpr: number;
-  usdNgn: number;
-  entryUsdNgn: number;
-  usInflation: number;
-  usTreasury: number;
-  alpha: number;
-  beta: number;
+  inflation?: number;
+  mmf?: number;
+  mpr?: number;
+  usdNgn?: number;
+  entryUsdNgn?: number;
+  usInflation?: number;
+  usTreasury?: number;
+  alpha?: number;
+  beta?: number;
   targetUsd: number;
 }
 
@@ -97,20 +128,6 @@ export interface MarketBenchmarkQuery {
   propertyType?: string;
 }
 
-const defaultAssumptions: ROIAssumptions = {
-  inflation: 0,
-  mmf: 0,
-  mpr: 0,
-  usdNgn: 1,
-  usInflation: 0,
-  usTreasury: 0,
-  defaultAlpha: 15,
-  defaultBeta: 0.25,
-};
-
-const unwrapAssumptions = (payload: ROIAssumptions | { assumptions: ROIAssumptions }): ROIAssumptions =>
-  'assumptions' in payload ? payload.assumptions : payload;
-
 const unwrapResults = (payload: ROICalculationResults | ROICalculationResponse): ROICalculationResults =>
   'results' in payload ? payload.results : payload;
 
@@ -126,13 +143,16 @@ const unwrapBenchmark = (payload: MarketBenchmark | { benchmark?: MarketBenchmar
 };
 
 export const roiService = {
-  async getAssumptions(): Promise<ROIAssumptions> {
-    const { data } = await api.get<ROIAssumptions | { assumptions: ROIAssumptions }>('/roi/assumptions');
-    return { ...defaultAssumptions, ...unwrapAssumptions(data) };
+  async getAssumptions(signal?: AbortSignal): Promise<ROIAssumptionsResponse> {
+    const { data } = await api.get<ROIAssumptionsResponse>('/roi/assumptions', {
+      skipAuth: true, signal,
+      headers: { 'Cache-Control': 'no-cache' },
+    } as AuthlessRequestConfig);
+    return data;
   },
 
   async calculate(inputs: ROICalculationInputs): Promise<ROICalculationResults> {
-    const { data } = await api.post<ROICalculationResults | ROICalculationResponse>('/roi/calculate', { inputs });
+    const { data } = await api.post<ROICalculationResults | ROICalculationResponse>('/roi/calculate', { inputs }, { skipAuth: true } as AuthlessRequestConfig);
     return unwrapResults(data);
   },
 
@@ -158,12 +178,13 @@ export const roiService = {
     return unwrapArray(data);
   },
 
-  async createAssumptions(payload: ROIAssumptions): Promise<ROIAssumptions> {
-    const { data } = await api.post<ROIAssumptions | { assumptions: ROIAssumptions }>(
+  async createAssumptions(payload: SaveROIAssumptionsPayload): Promise<ROIAssumptionsResponse> {
+    const { data, status } = await api.post<ROIAssumptionsResponse>(
       '/admin/roi/assumptions',
       payload,
     );
-    return unwrapAssumptions(data);
+    if (status !== 201) throw new Error('The server did not confirm a saved assumption record. Refresh to check the active values.');
+    return data;
   },
 
   async getMarketBenchmark(params?: MarketBenchmarkQuery): Promise<MarketBenchmark> {
