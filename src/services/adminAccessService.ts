@@ -79,6 +79,9 @@ export const canManageAdminStaff = (access: AdminAccessProjection | null | undef
 export const adminAccessService = {
   async get(profileId: string): Promise<AdminAccessProjection> {
     const { data } = await api.get<unknown>('/admin/access', { headers: { 'X-Profile-ID': profileId } });
+    if (import.meta.env.DEV) {
+      console.info('[GET /api/admin/access] Full response:', data);
+    }
     return parseAdminAccessProjection(data);
   },
 };

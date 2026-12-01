@@ -617,7 +617,7 @@ const AdminPolicies = () => {
     }
     if (key !== 'map_display_provider') return true;
     return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly &&
-      adminAccess.staffDepartments.includes('technical') &&
+      adminAccess.effectiveDepartments.includes('technical') &&
       hasAdminCapability(adminAccess, 'policies.manage'));
   };
 
