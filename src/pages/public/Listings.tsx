@@ -90,7 +90,6 @@ const Listings = () => {
     clearResults,
     applyFilters,
     goToPage,
-    facets,
   } = usePropertyCatalog({
     autoFetch: true,
     limit: LIMIT,
@@ -430,7 +429,7 @@ const Listings = () => {
               {notices.map((notice, index) => <p key={index}>{typeof notice === 'string' ? notice : notice && typeof notice === 'object' && 'code' in notice ? String(notice.code) : 'Search results were adjusted by the server.'}</p>)}
             </div> : null}
             <ActiveCatalogueFilters params={searchParams} onClear={clearFilterChip} />
-            <div className="px-4 pt-3 sm:px-5"><CatalogueResultInsights facets={facets} diagnostics={diagnostics} onApplySuggestion={(patch) => handleApplyFilters(patch)} /></div>
+            <div className="px-4 pt-3 sm:px-5"><CatalogueResultInsights diagnostics={diagnostics} onApplySuggestion={(patch) => handleApplyFilters(patch)} /></div>
             <div
               ref={resultsRef}
               className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5"

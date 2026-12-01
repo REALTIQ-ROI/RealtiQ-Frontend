@@ -121,7 +121,7 @@ const Projects = () => {
           />
         </div>
         <div className="-mx-4 sm:-mx-8"><ActiveCatalogueFilters params={searchParams} onClear={clearFilterChip} /></div>
-        <CatalogueResultInsights facets={currentData?.facets} diagnostics={currentData?.diagnostics} onApplySuggestion={(patch) => applyFilters(patch)} />
+        <CatalogueResultInsights diagnostics={currentData?.diagnostics} onApplySuggestion={(patch) => applyFilters(patch)} />
 
         <div className="mb-5 flex items-center justify-between">
           <div><p className="text-sm font-semibold text-secondary">{resultLabel}</p></div>

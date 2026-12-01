@@ -19,6 +19,8 @@ vi.mock('../../hooks/useBoundStepUp', () => ({ useBoundStepUp: () => ({
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ adminAccess: {
   capabilities: ['virtual_tours.manage'],
+  staffDepartments: [],
+  isInternalAudit: false,
   readOnly: false,
 } }) }));
 vi.mock('../../services/virtualTourService', () => ({ virtualTourService: {

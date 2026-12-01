@@ -1,0 +1,88 @@
+.admin-settings-nav a[aria-current='location'] {
+  background: #111c2d;
+  color: #fff;
+  box-shadow: inset 3px 0 0 #bcc7de;
+}
+
+.admin-settings-nav a[aria-current='location'] > span:first-child {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.admin-settings-nav a[aria-current='location'] > span:last-child > span:first-child {
+  color: #fff;
+}
+
+.admin-settings-nav a[aria-current='location'] > span:last-child > span:last-child {
+  color: #d3dce9;
+}
+
+.admin-settings-security > section,
+.admin-settings-tours > section {
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant, #c6c6cd) 20%, transparent);
+  border-radius: 1.5rem;
+  background: white;
+  padding: clamp(1.25rem, 3vw, 1.75rem);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
+}
+
+.admin-settings-security > section > form { padding-block: 0.5rem; }
+.admin-settings-security > section > .grid { grid-template-columns: minmax(0, 1fr); }
+
+.admin-settings-security section[aria-labelledby] {
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant, #c6c6cd) 20%, transparent);
+  border-radius: 1rem;
+  padding: 1.25rem;
+  background: color-mix(in srgb, var(--color-surface-container-low, #f2f4f6) 55%, white);
+}
+
+.admin-settings-security #authenticator-enrollment { scroll-margin-top: 6rem; }
+
+.admin-settings-security input:not([type='checkbox']),
+.admin-settings-security select,
+.admin-settings-tours select {
+  min-width: 0;
+  min-height: 2.75rem;
+  border-radius: 0.75rem;
+  background: var(--color-surface, #fff);
+  transition: border-color 150ms, box-shadow 150ms;
+}
+
+.admin-settings-security input:focus-visible,
+.admin-settings-security select:focus-visible,
+.admin-settings-tours input:focus-visible,
+.admin-settings-tours select:focus-visible {
+  outline: 2px solid var(--color-primary, #000);
+  outline-offset: 3px;
+}
+
+.admin-settings-security input[type='checkbox'],
+.admin-settings-tours input[type='checkbox'] {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  accent-color: var(--color-primary, #000);
+}
+
+.admin-settings-security button,
+.admin-settings-tours button { min-height: 2.75rem; white-space: normal; }
+
+.admin-settings-security p,
+.admin-settings-security li,
+.admin-settings-tours p { overflow-wrap: anywhere; line-height: 1.6; }
+
+@media (max-width: 639px) {
+  .admin-settings-security form label,
+  .admin-settings-security form button,
+  .admin-settings-tours button { min-width: 0; width: 100%; }
+
+  .admin-settings-security input,
+  .admin-settings-security select,
+  .admin-settings-tours select { font-size: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-settings *, .admin-settings *::before, .admin-settings *::after {
+    transition-duration: 0s !important;
+  }
+}

@@ -25,12 +25,14 @@ const getPropertyIdentity = (property: Property): string | undefined =>
   property._id || property.id || property.publicReference || undefined;
 
 const appendUniqueProperties = (target: Property[], seen: Set<string>, incoming: Property[]) => {
+  const previousLength = target.length;
   for (const property of incoming) {
     const identity = getPropertyIdentity(property);
     if (identity && seen.has(identity)) continue;
     if (identity) seen.add(identity);
     target.push(property);
   }
+  return target.length - previousLength;
 };
 
 export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
@@ -102,15 +104,15 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
         const first = await propertyService.getMyProperties(1, pageSize);
         const seen = new Set<string>();
         nextProperties = [];
-        appendUniqueProperties(nextProperties, seen, first.properties);
+        const firstPageAdded = appendUniqueProperties(nextProperties, seen, first.properties);
         const targetTotal = Math.min(first.total, requestedTotal);
         const totalPages = Math.min(MAX_PROPERTY_PAGES, Math.ceil(first.total / pageSize));
         let page = 1;
-        while (nextProperties.length < targetTotal && page < totalPages && isCurrentRequest()) {
+        while (firstPageAdded > 0 && nextProperties.length < targetTotal && page < totalPages && isCurrentRequest()) {
           page += 1;
           const next = await propertyService.getMyProperties(page, pageSize);
           if (!isCurrentRequest() || !next.properties.length) break;
-          appendUniqueProperties(nextProperties, seen, next.properties);
+          if (appendUniqueProperties(nextProperties, seen, next.properties) === 0) break;
         }
         nextProperties = nextProperties.slice(0, requestedTotal);
       } else if (requestedTotal > 0) {
@@ -122,7 +124,8 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
           if (!isCurrentRequest()) break;
           if (!response.properties.length) break;
 
-          appendUniqueProperties(nextProperties, seen, response.properties);
+          const added = appendUniqueProperties(nextProperties, seen, response.properties);
+          if (added === 0) break;
           if (nextProperties.length >= requestedTotal) break;
 
           const hasReachedReportedEnd = Number.isFinite(response.total) &&

@@ -1,4 +1,4 @@
-import api from '../lib/axios';
+import api, { type AuthlessRequestConfig } from '../lib/axios';
 
 export type CanonicalMutationTarget = 'property' | 'project' | 'unit_type' | 'project_unit';
 export type CanonicalMutationOperation = 'set' | 'set_null' | 'unset' | 'reset_to_inherit';
@@ -47,7 +47,7 @@ export interface RuntimeCanonicalField {
 export interface CanonicalFieldDictionary {
   version: string | number;
   fields: RuntimeCanonicalField[];
-  configuration: Record<string, { state: string; [key: string]: unknown }>;
+  configuration: Record<string, { state?: string; [key: string]: unknown }>;
   catalogues: Record<string, unknown>;
   [key: string]: unknown;
 }
@@ -116,7 +116,9 @@ export const parseCanonicalFieldDictionary = (value: unknown): CanonicalFieldDic
   }
   const configuration: CanonicalFieldDictionary['configuration'] = {};
   for (const [key, item] of Object.entries(value.configuration)) {
-    if (!record(item) || typeof item.state !== 'string') throw new Error(`Canonical configuration ${key} has no state.`);
+    if (!record(item) || (item.state !== undefined && typeof item.state !== 'string')) {
+      throw new Error(`Canonical configuration ${key} is invalid.`);
+    }
     configuration[key] = item as CanonicalFieldDictionary['configuration'][string];
   }
   const version = value.version as string | number;
@@ -140,7 +142,10 @@ export const canonicalFieldService = {
     if (cachedDictionary) return cachedDictionary;
     if (!pendingDictionary) {
       const generation = dictionaryGeneration;
-      const request = api.get<unknown>('/properties/field-dictionary', { headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' } })
+      const request = api.get<unknown>('/properties/field-dictionary', {
+        headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' },
+        skipAuth: true,
+      } as AuthlessRequestConfig)
         .then(({ data }) => {
           const parsed = parseCanonicalFieldDictionary(data);
           if (generation === dictionaryGeneration) cachedDictionary = parsed;

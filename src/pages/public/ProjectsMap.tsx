@@ -287,7 +287,7 @@ const ProjectsMap = () => {
         {loading ? <LoadingState label="Loading project map..." /> : null}
         {error ? <ErrorState message={error} onRetry={() => setRefreshVersion((version) => version + 1)} /> : null}
         {!loading && !error && activeMapResult?.truncated ? <p role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">The map returned the current configured limit of {activeMapResult.limit} project markers. Zoom in or narrow the map area to see a smaller result set.</p> : null}
-        {!loading && !error && activeMapResult ? <CatalogueResultInsights facets={activeMapResult.facets} diagnostics={activeMapResult.diagnostics} onApplySuggestion={(patch) => { const next = writeCatalogueQuery(patch, { base: searchParams, resetPage: true }); searchParamsRef.current = next; setSearchParams(next); }} /> : null}
+        {!loading && !error && activeMapResult ? <CatalogueResultInsights diagnostics={activeMapResult.diagnostics} onApplySuggestion={(patch) => { const next = writeCatalogueQuery(patch, { base: searchParams, resetPage: true }); searchParamsRef.current = next; setSearchParams(next); }} /> : null}
         <div className="relative min-h-[640px] overflow-hidden rounded-xl bg-surface-container-low">
           <div ref={containerRef} className="absolute inset-0" />
           {mapConfigState.status === 'loading' ? <p role="status" className="absolute left-4 right-4 top-4 z-[1000] rounded-lg bg-white/95 p-3 text-sm text-secondary shadow">Loading active map settings…</p> : null}

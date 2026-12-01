@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import AdminLayout from '../../../components/layout/AdminLayout';
 import Button from '../../../components/ui/Button';
 import ErrorState from '../../../components/ui/ErrorState';
@@ -23,6 +24,7 @@ import {
 const reasonCodes: LegalHoldReasonCode[] = ['regulatory_preservation', 'litigation_preservation', 'investigation', 'dispute', 'ownership_claim', 'identity_review', 'financial_review', 'other_authorized_basis'];
 const releaseReasons: LegalHoldReleaseReason[] = ['resolved', 'authority_withdrawn', 'superseded', 'court_or_regulator_release'];
 const localToIso = (value: string) => value ? new Date(value).toISOString() : undefined;
+const InlineLoadingStatus = ({ label }: { label: string }) => <p role="status" aria-live="polite" className="inline-flex items-center gap-2 text-xs text-secondary"><LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />{label}</p>;
 const lookupErrorMessage = (raw: unknown) => {
   if (raw instanceof ApiRequestError) {
     if (raw.status === 401) return 'Your session expired. Sign in again to continue.';
@@ -302,13 +304,13 @@ const LegalHolds = () => {
         <label className="text-xs font-bold">Category<select value={category} onChange={(event) => changeCategory(event.target.value as LegalHoldCategory | '')} disabled={categoriesLoading || Boolean(categoriesError)} className="mt-1 w-full rounded-lg border p-2 text-sm font-normal"><option value="">Select a category</option>{categories.map((option) => <option key={option.category} value={option.category}>{option.label}</option>)}</select></label>
         <label className="text-xs font-bold">Subject kind<select value={subjectKind} onChange={(event) => changeSubjectKind(event.target.value as LegalHoldSubjectKind | '')} disabled={!category || categoriesLoading} className="mt-1 w-full rounded-lg border p-2 text-sm font-normal"><option value="">Select a subject kind</option>{availableKinds.map((option) => <option key={option.subjectKind} value={option.subjectKind}>{option.label}</option>)}</select></label>
         <div className="md:col-span-2 space-y-2">
-          {categoriesLoading ? <LoadingState label="Loading legal-hold categories…" /> : categoriesError ? <ErrorState message={categoriesError} onRetry={() => setCategoriesRetry((value) => value + 1)} /> : null}
+          {categoriesLoading ? <InlineLoadingStatus label="Loading legal-hold categories…" /> : categoriesError ? <ErrorState message={categoriesError} onRetry={() => setCategoriesRetry((value) => value + 1)} /> : null}
           {!categoriesLoading && !categoriesError && !category ? <p className="text-sm text-secondary">Select a category to continue.</p> : null}
           {category && !subjectKind ? <p className="text-sm text-secondary">Select a subject kind in this category.</p> : null}
           {category && subjectKind ? <>
             <label className="block text-xs font-bold">Search subjects<input value={search} onChange={(event) => changeSearch(event.target.value)} maxLength={100} className="mt-1 w-full rounded-lg border p-2 text-sm font-normal" placeholder="Search by subject name" /></label>
             <label className="block text-xs font-bold">Subject<select value={selectedSubject?.subjectId ?? ''} onChange={(event) => setSelectedSubject(subjects.find((item) => item.subjectId === event.target.value && item.subjectKind === subjectKind) ?? null)} disabled={subjectsLoading || searchPending} className="mt-1 w-full rounded-lg border p-2 text-sm font-normal"><option value="">Select a subject</option>{subjects.map((item) => <option key={`${item.subjectKind}:${item.subjectId}`} value={item.subjectId}>{item.title}{item.subtitle ? ` · ${item.subtitle}` : ''}</option>)}</select></label>
-            {subjectsLoading ? <LoadingState label="Searching subjects…" /> : null}
+            {subjectsLoading ? <InlineLoadingStatus label="Searching subjects…" /> : null}
             {searchPending && !subjectsLoading ? <p className="text-sm text-secondary">Waiting to search…</p> : null}
             {subjectsError ? <ErrorState message={subjectsError} onRetry={() => setSubjectsRetry((value) => value + 1)} /> : null}
             {!subjectsLoading && !searchPending && !subjectsError && !subjects.length ? <p className="rounded-lg border border-dashed p-3 text-sm text-secondary">No selectable subjects of this kind are currently available.</p> : null}
