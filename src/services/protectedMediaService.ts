@@ -102,8 +102,8 @@ export const protectedMediaService = {
     const { data } = await api.get<{ items: ProtectedMediaItem[]; nextCursor: string | null }>(`/media/resources/${resourceKind}/${encodeURIComponent(resourceId)}/items`, { ...noStore, params });
     return { items: data.items, nextCursor: data.nextCursor ?? null };
   },
-  async uploadItem(resourceKind: ProtectedMediaResourceKind, resourceId: string, body: FormData, challengeId: string): Promise<ProtectedMediaItem> {
-    const { data } = await api.post<{ item: ProtectedMediaItem }>(`/media/resources/${resourceKind}/${encodeURIComponent(resourceId)}/items`, body, { headers: { 'X-Step-Up-Challenge': challengeId } });
+  async uploadItem(resourceKind: ProtectedMediaResourceKind, resourceId: string, body: FormData): Promise<ProtectedMediaItem> {
+    const { data } = await api.post<{ item: ProtectedMediaItem }>(`/media/resources/${resourceKind}/${encodeURIComponent(resourceId)}/items`, body);
     return data.item;
   },
   async getContent(id: string, options: { download?: boolean } = {}): Promise<{ blob: Blob; contentType: string; viewId: string | null }> {

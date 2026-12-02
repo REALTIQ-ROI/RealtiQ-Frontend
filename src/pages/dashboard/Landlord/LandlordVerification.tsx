@@ -12,7 +12,7 @@ import ErrorState from '../../../components/ui/ErrorState';
 import LoadingState from '../../../components/ui/LoadingState';
 import ModalPortal from '../../../components/ui/ModalPortal';
 import { useAuth } from '../../../contexts/AuthContext';
-import { ApiRequestError, type ApiFieldError } from '../../../lib/axios';
+import { ApiRequestError, type ApiFieldError, unexpectedStepUpRequiredMessage } from '../../../lib/axios';
 import { hasAdminCapability } from '../../../services/adminAccessService';
 import { stepUpErrorMessage, useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import type { BoundStepUpChallenge } from '../../../hooks/useBoundStepUp';
@@ -117,8 +117,6 @@ const LandlordVerification = () => {
   const cancelWithdrawStepUp = withdrawStepUp.cancel;
   const createCaseStepUp = useBoundStepUp<VerificationCase>();
   const cancelCreateCaseStepUp = createCaseStepUp.cancel;
-  const saveDraftStepUp = useBoundStepUp<ProfileOnboardingDraft>();
-  const cancelSaveDraftStepUp = saveDraftStepUp.cancel;
   const evidenceStepUp = useBoundStepUp<ProfileEvidence>();
   const cancelEvidenceStepUp = evidenceStepUp.cancel;
   const profileId = activeProfile?.id;
@@ -189,10 +187,9 @@ const LandlordVerification = () => {
     caseOperationKeyRef.current = null;
     cancelWithdrawStepUp();
     cancelCreateCaseStepUp();
-    cancelSaveDraftStepUp();
     cancelEvidenceStepUp();
     if (message) setError(message);
-  }, [cancelCreateCaseStepUp, cancelEvidenceStepUp, cancelSaveDraftStepUp, cancelWithdrawStepUp]);
+  }, [cancelCreateCaseStepUp, cancelEvidenceStepUp, cancelWithdrawStepUp]);
 
   const handleKycAuthorizationError = useCallback((raw: unknown, section: VerificationSection, label?: string) => {
     if (raw instanceof ApiRequestError && (raw.status === 401 || raw.status === 403)) {
@@ -271,13 +268,12 @@ const LandlordVerification = () => {
       setIdentityEvidence({});
       caseOperationKeyRef.current = null;
       cancelCreateCaseStepUp();
-      cancelSaveDraftStepUp();
       cancelWithdrawStepUp();
       cancelEvidenceStepUp();
       setUploadError('The active profile or session changed. Verification data and security challenges were cleared. Select a file again for this profile.');
       previousProfileScope.current = profileScope;
     }
-  }, [profileScope, profileId, cancelCreateCaseStepUp, cancelEvidenceStepUp, cancelSaveDraftStepUp, cancelWithdrawStepUp]);
+  }, [profileScope, profileId, cancelCreateCaseStepUp, cancelEvidenceStepUp, cancelWithdrawStepUp]);
 
   const load = useCallback(async () => {
     const requestId = ++loadRequestRef.current;
@@ -294,7 +290,6 @@ const LandlordVerification = () => {
 
     if (requestedProfile && !isSupportedApplicantKycProfile(requestedProfile.kind, requestedProfile.structure)) {
       cancelCreateCaseStepUp();
-      cancelSaveDraftStepUp();
       cancelWithdrawStepUp();
       cancelEvidenceStepUp();
       operationKeyRef.current = null;
@@ -430,7 +425,7 @@ const LandlordVerification = () => {
       .finally(() => markSectionLoading('contract', false));
 
     void Promise.allSettled([profileRequest, draftRequest, evidenceRequest, casesRequest, contractRequest]);
-  }, [cancelCreateCaseStepUp, cancelEvidenceStepUp, cancelSaveDraftStepUp, cancelWithdrawStepUp, clearSensitiveKycState, handleKycAuthorizationError, profileId, profileScope]);
+  }, [cancelCreateCaseStepUp, cancelEvidenceStepUp, cancelWithdrawStepUp, clearSensitiveKycState, handleKycAuthorizationError, profileId, profileScope]);
 
   const retrySection = useCallback(async (section: VerificationSection) => {
     const requestedProfileId = profileId;
@@ -592,22 +587,45 @@ const LandlordVerification = () => {
     if (action === 'delete' && ['deleting', 'privacy_deleting', 'deleted'].includes(item.state)) return;
     const body = { expectedVersion: item.version };
     const path = `/api/profiles/current/onboarding/evidence/${encodeURIComponent(item.id)}${action === 'retry' ? '/retry' : ''}`;
+    if (action === 'retry') {
+      if (busy || pendingEvidenceAction) return;
+      const requestedProfileId = profileId;
+      setPendingEvidenceAction({ id: item.id, action });
+      setBusy(true);
+      try {
+        const updated = await verificationCaseService.retryEvidence(item.id, body);
+        if (!requestedProfileId || currentProfileIdRef.current !== requestedProfileId) return;
+        setEvidence((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+        setSelectedEvidence((current) => current?.id === updated.id ? updated : current);
+        toast.success(`File content validation was requested. Current evidence state: ${formatStatus(updated.state)}. This does not mean KYC is approved.`);
+        await load();
+      } catch (raw) {
+        if (handleKycAuthorizationError(raw, 'evidence', 'Private evidence processing retry')) return;
+        const mismatch = unexpectedStepUpRequiredMessage(raw, 'Retrying evidence processing');
+        if (mismatch) toast.error(mismatch);
+        else if (raw instanceof ApiRequestError && raw.status === 409) {
+          await load();
+          toast.error('The evidence record changed before retrying. The latest evidence list was loaded; review its current state before trying again.');
+        } else toast.error(readErrorMessage(raw, 'Private evidence processing retry'));
+      } finally {
+        if (currentProfileIdRef.current === requestedProfileId) setPendingEvidenceAction(null);
+        setBusy(false);
+      }
+      return;
+    }
     setPendingEvidenceAction({ id: item.id, action });
     const started = await evidenceStepUp.begin({
-      method: action === 'retry' ? 'POST' : 'DELETE',
+      method: 'DELETE',
       path,
       body,
-      label: action === 'retry' ? `Retry content validation for ${formatStatus(item.documentKind)}` : `Remove ${formatStatus(item.documentKind)} evidence`,
-      execute: (challengeId, exactBody) => action === 'retry'
-        ? verificationCaseService.retryEvidence(item.id, exactBody, challengeId)
-        : verificationCaseService.deleteEvidence(item.id, exactBody, challengeId),
+      label: `Remove ${formatStatus(item.documentKind)} evidence`,
+      execute: (challengeId, exactBody) => verificationCaseService.deleteEvidence(item.id, exactBody, challengeId),
     });
     if (!started) setPendingEvidenceAction(null);
   };
 
   const completeEvidenceAction = async (code: string) => {
     const requestedProfileId = profileId;
-    const action = pendingEvidenceAction?.action;
     const result = await evidenceStepUp.complete(code);
     if (!result.ok) {
       if (handleKycMutationGate(result.code)) return false;
@@ -621,9 +639,7 @@ const LandlordVerification = () => {
     setEvidence((current) => current.map((item) => item.id === result.value.id ? result.value : item));
     setSelectedEvidence((current) => current?.id === result.value.id ? result.value : current);
     setPendingEvidenceAction(null);
-    toast.success(action === 'retry'
-      ? `File content validation was requested. Current evidence state: ${formatStatus(result.value.state)}. This does not mean KYC is approved.`
-      : 'Evidence removal was queued. Its current state remains visible until processing completes.');
+    toast.success('Evidence removal was queued. Its current state remains visible until processing completes.');
     await load();
     return true;
   };
@@ -870,7 +886,7 @@ const LandlordVerification = () => {
     : Object.values(personRoutes).some((person) => person.route === 'international')
       ? internationalIdentityUnavailable(contract)
       : null;
-  const draftEditorLocked = draftSavePending || saveDraftStepUp.busy || Boolean(saveDraftStepUp.challenge) || protectedCaseSubmissionLocked;
+  const draftEditorLocked = draftSavePending || protectedCaseSubmissionLocked;
 
   const refreshDraftAfterConflict = async (requestedProfileId: string, message: string) => {
     setSectionLoading((current) => ({ ...current, draft: true }));
@@ -920,7 +936,7 @@ const LandlordVerification = () => {
   };
 
   const beginDraftSave = async () => {
-    if (!profileId || !onboardingDraft || draftSavePending || saveDraftStepUp.busy || saveDraftStepUp.challenge) return;
+    if (!profileId || !onboardingDraft || draftSavePending) return;
     if (draftConflict && !draftConflictReviewed) {
       setDraftSaveError('Review the latest saved draft before saving your edits.');
       return;
@@ -936,51 +952,37 @@ const LandlordVerification = () => {
     setDraftSavePending(true);
     setDraftSaveError(null);
     setDraftSaveFieldErrors([]);
-    const started = await saveDraftStepUp.begin({
-      method: 'PATCH',
-      path: '/api/profiles/current/onboarding',
-      body,
-      label: 'Save profile details for KYC',
-      execute: (challengeId, exactBody) => profileService.updateOnboarding(exactBody, challengeId, requestedProfileId),
-    });
-    if (!started) setDraftSavePending(false);
-  };
-
-  const completeDraftSave = async (code: string): Promise<boolean> => {
-    const requestedProfileId = profileId;
-    if (!requestedProfileId) return false;
-    const result = await saveDraftStepUp.complete(code);
-    if (!result.ok) {
-      if (handleKycMutationGate(result.code)) return false;
-      setDraftSaveError(result.error ?? 'The draft could not be saved. Your edits are still here.');
-      setDraftSaveFieldErrors(result.fieldErrors ?? []);
-      if (stepUpCodeCanRetryWithSameChallenge(result.code)) return false;
-      setDraftSavePending(false);
-      if (result.code === 'CONFLICT_ONBOARDING_VERSION') {
+    try {
+      const saved = await profileService.updateOnboarding(body, requestedProfileId);
+      if (currentProfileIdRef.current !== requestedProfileId || saved.profileId !== requestedProfileId) return;
+      setOnboardingDraft(saved);
+      setDraftValuesText(serializeDraftValues(saved.values));
+      setDraftSaveError(null);
+      setDraftSaveFieldErrors([]);
+      setDraftConflict(null);
+      setDraftConflictReviewed(false);
+      setSectionErrors((current) => ({ ...current, draft: null }));
+      toast.success('Profile draft saved. Review its readiness before submitting for verification.');
+    } catch (raw) {
+      if (handleKycAuthorizationError(raw, 'draft', 'Onboarding profile draft')) return;
+      const apiError = raw instanceof ApiRequestError ? raw : null;
+      setDraftSaveError(unexpectedStepUpRequiredMessage(raw, 'Saving the onboarding draft') ?? readErrorMessage(raw, 'Onboarding profile draft'));
+      setDraftSaveFieldErrors(apiError?.fieldErrors ?? []);
+      if (apiError?.code === 'CONFLICT_ONBOARDING_VERSION') {
         await refreshDraftAfterConflict(requestedProfileId, 'The draft changed elsewhere. Review the latest saved version before continuing.');
-      } else if (!result.code && /timed out|unable to confirm a response|may have been processed/i.test(result.error ?? '')) {
+      } else if (!apiError?.code && /timed out|unable to confirm a response|may have been processed/i.test(raw instanceof Error ? raw.message : '')) {
         await refreshDraftAfterConflict(requestedProfileId, 'The save result could not be confirmed. Review the latest saved version before trying again.');
       }
-      return false;
+    } finally {
+      if (currentProfileIdRef.current === requestedProfileId) setDraftSavePending(false);
     }
-    if (currentProfileIdRef.current !== requestedProfileId || result.value.profileId !== requestedProfileId) return false;
-    setOnboardingDraft(result.value);
-    setDraftValuesText(serializeDraftValues(result.value.values));
-    setDraftSavePending(false);
-    setDraftSaveError(null);
-    setDraftSaveFieldErrors([]);
-    setDraftConflict(null);
-    setDraftConflictReviewed(false);
-    setSectionErrors((current) => ({ ...current, draft: null }));
-    toast.success('Profile draft saved. Review its readiness before submitting for verification.');
-    return true;
   };
 
   const beginCaseSubmission = async () => {
     if (!profileId || !onboardingDraft || !contract || busy || createCaseStepUp.busy || createCaseStepUp.challenge) return;
     setCaseSubmissionFieldErrors([]);
     if (internationalSubmissionError) { setCaseSubmissionError(internationalSubmissionError); return; }
-    if (draftSavePending || saveDraftStepUp.busy || saveDraftStepUp.challenge) {
+    if (draftSavePending) {
       setCaseSubmissionError('Wait for the profile draft save to finish before submitting for verification.');
       return;
     }
@@ -1146,7 +1148,7 @@ const LandlordVerification = () => {
         {profileDataCurrent ? <section aria-label="Prepare KYC application" className="rounded-2xl border border-outline-variant/10 bg-white p-4 sm:p-6">
             <div id="kyc-case-submission" className="mt-5 scroll-mt-6 rounded-lg border border-outline-variant/10 bg-surface-container-low p-4">
               <h2 className="text-xl font-extrabold">Prepare your KYC application</h2>
-              <p className="mt-1 text-sm text-secondary">Start with your profile details and save them with your authenticator. Then choose your identity route, upload each required document here, and submit for review.</p>
+              <p className="mt-1 text-sm text-secondary">Start with your profile details and save your draft. Then choose your identity route, upload each required document here, and submit for review.</p>
               {!onboardingDraft ? sectionErrors.draft ? <div role="alert" className="mt-2 text-sm text-error"><p>{sectionErrors.draft}</p><Button type="button" variant="secondary" className="mt-2" disabled={sectionLoading.draft} onClick={() => void retrySection('draft')}>Retry profile draft</Button></div> : <p role="status" className="mt-2 text-sm text-amber-900">{sectionLoading.draft ? 'Loading profile…' : 'Profile details are unavailable. Refresh before submission.'}</p> : null}
               {onboardingDraft ? <div id="kyc-profile-draft" tabIndex={-1} className="mt-3 scroll-mt-6 rounded-lg bg-white p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1188,10 +1190,10 @@ const LandlordVerification = () => {
                   </div>
                   {draftConflictReviewed ? <p role="status" className="mt-2">Latest server values reviewed. Save your edits to continue.</p> : null}
                 </div> : null}
-                {draftSaveError || saveDraftStepUp.error ? <p role="alert" className="mt-2 text-sm text-error">{draftSaveError ?? saveDraftStepUp.error}</p> : null}
+                {draftSaveError ? <p role="alert" className="mt-2 text-sm text-error">{draftSaveError}</p> : null}
                 {draftSaveFieldErrors.length ? <ul role="alert" className="mt-2 list-disc pl-5 text-sm text-error">{draftSaveFieldErrors.map((item, index) => <li key={`${item.path ?? 'field'}-${index}`}>{item.path ? `${item.path}: ` : ''}{item.msg ?? 'Invalid value.'}</li>)}</ul> : null}
-                <Button type="button" variant="secondary" className="mt-3" disabled={!draftValuesDirty || !parsedDraftValues.values || draftSavePending || saveDraftStepUp.busy || Boolean(saveDraftStepUp.challenge) || Boolean(draftConflict && !draftConflictReviewed)} onClick={() => void beginDraftSave()}>
-                  {draftSavePending || saveDraftStepUp.busy ? 'Preparing secure save…' : 'Save draft with authenticator'}
+                <Button type="button" variant="secondary" className="mt-3" disabled={!draftValuesDirty || !parsedDraftValues.values || draftSavePending || Boolean(draftConflict && !draftConflictReviewed)} onClick={() => void beginDraftSave()}>
+                  {draftSavePending ? 'Saving draft…' : 'Save draft'}
                 </Button>
               </div> : null}
               <div className="mt-6 border-t border-outline-variant/20 pt-4"><h3 className="font-bold">2. Add your identity documents</h3><p className="mt-1 text-sm text-secondary">Choose your identity route. Each required document has its own upload button; after upload it is selected here automatically when available.</p>{!profileDetailsReady ? <p role="status" className="mt-2 text-sm font-semibold text-amber-900">Complete and save your profile details above to continue.</p> : null}</div>
@@ -1238,8 +1240,8 @@ const LandlordVerification = () => {
               {caseSubmissionFieldErrors.length ? <ul role="alert" className="mt-3 list-disc pl-5 text-sm text-error">{caseSubmissionFieldErrors.map((item, index) => <li key={`${item.path ?? 'field'}-${index}`}>{item.path ? `${formatDraftFieldName(item.path)}: ` : ''}{item.msg ?? 'Check this value.'}</li>)}</ul> : null}
               {caseSubmissionError || createCaseStepUp.error ? <p role="alert" className="mt-3 text-sm text-error">{caseSubmissionError ?? createCaseStepUp.error}</p> : null}
               <div className="mt-5 border-t border-outline-variant/20 pt-4"><h3 className="font-bold">3. Submit for review</h3><p className="mt-1 text-sm text-secondary">Your saved profile and selected documents are sent for a separate KYC decision.</p>
-              {draftValuesDirty ? <p role="status" className="mt-2 text-sm text-amber-900">Save the changes above with your authenticator before submitting.</p> : null}
-              <Button type="button" className="mt-3" disabled={Boolean(internationalSubmissionError) || !onboardingDraft || busy || draftValuesDirty || missingDraftFields.length > 0 || draftSavePending || saveDraftStepUp.busy || Boolean(saveDraftStepUp.challenge) || Boolean(draftConflict && !draftConflictReviewed) || createCaseStepUp.busy || Boolean(createCaseStepUp.challenge) || (onboardingDraft.structure === 'individual' && contract?.policies.acceptedIdentity?.state !== 'configured')} onClick={() => void beginCaseSubmission()}>{createCaseStepUp.busy ? 'Preparing secure submission…' : 'Submit saved draft for verification'}</Button></div>
+              {draftValuesDirty ? <p role="status" className="mt-2 text-sm text-amber-900">Save the changes above before submitting.</p> : null}
+              <Button type="button" className="mt-3" disabled={Boolean(internationalSubmissionError) || !onboardingDraft || busy || draftValuesDirty || missingDraftFields.length > 0 || draftSavePending || Boolean(draftConflict && !draftConflictReviewed) || createCaseStepUp.busy || Boolean(createCaseStepUp.challenge) || (onboardingDraft.structure === 'individual' && contract?.policies.acceptedIdentity?.state !== 'configured')} onClick={() => void beginCaseSubmission()}>{createCaseStepUp.busy ? 'Preparing secure submission…' : 'Submit saved draft for verification'}</Button></div>
             </div>
         </section> : null}
         {profileDataCurrent && uploadDialogOpen ? <ModalPortal><div className="fixed inset-0 z-[1900] flex items-center justify-center bg-black/60 p-3 sm:p-6"><section id="kyc-evidence-upload" role="dialog" aria-modal="true" aria-labelledby="kyc-upload-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7"><div className="mb-4 flex items-center justify-between gap-3"><h2 id="kyc-upload-title" className="text-xl font-extrabold">Upload private evidence</h2><Button type="button" variant="secondary" disabled={uploadBusy} onClick={() => { setUploadDialogOpen(false); setPendingUpload(null); }}>Close</Button></div>
@@ -1266,7 +1268,7 @@ const LandlordVerification = () => {
           <div className="rounded-2xl border border-outline-variant/10 bg-white p-6"><div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-extrabold">Private evidence</h2><p className="mt-1 text-xs text-secondary">Only evidence in the current Available state can be opened; the server rechecks authorization. File-content validation and removal states refresh automatically for a bounded period.</p></div><div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={!profileDetailsReady || !contract || contract.policies.upload?.state !== 'configured'} onClick={() => openUploadDialog()}>Upload a document</Button><Button type="button" variant="secondary" disabled={busy || !evidenceCursor} onClick={() => void loadMoreEvidence()}>Load more</Button></div></div>
             {sectionErrors.evidence ? <div role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-error"><p>{sectionErrors.evidence}</p><Button type="button" variant="secondary" className="mt-2" disabled={sectionLoading.evidence} onClick={() => void retrySection('evidence')}>Retry evidence</Button></div> : null}
             {sectionLoading.evidence && !evidence.length ? <LoadingState label="Loading private evidence…" /> : null}
-            <div className="mt-4 space-y-2">{evidence.map((item) => <article key={item.id} className="rounded-lg bg-surface-container-low p-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold">{evidencePurposeLabel(item.purpose)} · {formatStatus(item.documentKind)}</p><p className="mt-1 text-xs text-secondary">{formatStatus(item.subject)} · Version {item.version} · {Math.ceil(item.size / 1024)} KB · Added {formatDate(item.createdAt)}</p>{item.previousEvidenceId ? <p className="mt-1 text-xs text-secondary">This file replaces an earlier version.</p> : null}</div><span className={`text-xs font-bold ${statusClass(item.state)}`}>{formatStatus(item.state)}</span></div>{item.contentValidatedAt ? <p className="mt-1 text-xs text-secondary">Content validated {formatDate(item.contentValidatedAt)}</p> : null}{item.errorCode ? <p className="mt-2 text-xs text-error">{item.errorCode}</p> : null}<div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="ghost" disabled={busy || !isProfileEvidenceAvailable(item.state)} onClick={() => void openEvidence(item)}>Open authorized file</Button>{item.state === 'retry' ? <Button type="button" variant="secondary" disabled={busy || evidenceStepUp.busy || Boolean(evidenceStepUp.challenge)} onClick={() => void beginEvidenceAction(item, 'retry')}>Retry content validation with authenticator</Button> : null}{!['deleting', 'privacy_deleting', 'deleted'].includes(item.state) ? <Button type="button" variant="secondary" disabled={busy || evidenceStepUp.busy || Boolean(evidenceStepUp.challenge)} onClick={() => setEvidenceToRemove(item)}>Request removal</Button> : null}{item.state === 'deleting' || item.state === 'privacy_deleting' ? <span role="status" className="self-center text-xs text-secondary">Removal is processing.</span> : null}</div></article>)}{!evidence.length && !sectionLoading.evidence && !sectionErrors.evidence ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">No evidence records returned for this profile.</p> : null}</div>
+            <div className="mt-4 space-y-2">{evidence.map((item) => <article key={item.id} className="rounded-lg bg-surface-container-low p-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold">{evidencePurposeLabel(item.purpose)} · {formatStatus(item.documentKind)}</p><p className="mt-1 text-xs text-secondary">{formatStatus(item.subject)} · Version {item.version} · {Math.ceil(item.size / 1024)} KB · Added {formatDate(item.createdAt)}</p>{item.previousEvidenceId ? <p className="mt-1 text-xs text-secondary">This file replaces an earlier version.</p> : null}</div><span className={`text-xs font-bold ${statusClass(item.state)}`}>{formatStatus(item.state)}</span></div>{item.contentValidatedAt ? <p className="mt-1 text-xs text-secondary">Content validated {formatDate(item.contentValidatedAt)}</p> : null}{item.errorCode ? <p className="mt-2 text-xs text-error">{item.errorCode}</p> : null}<div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="ghost" disabled={busy || !isProfileEvidenceAvailable(item.state)} onClick={() => void openEvidence(item)}>Open authorized file</Button>{item.state === 'retry' ? <Button type="button" variant="secondary" disabled={busy || evidenceStepUp.busy || Boolean(evidenceStepUp.challenge)} onClick={() => void beginEvidenceAction(item, 'retry')}>Retry content validation</Button> : null}{!['deleting', 'privacy_deleting', 'deleted'].includes(item.state) ? <Button type="button" variant="secondary" disabled={busy || evidenceStepUp.busy || Boolean(evidenceStepUp.challenge)} onClick={() => setEvidenceToRemove(item)}>Request removal</Button> : null}{item.state === 'deleting' || item.state === 'privacy_deleting' ? <span role="status" className="self-center text-xs text-secondary">Removal is processing.</span> : null}</div></article>)}{!evidence.length && !sectionLoading.evidence && !sectionErrors.evidence ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">No evidence records returned for this profile.</p> : null}</div>
           </div>
           <div className="rounded-2xl border border-outline-variant/10 bg-white p-6"><div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-extrabold">Verification cases</h2><p className="mt-1 text-xs text-secondary">Case state and history are returned by the current-profile API.</p></div><Button type="button" variant="secondary" disabled={busy || !caseCursor} onClick={() => void loadMoreCases()}>Load more</Button></div>
             {sectionErrors.cases ? <div role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-error"><p>{sectionErrors.cases}</p><Button type="button" variant="secondary" className="mt-2" disabled={sectionLoading.cases} onClick={() => void retrySection('cases')}>Retry cases</Button></div> : null}
@@ -1281,7 +1283,6 @@ const LandlordVerification = () => {
         {profileDataCurrent && filePreview ? <ModalPortal><div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 p-4" role="presentation"><section role="dialog" aria-modal="true" aria-label="Private evidence viewer" className="flex h-[90vh] w-full max-w-5xl flex-col rounded-xl bg-white p-4"><div className="flex items-center justify-between"><h2 className="font-bold">Authorized private evidence · {formatStatus(filePreview.documentKind)} · Version {filePreview.version}</h2><Button type="button" variant="secondary" onClick={() => { URL.revokeObjectURL(filePreview.url); setFilePreview(null); }}>Close viewer</Button></div><div className="mt-3 min-h-0 flex-1"><AuthorizedFilePreview url={filePreview.url} mimeType={filePreview.mimeType} alt="Private profile evidence" /></div></section></div></ModalPortal> : null}
         <StepUpDialog challenge={profileDataCurrent ? withdrawStepUp.challenge : null} busy={withdrawStepUp.busy} error={withdrawStepUp.error} onCancel={withdrawStepUp.cancel} onSubmit={completeWithdraw} />
         <StepUpDialog challenge={profileDataCurrent ? createCaseStepUp.challenge : null} busy={createCaseStepUp.busy} error={createCaseStepUp.error || caseSubmissionError} onCancel={() => { createCaseStepUp.cancel(); setCaseSubmissionError(null); setCaseSubmissionFieldErrors([]); }} onSubmit={completeCaseSubmission} />
-        <StepUpDialog challenge={profileDataCurrent ? saveDraftStepUp.challenge : null} busy={saveDraftStepUp.busy} error={saveDraftStepUp.error || draftSaveError} onCancel={() => { saveDraftStepUp.cancel(); setDraftSavePending(false); setDraftSaveError(null); }} onSubmit={completeDraftSave} />
         <StepUpDialog challenge={profileDataCurrent ? evidenceStepUp.challenge : null} busy={evidenceStepUp.busy} error={evidenceStepUp.error} onCancel={() => { evidenceStepUp.cancel(); setPendingEvidenceAction(null); }} onSubmit={completeEvidenceAction} />
         <StepUpDialog challenge={profileDataCurrent && pendingUpload && pendingUpload.profileId === profileId ? pendingUpload.challenge : null} busy={uploadBusy} error={uploadError} onCancel={() => { setPendingUpload(null); setUploadError(null); }} onSubmit={completeEvidenceUpload} />
       </main>

@@ -14,15 +14,15 @@ describe('protectedMediaService', () => {
     expect(api.get).toHaveBeenCalledWith('/media/access-options', { headers: { 'Cache-Control': 'no-store' } });
   });
 
-  it('posts one multipart request with the challenge header and leaves boundary ownership to the browser', async () => {
+  it('posts one multipart request without step-up or a file digest and leaves boundary ownership to the browser', async () => {
     vi.mocked(api.post).mockResolvedValue({ data: { item: { id: 'item-1' } } });
     const form = new FormData();
     form.append('file', new File(['x'], 'view.pdf', { type: 'application/pdf' }));
     form.append('mediaKind', 'floor_plan');
-    form.append('__stepUpFileSha256', 'a'.repeat(64));
-    await protectedMediaService.uploadItem('property', 'property-1', form, 'challenge-1');
-    expect(api.post).toHaveBeenCalledWith('/media/resources/property/property-1/items', form, { headers: { 'X-Step-Up-Challenge': 'challenge-1' } });
+    await protectedMediaService.uploadItem('property', 'property-1', form);
+    expect(api.post).toHaveBeenCalledWith('/media/resources/property/property-1/items', form);
     expect(form.getAll('file')).toHaveLength(1);
+    expect(form.has('__stepUpFileSha256')).toBe(false);
   });
 
   it('fetches protected bytes through the authenticated API client and captures the view audit ID', async () => {

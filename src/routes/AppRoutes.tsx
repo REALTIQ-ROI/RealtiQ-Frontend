@@ -1,7 +1,7 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 
-import { lazy, Suspense, useEffect, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { lazy, Suspense, type ReactNode } from 'react';
+import ScrollToTop from './ScrollToTop';
 import Home from '../pages/public/Home';
 import AboutAndContact from '../pages/public/AboutAndContact';
 import About from '../pages/public/About';
@@ -110,7 +110,7 @@ import ROICalculatorPage from '../pages/dashboard/ROI/ROICalculatorPage';
 import MyROIScenarios from '../pages/dashboard/ROI/MyROIScenarios';
 import ROIAssumptions from '../pages/dashboard/Admin/ROIAssumptions';
 import AdminSettings from '../pages/dashboard/Admin/AdminSettings';
-import AdminPolicies from '../pages/dashboard/Admin/AdminPolicies';
+import AdminPolicies, { RetiredProfileSeatsPolicy } from '../pages/dashboard/Admin/AdminPolicies';
 import FinanceRevenue from '../pages/dashboard/Admin/FinanceRevenue';
 import AdminVirtualTours from '../pages/dashboard/Admin/AdminVirtualTours';
 import AdminVirtualTourDetail from '../pages/dashboard/Admin/AdminVirtualTourDetail';
@@ -151,19 +151,6 @@ import MessageModeration from '../pages/dashboard/Admin/MessageModeration';
 import { CompareProvider } from '../contexts/CompareContext';
 import NotFound from '../pages/public/NotFound';
 const AuditReader = lazy(() => import('../pages/secure/AuditReader'));
-
-const ScrollToTop = () => {
-  const { pathname, search, state } = useLocation();
-
-  useEffect(() => {
-    const restoreScrollY = state && typeof state === 'object' && 'restoreScrollY' in state && typeof (state as { restoreScrollY?: unknown }).restoreScrollY === 'number'
-      ? (state as { restoreScrollY: number }).restoreScrollY
-      : 0;
-    window.scrollTo({ top: Math.max(0, restoreScrollY), left: 0, behavior: 'auto' });
-  }, [pathname, search, state]);
-
-  return null;
-};
 
 const adminPage = (capability: string | readonly string[], page: ReactNode, allowReadOnly = false) =>
   <AdminCapabilityRoute capability={capability} allowReadOnly={allowReadOnly}>{page}</AdminCapabilityRoute>;
@@ -402,6 +389,7 @@ const AppRoutes = () => {
             <Route path="/dashboard/admin/roi-assumptions" element={adminPage('roi.manage', <ROIAssumptions />)} />
             <Route path="/dashboard/admin/settings" element={adminPage('dashboard.read', <AdminSettings />)} />
             <Route path="/dashboard/admin/policies" element={adminPage('policies.read', <AdminPolicies />, true)} />
+            <Route path="/dashboard/admin/policies/profile_seats" element={adminPage('policies.read', <RetiredProfileSeatsPolicy />, true)} />
             <Route path="/dashboard/admin/revenue" element={adminPage('finance.read', <FinanceRevenue />)} />
             <Route path="/dashboard/admin/virtual-tours" element={adminPage(['search.virtual_tour.read', 'virtual_tours.manage'], <AdminVirtualTours />)} />
             <Route path="/dashboard/admin/virtual-tours/:propertyId" element={adminPage(['search.virtual_tour.read', 'virtual_tours.manage'], <AdminVirtualTourDetail />)} />

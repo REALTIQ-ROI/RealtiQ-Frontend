@@ -30,14 +30,31 @@ describe('Group 07 API contracts', () => {
     });
   });
 
-  it('sends moderation decisions with the exact versioned body and bound step-up header', async () => {
+  it('sends project question moderation with its exact versioned body and no step-up header', async () => {
     const body = { target: 'answer' as const, decision: 'approve' as const, expectedVersion: 4, reason: 'Reviewed answer' };
     const question = { id: 'question-1', version: 5 };
     vi.mocked(api.patch).mockResolvedValue({ data: { question } } as never);
-    await expect(group07Service.moderateProjectQuestion('question-1', body, 'challenge-1')).resolves.toEqual(question);
+    await expect(group07Service.moderateProjectQuestion('question-1', body)).resolves.toEqual(question);
     expect(api.patch).toHaveBeenCalledWith('/admin/project-questions/question-1/moderation', body, {
-      headers: { 'X-Step-Up-Challenge': 'challenge-1', 'Cache-Control': 'no-store' },
+      headers: { 'Cache-Control': 'no-store' },
     });
+  });
+
+  it('keeps the listed moderation and partner-operation routes free of step-up headers', async () => {
+    vi.mocked(api.patch).mockResolvedValue({ data: { review: { id: 'review-1' } } } as never);
+    vi.mocked(api.post).mockResolvedValue({ data: { id: 'result-1' } } as never);
+
+    await group07Service.moderateProjectReview('review-1', { target: 'reply', decision: 'approve', expectedVersion: 2, reason: 'Reviewed' });
+    expect(api.patch).toHaveBeenCalledWith('/admin/project-reviews/review-1/moderation', expect.any(Object), { headers: { 'Cache-Control': 'no-store' } });
+
+    await group07Service.decideSocialItem('posts', 'post-1', { decision: 'approve', expectedVersion: 2, reason: 'Reviewed' });
+    expect(api.post).toHaveBeenCalledWith('/admin/social/posts/post-1/decision', expect.any(Object), { headers: { 'Cache-Control': 'no-store' } });
+
+    await group07Service.reviewPartnerService('service-1', { decision: 'approved', expectedVersion: 2, reason: 'Reviewed' });
+    expect(api.post).toHaveBeenCalledWith('/admin/partner-services/service-1/review', expect.any(Object), { headers: { 'Cache-Control': 'no-store' } });
+
+    await group07Service.assignAdminPartnerJob('job-1', { offeringId: 'offering-1', expectedVersion: 3 });
+    expect(api.post).toHaveBeenCalledWith('/admin/partner-jobs/job-1/assign', expect.any(Object), { headers: { 'Cache-Control': 'no-store' } });
   });
 
   it('keeps promotion purchases on the server catalogue and binds creation to step-up', async () => {

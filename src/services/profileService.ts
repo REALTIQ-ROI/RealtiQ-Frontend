@@ -99,9 +99,9 @@ export const profileService = {
     return data;
   },
 
-  async updateOnboarding(payload: ProfileOnboardingUpdate, challengeId: string, profileId: string): Promise<ProfileOnboardingDraft> {
+  async updateOnboarding(payload: ProfileOnboardingUpdate, profileId: string): Promise<ProfileOnboardingDraft> {
     const { data } = await api.patch<ProfileOnboardingDraft>('/profiles/current/onboarding', payload, {
-      headers: { 'X-Profile-ID': profileId, 'X-Step-Up-Challenge': challengeId },
+      headers: { 'X-Profile-ID': profileId },
     });
     return data;
   },
@@ -113,9 +113,9 @@ export const profileService = {
     return data;
   },
 
-  async updatePrivacy(payload: { visibility: 'private' | 'public'; followable: boolean; expectedVersion: number }, challengeId: string): Promise<{ profile: AccountProfileSummary }> {
+  async updatePrivacy(payload: { visibility: 'private' | 'public'; followable: boolean; expectedVersion: number }, profileId: string): Promise<{ profile: AccountProfileSummary }> {
     const { data } = await api.patch<{ profile: AccountProfileSummary }>('/profiles/current/privacy', payload, {
-      headers: { 'X-Step-Up-Challenge': challengeId },
+      headers: { 'X-Profile-ID': profileId },
     });
     return data;
   },

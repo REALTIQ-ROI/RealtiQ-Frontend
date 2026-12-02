@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBoundStepUp } from '../../hooks/useBoundStepUp';
-import { ApiRequestError } from '../../lib/axios';
+import { ApiRequestError, unexpectedStepUpRequiredMessage } from '../../lib/axios';
 import { authService, type AuthSession, type PhoneVerificationEvent, type PhoneVerificationStatus } from '../../services/authService';
 import { profileService } from '../../services/profileService';
 import { userService } from '../../services/userService';
@@ -52,11 +52,12 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
   const [twoStepBusy, setTwoStepBusy] = useState(false);
   const [twoStepError, setTwoStepError] = useState<string | null>(null);
   const twoStepAccountEmail = getAuthenticatorAccountEmail(twoStepEnrollment?.provisioningUri ?? '', user.email);
-  const [pendingStepUp, setPendingStepUp] = useState<'identity' | 'signatory' | 'privacy' | null>(null);
+  const [pendingStepUp, setPendingStepUp] = useState<'identity' | 'signatory' | null>(null);
   const [profileVisibility, setProfileVisibility] = useState<'private' | 'public'>('private');
   const [profileFollowable, setProfileFollowable] = useState(false);
   const [privacyError, setPrivacyError] = useState<string | null>(null);
   const [privacyMessage, setPrivacyMessage] = useState<string | null>(null);
+  const [privacySaving, setPrivacySaving] = useState(false);
   const startKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -187,13 +188,21 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
     const visibility = activeProfile.kind === 'buyer' ? 'private' : profileVisibility;
     const followable = visibility === 'public' && profileFollowable;
     const body = { visibility, followable, expectedVersion: activeProfile.version };
-    const started = await stepUp.begin({
-      method: 'PATCH', path: '/api/profiles/current/privacy', body,
-      label: 'Update active profile visibility settings',
-      execute: (challengeId, exactBody) => profileService.updatePrivacy(exactBody, challengeId),
-    });
-    if (started) setPendingStepUp('privacy');
-    if (!started) setPrivacyError(stepUp.getError() ?? 'The secure profile privacy update could not start.');
+    setPrivacySaving(true);
+    try {
+      await profileService.updatePrivacy(body, activeProfile.id);
+      await refreshProfiles();
+      setPrivacyMessage('Profile privacy settings were updated from the server.');
+    } catch (raw) {
+      const mismatch = unexpectedStepUpRequiredMessage(raw, 'Saving profile privacy settings');
+      if (mismatch) setPrivacyError(mismatch);
+      else if (raw instanceof ApiRequestError && raw.status === 409) {
+        await refreshProfiles();
+        setPrivacyError('The profile changed before this update. Current profile settings were refreshed; review them before saving again.');
+      } else setPrivacyError(errorText(raw));
+    } finally {
+      setPrivacySaving(false);
+    }
   };
 
   const completeStepUp = async (code: string) => {
@@ -201,8 +210,7 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
     const result = await stepUp.complete(code);
     if (!result.ok) {
       const message = result.error ?? stepUp.error ?? 'The protected request was not accepted. Review the current server state and try again.';
-      if (action === 'privacy') setPrivacyError(message);
-      else if (action === 'signatory') setSignatoryError(message);
+      if (action === 'signatory') setSignatoryError(message);
       else setIdentityError(message);
       return false;
     }
@@ -210,11 +218,6 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
     if (action === 'signatory') {
       setAuthorityEvidenceId('');
       setSignatorySuccess('The request was submitted. Signatory authority is not active unless and until independent staff review approves it.');
-      return true;
-    }
-    if (action === 'privacy') {
-      await refreshProfiles();
-      setPrivacyMessage('Profile privacy settings were updated from the server.');
       return true;
     }
     if (typeof result.value === 'object' && result.value !== null && '_id' in result.value && 'name' in result.value && 'email' in result.value && 'role' in result.value) {
@@ -439,9 +442,9 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
       {activeProfile ? <section className="border-t border-outline-variant/10 pt-5">
         <div><h4 className="font-bold">Active profile visibility</h4><p className="mt-1 text-sm text-secondary">These are profile settings, separate from account identity. Buyer profiles must remain private. The server rechecks current profile authority and version.</p></div>
         {!Array.isArray(activeProfile.permissions) || !activeProfile.permissions.includes('team.manage') ? <p className="mt-3 text-sm text-amber-800">The active profile does not report `team.manage`; privacy controls are unavailable.</p> : <form onSubmit={(event) => void requestProfilePrivacy(event)} className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="text-xs font-bold text-secondary">Visibility<select value={activeProfile.kind === 'buyer' ? 'private' : profileVisibility} onChange={(event) => setProfileVisibility(event.target.value as 'private' | 'public')} disabled={activeProfile.kind === 'buyer' || Boolean(stepUp.challenge)} className="mt-1 block w-full rounded-lg border p-2 text-sm font-normal"><option value="private">Private</option><option value="public">Public</option></select></label>
-          <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={activeProfile.kind === 'buyer' ? false : profileFollowable} onChange={(event) => setProfileFollowable(event.target.checked)} disabled={activeProfile.kind === 'buyer' || profileVisibility !== 'public' || Boolean(stepUp.challenge)} />Allow profile follows</label>
-          <div className="sm:col-span-2">{privacyError ? <p role="alert" className="mb-2 text-sm text-error">{privacyError}</p> : null}{privacyMessage ? <p role="status" className="mb-2 text-sm text-emerald-800">{privacyMessage}</p> : null}<Button type="submit" disabled={Boolean(stepUp.challenge) || stepUp.busy}>Save profile privacy with authenticator</Button></div>
+          <label className="text-xs font-bold text-secondary">Visibility<select value={activeProfile.kind === 'buyer' ? 'private' : profileVisibility} onChange={(event) => setProfileVisibility(event.target.value as 'private' | 'public')} disabled={activeProfile.kind === 'buyer' || privacySaving} className="mt-1 block w-full rounded-lg border p-2 text-sm font-normal"><option value="private">Private</option><option value="public">Public</option></select></label>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={activeProfile.kind === 'buyer' ? false : profileFollowable} onChange={(event) => setProfileFollowable(event.target.checked)} disabled={activeProfile.kind === 'buyer' || profileVisibility !== 'public' || privacySaving} />Allow profile follows</label>
+          <div className="sm:col-span-2">{privacyError ? <p role="alert" className="mb-2 text-sm text-error">{privacyError}</p> : null}{privacyMessage ? <p role="status" className="mb-2 text-sm text-emerald-800">{privacyMessage}</p> : null}<Button type="submit" loading={privacySaving} loadingLabel="Saving profile privacy…" disabled={privacySaving}>Save profile privacy</Button></div>
         </form>}
       </section> : null}
 

@@ -38,9 +38,9 @@ export const adminNotificationDeliveryService = {
     return data;
   },
 
-  async reconcile(id: string, payload: NotificationDeliveryReconcileInput, challengeId: string): Promise<AdminNotificationDelivery> {
+  async reconcile(id: string, payload: NotificationDeliveryReconcileInput): Promise<AdminNotificationDelivery> {
     const { data } = await api.post<{ delivery: AdminNotificationDelivery }>(`${base}/${encodeURIComponent(id)}/reconcile`, payload, {
-      headers: { 'X-Step-Up-Challenge': challengeId },
+      headers: { 'Cache-Control': 'no-store' },
     });
     return data.delivery;
   },

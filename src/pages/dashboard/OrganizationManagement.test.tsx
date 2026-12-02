@@ -103,6 +103,16 @@ describe('OrganizationManagement policy and authority UI', () => {
     expect(await screen.findByText(/Invitation availability is unconfirmed/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Send invitation with authenticator/ })).toBeDisabled();
     expect(await screen.findByText(/Additional seats are unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/Catalogue status: unconfigured\. Reason: FEATURE_POLICY_UNCONFIGURED/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Continue with authenticator/ })).not.toBeInTheDocument();
+  });
+
+  it('shows unavailable catalogue status without offering a local fallback price', async () => {
+    mocks.listSeatPlans.mockResolvedValue({ state: 'unavailable', plans: [], errorCode: 'FEATURE_BILLING_CATALOGUE_UNAVAILABLE' });
+    render(<OrganizationManagement />);
+
+    expect(await screen.findByText(/Catalogue status: unavailable\. Reason: FEATURE_BILLING_CATALOGUE_UNAVAILABLE/)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Plan' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue with authenticator/ })).not.toBeInTheDocument();
   });
 

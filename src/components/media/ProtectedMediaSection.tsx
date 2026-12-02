@@ -8,7 +8,7 @@ import ErrorState from '../ui/ErrorState';
 import LoadingState from '../ui/LoadingState';
 import { useBoundStepUp } from '../../hooks/useBoundStepUp';
 import { useCanonicalFieldDictionary } from '../../hooks/useCanonicalFieldDictionary';
-import { ApiRequestError } from '../../lib/axios';
+import { ApiRequestError, unexpectedStepUpRequiredMessage } from '../../lib/axios';
 import { propertyService } from '../../services/propertyService';
 import { projectService } from '../../services/projectService';
 import { protectedMediaService, type ProtectedMediaAccessLevel, type ProtectedMediaAccessOptions, type ProtectedMediaGrant, type ProtectedMediaItem, type ProtectedMediaOrder, type ProtectedMediaResourceKind } from '../../services/protectedMediaService';
@@ -36,12 +36,6 @@ const isProjectDetail = (value: unknown): value is ProjectDetail => typeof value
 const priceText = (price?: { state: string; amountMinor?: number; currency?: string }) => price?.state === 'configured' && Number.isFinite(price.amountMinor) && price.currency
   ? new Intl.NumberFormat('en-NG', { style: 'currency', currency: price.currency }).format((price.amountMinor ?? 0) / 100)
   : 'Unavailable';
-const digestFile = async (file: File): Promise<string> => {
-  if (!globalThis.crypto?.subtle) throw new Error('Secure file verification is not available in this browser. Choose a supported browser before uploading.');
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
-  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
-};
-
 const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = false, property, project, unitType, onPropertyUpdated, onProjectUpdated, onUnitTypeUpdated, unitTypeId }: ProtectedMediaSectionProps) => {
   const { activeProfile } = useAuth();
   const profileId = activeProfile?.id ?? '';
@@ -159,7 +153,6 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
     if (!currentMediaOptions.allowedLevels.includes(accessLevel)) { toast.error('Choose an access level returned for this media type.'); return; }
     setBusy(true);
     try {
-      const fileHash = await digestFile(file);
       const fields: Record<string, string> = {
         mediaKind,
         title: itemTitle.trim(),
@@ -168,27 +161,26 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
         ...(freeModels.length ? { freeModels: JSON.stringify(freeModels.filter((model) => model !== 'seller_capture')) } : {}),
         ...(chargeOnRequest && accessLevel === 'On request' ? { chargeOnRequest: 'true' } : {}),
         ...(unitTypeId ? { unitTypeId } : {}),
-        __stepUpFileSha256: fileHash,
       };
       const form = new FormData();
       form.append('file', file);
       Object.entries(fields).forEach(([key, value]) => form.append(key, value));
-      const path = `/api/media/resources/${resourceKind}/${encodeURIComponent(resourceId)}/items`;
-      const started = await actionStepUp.begin({ method: 'POST', path, body: fields, label: 'Upload and protect this listing media file', execute: (challengeId) => protectedMediaService.uploadItem(resourceKind, resourceId, form, challengeId) });
-      if (!started) { setBusy(false); toast.error(actionStepUp.error ?? 'Authenticator confirmation could not start.'); }
-    } catch (raw) { setBusy(false); toast.error(raw instanceof Error ? raw.message : 'The file could not be prepared for protected upload.'); }
+      const uploaded = await protectedMediaService.uploadItem(resourceKind, resourceId, form);
+      setUploadOpen(false); setFile(null); setMediaKind(''); setAccessLevel(''); setItemTitle(''); setCapturedAt(''); setFreeModels([]); setChargeOnRequest(false);
+      toast.success('Protected media was accepted. It is not associated with the public listing until the canonical listing field is updated.');
+      await load(false);
+      setAssociateItemId(uploaded.id);
+    } catch (raw) {
+      if (raw instanceof ApiRequestError && raw.status === 409) toast.error('The resource changed before the media upload was completed. Refresh it before uploading again.');
+      else toast.error(unexpectedStepUpRequiredMessage(raw, 'Uploading protected media') ?? (raw instanceof Error ? raw.message : 'The protected media file could not be uploaded.'));
+    } finally { setBusy(false); }
   };
 
   const completeAction = async (code: string): Promise<boolean> => {
     const result = await actionStepUp.complete(code);
     if (!result.ok) { toast.error(result.error ?? 'The protected action was not confirmed.'); return false; }
     setBusy(false);
-    if ('access' in result.value && 'mediaKind' in result.value) {
-      setUploadOpen(false); setFile(null); setMediaKind(''); setAccessLevel(''); setItemTitle(''); setCapturedAt(''); setFreeModels([]); setChargeOnRequest(false);
-      toast.success('Protected media was accepted. It is not associated with the public listing until the canonical listing field is updated.');
-      await load(false);
-      setAssociateItemId(result.value.id);
-    } else if ('order' in result.value) {
+    if ('order' in result.value) {
       const createdOrder = result.value.order;
       setOrder(createdOrder); setOrderPaymentStatus('pending');
       protectedMediaService.persistPendingOrder(createdOrder.id, createdOrder.paymentReference, profileId);
@@ -355,7 +347,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
       <label className="text-sm font-semibold sm:col-span-2">Select one file<input className="mt-1 block w-full rounded border px-3 py-2" type="file" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />{file ? <span className="mt-1 block text-xs text-secondary">{file.name} · {Math.ceil(file.size / 1024)} KB. The server validates its supported format and configured size limit.</span> : null}</label>
       {options?.freeModels.filter((model) => model !== 'seller_capture').length && (accessLevel === 'Paid' || accessLevel === 'On request') ? <fieldset className="sm:col-span-2"><legend className="text-sm font-semibold">Optional included access models</legend><div className="mt-2 flex flex-wrap gap-3">{options.freeModels.filter((model) => model !== 'seller_capture').map((model) => <label key={model} className="inline-flex items-center gap-2 text-xs"><input type="checkbox" checked={freeModels.includes(model)} onChange={(event) => setFreeModels((current) => event.target.checked ? [...current, model] : current.filter((entry) => entry !== model))} />{pretty(model)}</label>)}</div></fieldset> : null}
       {accessLevel === 'On request' ? <label className="inline-flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={chargeOnRequest} onChange={(event) => setChargeOnRequest(event.target.checked)} /><span>Require the server-configured charge before activating an approved request</span></label> : null}
-      <div className="sm:col-span-2"><Button type="button" disabled={busy || !file || !mediaKind || !accessLevel || !itemTitle.trim() || !capturedAt} onClick={() => void beginUpload()}>Continue with authenticator</Button></div>
+      <div className="sm:col-span-2"><Button type="button" disabled={busy || !file || !mediaKind || !accessLevel || !itemTitle.trim() || !capturedAt} onClick={() => void beginUpload()}>{busy ? 'Uploading protected media…' : 'Upload protected media'}</Button></div>
     </div> : null}
     {loading ? <LoadingState label="Loading protected media…" /> : error ? <ErrorState message={error} onRetry={() => void load(false)} /> : items.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">No protected media is available for this resource.</p> : <div className="space-y-3">{items.map((item) => {
       const itemRequests = requestsByItem[item.id] ?? [];

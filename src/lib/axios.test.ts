@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AxiosAdapter, AxiosError } from 'axios';
-import api, { ApiRequestError, normalizeApiError, retryAfterDelayMs, type AuthlessRequestConfig } from './axios';
+import api, { ApiRequestError, normalizeApiError, retryAfterDelayMs, unexpectedStepUpRequiredMessage, type AuthlessRequestConfig } from './axios';
 
 const responseError = (
   status: number,
@@ -31,6 +31,29 @@ describe('API profile context', () => {
     expect(data).toEqual({ authorization: 'Bearer test-access-token', profileId: 'profile-2' });
   });
 
+  it('does not infer step-up from POST, PATCH, or DELETE methods', async () => {
+    localStorage.setItem('token', 'test-access-token');
+    localStorage.setItem('activeProfileId', 'profile-2');
+    const requests: Array<{ method?: string; authorization?: unknown; profileId?: unknown; challenge?: unknown }> = [];
+    const adapter: AxiosAdapter = async (config) => {
+      requests.push({
+        method: config.method,
+        authorization: config.headers.get('Authorization'),
+        profileId: config.headers.get('X-Profile-ID'),
+        challenge: config.headers.get('X-Step-Up-Challenge'),
+      });
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+    };
+
+    await api.post('/unprotected-operation', {}, { adapter });
+    await api.patch('/unprotected-operation', {}, { adapter });
+    await api.delete('/unprotected-operation', { adapter });
+
+    expect(requests.map(({ method }) => method)).toEqual(['post', 'patch', 'delete']);
+    expect(requests.every(({ authorization, profileId }) => authorization === 'Bearer test-access-token' && profileId === 'profile-2')).toBe(true);
+    expect(requests.every(({ challenge }) => challenge === undefined)).toBe(true);
+  });
+
   it('omits bearer, selected profile, and credentials for public requests', async () => {
     localStorage.setItem('token', 'must-not-be-sent');
     localStorage.setItem('activeProfileId', 'staff-profile');
@@ -45,6 +68,17 @@ describe('API profile context', () => {
 
     const { data } = await api.post('/auth/resend-verification', { email: 'person@example.test' }, { skipAuth: true, adapter } as AuthlessRequestConfig);
     expect(data).toEqual({ authorization: undefined, profileId: undefined, withCredentials: false });
+  });
+});
+
+describe('unexpected step-up mismatch messaging', () => {
+  it('surfaces a request ID without suggesting automatic retry', () => {
+    const error = new ApiRequestError('Step-up required.', { status: 403, code: 'AUTH_STEP_UP_REQUIRED', requestId: 'req-123' });
+    const message = unexpectedStepUpRequiredMessage(error, 'Saving the draft');
+    expect(message).toContain('was not retried');
+    expect(message).toContain('deployment or API-contract mismatch');
+    expect(message).toContain('Request ID: req-123');
+    expect(unexpectedStepUpRequiredMessage(new ApiRequestError('Forbidden.', { status: 403, code: 'PERMISSION_REQUIRED' }), 'Saving the draft')).toBeNull();
   });
 });
 

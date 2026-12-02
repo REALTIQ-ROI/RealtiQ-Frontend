@@ -7,7 +7,7 @@ import StepUpDialog from '../../../components/auth/StepUpDialog';
 import AuthorizedFilePreview from '../../../components/verification/AuthorizedFilePreview';
 import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { useAuth } from '../../../contexts/AuthContext';
-import { ApiRequestError } from '../../../lib/axios';
+import { ApiRequestError, unexpectedStepUpRequiredMessage } from '../../../lib/axios';
 import { hasAdminCapability } from '../../../services/adminAccessService';
 import { verificationCaseService, type VerificationCaseCheck, type VerificationCaseDecision, type VerificationCaseDetail, type VerificationCaseHistoryPage, type VerificationCasePage } from '../../../services/verificationCaseService';
 import { buildVerificationDecisionCheck, isEvidenceDecisionCheck, isScumlDecisionCheck, verificationSourcesForCheck } from '../../../services/verificationDecisionForm';
@@ -164,6 +164,7 @@ const ManageKyc = () => {
   const [history, setHistory] = useState<VerificationCaseHistoryPage | null>(null);
   const [queueLoading, setQueueLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [claiming, setClaiming] = useState(false);
   const [openingEvidenceId, setOpeningEvidenceId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filePreview, setFilePreview] = useState<{ url: string; mimeType: string; title: string } | null>(null);
@@ -295,7 +296,7 @@ const ManageKyc = () => {
     .find((result) => !result.check);
   const approvalDisabledReasons = !detail ? ['Select a verification case first.'] : [
     !canReview ? 'This staff profile can read verification cases but does not have verification decision authority.' : null,
-    detail.state === 'submitted' ? 'Claim this case with your authenticator first. Approval becomes available after the server confirms the case is under review.' : null,
+    detail.state === 'submitted' ? 'Claim this case first. Approval becomes available after the server confirms the case is under review.' : null,
     detail.state !== 'submitted' && detail.state !== 'under_review' ? `Approval is unavailable while this case is ${humanize(detail.state).toLowerCase()}.` : null,
     detail.approvalBlockers?.length ? 'Resolve the server-reported approval blockers above, then refresh this case.' : null,
     malformedCheckList ? 'Refresh the case because the server returned an incomplete review checklist.' : null,
@@ -313,6 +314,34 @@ const ManageKyc = () => {
   const runProtected = async (kind: 'claim' | 'reject' | 'approve') => {
     if (!canReview || !detail) return;
     let decisionDetail = detail;
+    if (kind === 'claim') {
+      if (claiming || stepUp.busy || stepUp.challenge) return;
+      const requestedProfileId = profileId;
+      setClaiming(true);
+      setError(null);
+      try {
+        const claimed = await verificationCaseService.claimCase(detail.id, { expectedVersion: detail.version });
+        if (!requestedProfileId || profileIdRef.current !== requestedProfileId || adminAccess?.profileId !== requestedProfileId) return;
+        setDetail(claimed);
+        await loadQueue();
+        await loadCase(claimed.id);
+      } catch (raw) {
+        if (raw instanceof ApiRequestError && raw.status === 409) {
+          await loadCase(detail.id);
+          setError('This case changed before it could be claimed. The latest case has been reloaded; review it before trying again.');
+        } else if (raw instanceof ApiRequestError && (raw.status === 401 || raw.status === 403)) {
+          clearReviewData(`${raw.message} Case details and protected previews were cleared. Current staff access is being refreshed.`);
+          if (requestedProfileId) {
+            try { await refreshAdminAccess(requestedProfileId); } catch { /* The access context clears stale privileges on failure. */ }
+          }
+        } else {
+          setError(unexpectedStepUpRequiredMessage(raw, 'Claiming this verification case') ?? (raw instanceof Error ? raw.message : 'Unable to claim this verification case.'));
+        }
+      } finally {
+        setClaiming(false);
+      }
+      return;
+    }
     if (kind === 'approve') {
       const requestedProfileId = profileId;
       try {
@@ -347,10 +376,9 @@ const ManageKyc = () => {
         return;
       }
     }
-    const path = `/api/admin/verification-cases/${encodeURIComponent(decisionDetail.id)}/${kind === 'claim' ? 'claim' : 'decision'}`;
-    let body: { expectedVersion: number } | VerificationCaseDecision;
-    if (kind === 'claim') body = { expectedVersion: decisionDetail.version };
-    else if (kind === 'reject') body = { expectedVersion: decisionDetail.version, decision: 'rejected', reasonCodes: [reasonCode] };
+    const path = `/api/admin/verification-cases/${encodeURIComponent(decisionDetail.id)}/decision`;
+    let body: VerificationCaseDecision;
+    if (kind === 'reject') body = { expectedVersion: decisionDetail.version, decision: 'rejected', reasonCodes: [reasonCode] };
     else {
       if (!fields.length || malformedCheckList) { setError('The server did not return a complete review checklist. Refresh this case before deciding.'); return; }
       if (decisionDetail.approvalBlockers?.length) { setError('The server reports approval blockers. Resolve them and refresh this case before deciding.'); return; }
@@ -365,12 +393,10 @@ const ManageKyc = () => {
     }
     await stepUp.begin({
       method: 'POST', path, body,
-      label: kind === 'claim' ? `Claim verification case ${detail.id}` : `${kind === 'approve' ? 'Approve' : 'Reject'} verification case ${detail.id}`,
+      label: `${kind === 'approve' ? 'Approve' : 'Reject'} verification case ${detail.id}`,
       execute: async (challengeId, exactBody) => {
         try {
-          return kind === 'claim'
-            ? await verificationCaseService.claimCase(decisionDetail.id, exactBody as { expectedVersion: number }, challengeId)
-            : await verificationCaseService.decideCase(decisionDetail.id, exactBody as VerificationCaseDecision, challengeId);
+          return await verificationCaseService.decideCase(decisionDetail.id, exactBody as VerificationCaseDecision, challengeId);
         } catch (raw) {
           if (raw && typeof raw === 'object' && 'status' in raw && (raw as { status?: number }).status === 409) await loadCase(decisionDetail.id);
           throw raw;
@@ -563,8 +589,8 @@ const ManageKyc = () => {
               </section> : detail.state === 'submitted' ? <section className="rounded-3xl border border-indigo-200 bg-indigo-50 p-5 shadow-sm md:p-6">
                 <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Claim required</p>
                 <h3 className="mt-1 text-lg font-extrabold text-primary">Start the review before completing checks</h3>
-                <p className="mt-2 max-w-3xl text-sm leading-5 text-secondary">The server has not assigned this case to a reviewer yet. Claim it with your authenticator first; the reviewer checklist will appear after the server confirms the case is under review.</p>
-                {canReview ? <Button type="button" className="mt-4" disabled={stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void runProtected('claim')}>Claim case to begin review with authenticator</Button> : <p role="status" className="mt-4 text-sm text-secondary">This staff profile can read cases but cannot claim or review them.</p>}
+                <p className="mt-2 max-w-3xl text-sm leading-5 text-secondary">The server has not assigned this case to a reviewer yet. Claim it before completing the review checklist. The checklist appears after the server confirms the case is under review.</p>
+                {canReview ? <Button type="button" className="mt-4" disabled={claiming || stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void runProtected('claim')}>{claiming ? 'Claiming case…' : 'Claim case to begin review'}</Button> : <p role="status" className="mt-4 text-sm text-secondary">This staff profile can read cases but cannot claim or review them.</p>}
               </section> : <section role="status" className="rounded-3xl border border-outline-variant/15 bg-slate-50 p-5 shadow-sm md:p-6">
                 <p className="text-xs font-bold uppercase tracking-wide text-secondary">Review checklist unavailable</p>
                 <h3 className="mt-1 text-lg font-extrabold text-primary">This case is {humanize(detail.state).toLowerCase()}</h3>

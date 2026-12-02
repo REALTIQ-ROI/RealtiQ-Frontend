@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   updateOnboarding: vi.fn(),
   evidence: vi.fn(),
   allEvidence: vi.fn(),
+  retryEvidence: vi.fn(),
   cases: vi.fn(),
   contract: vi.fn(),
   createHolderCase: vi.fn(),
@@ -42,7 +43,7 @@ vi.mock('../../../services/verificationCaseService', () => ({ verificationCaseSe
   getEvidenceContract: mocks.contract,
   getEvidence: vi.fn(),
   getEvidenceContent: vi.fn(),
-  retryEvidence: vi.fn(),
+  retryEvidence: mocks.retryEvidence,
   deleteEvidence: vi.fn(),
   uploadEvidence: mocks.uploadEvidence,
   getHolderCase: mocks.getHolderCase,
@@ -124,6 +125,7 @@ describe('landlord profile verification loading', () => {
     mocks.cases.mockResolvedValue({ cases: [], nextCursor: null });
     mocks.contract.mockResolvedValue(contract);
     mocks.updateOnboarding.mockReset();
+    mocks.retryEvidence.mockReset();
     mocks.createHolderCase.mockReset();
     mocks.getHolderCase.mockResolvedValue({ id: 'case-1', profileId: 'profile-1', kind: 'kyc', structure: 'company', draftVersion: 1, state: 'submitted', version: 1, rejectionCodes: [], submittedAt: null, reviewedAt: null, expiresAt: null });
     mocks.holderHistory.mockResolvedValue({ events: [], nextCursor: null });
@@ -607,18 +609,17 @@ describe('landlord profile verification loading', () => {
     expect(screen.getByRole('link', { name: 'Complete profile details' })).toHaveAttribute('href', '#kyc-profile-draft');
     expect(document.getElementById('kyc-profile-draft')).toBeInTheDocument();
     await userEvent.type(country, 'NG');
-    await userEvent.click(screen.getByRole('button', { name: 'Save draft with authenticator' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
 
     await waitFor(() => expect(mocks.updateOnboarding).toHaveBeenCalledWith(
       { expectedVersion: 0, values: { countryOfResidence: 'NG' } },
-      'challenge-patch-1',
       'profile-1',
     ));
+    expect(mocks.stepUpStart).not.toHaveBeenCalled();
     expect(await screen.findByText('Saved · version 1')).toBeInTheDocument();
   }, 15000);
 
-  it('saves edits with PATCH-bound step-up, blocks submission while saving, then submits the returned version with a separate POST challenge', async () => {
+  it('saves edits without step-up, blocks submission while saving, then submits the returned version with a POST challenge', async () => {
     mocks.profileKind = 'buyer';
     mocks.profileStructure = 'company';
     mocks.current.mockResolvedValue({ profile: { ...profile, kind: 'buyer', structure: 'company' } });
@@ -637,12 +638,11 @@ describe('landlord profile verification loading', () => {
     const submitButton = screen.getByRole('button', { name: 'Submit saved draft for verification' });
     expect(submitButton).toBeDisabled();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save draft with authenticator' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(editor).toBeDisabled();
-    await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
     const updateBody = { expectedVersion: 3, values: { companyName: 'Updated Ltd' } };
-    await waitFor(() => expect(mocks.updateOnboarding).toHaveBeenCalledWith(updateBody, 'challenge-patch-1', 'profile-1'));
-    expect(mocks.stepUpStart).toHaveBeenNthCalledWith(1, 'PATCH', '/api/profiles/current/onboarding', updateBody);
+    await waitFor(() => expect(mocks.updateOnboarding).toHaveBeenCalledWith(updateBody, 'profile-1'));
+    expect(mocks.stepUpStart).not.toHaveBeenCalled();
     expect(submitButton).toBeDisabled();
 
     resolvePatch?.(savedDraft);
@@ -654,7 +654,7 @@ describe('landlord profile verification loading', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
 
     await waitFor(() => expect(mocks.createHolderCase).toHaveBeenCalledTimes(1));
-    const submission = mocks.stepUpStart.mock.calls[1];
+    const submission = mocks.stepUpStart.mock.calls[0];
     expect(submission[0]).toBe('POST');
     expect(submission[1]).toBe('/api/profiles/current/verification-cases');
     expect(submission[2]).toMatchObject({ expectedDraftVersion: 4, people: [] });
@@ -662,10 +662,10 @@ describe('landlord profile verification loading', () => {
     expect(submission[2]).not.toHaveProperty('identityCountry');
     expect(submission[2]).not.toHaveProperty('identityEvidence');
     expect(submission[2]).toHaveProperty('operationKey');
-    expect(mocks.stepUpVerify).toHaveBeenNthCalledWith(1, 'challenge-patch-1', '123456');
-    expect(mocks.stepUpVerify).toHaveBeenNthCalledWith(2, 'challenge-post-2', '123456');
+    expect(mocks.stepUpVerify).toHaveBeenCalledTimes(1);
+    expect(mocks.stepUpVerify).toHaveBeenCalledWith('challenge-post-1', '123456');
     expect(mocks.updateOnboarding).toHaveBeenCalledTimes(1);
-    expect(mocks.createHolderCase).toHaveBeenCalledWith(submission[2], 'challenge-post-2');
+    expect(mocks.createHolderCase).toHaveBeenCalledWith(submission[2], 'challenge-post-1');
   });
 
   it('preserves local edits and requires review after a draft version conflict', async () => {
@@ -677,13 +677,12 @@ describe('landlord profile verification loading', () => {
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
     const editor = await screen.findByRole('textbox', { name: 'Country Of Residence' });
     fireEvent.change(editor, { target: { value: 'CA' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Save draft with authenticator' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
 
     expect(await screen.findByText(/draft changed elsewhere/i)).toBeInTheDocument();
     expect(editor).toHaveValue('CA');
     expect(screen.getByText(/latest saved draft is version 4/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save draft with authenticator' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Use latest saved draft' }));
     expect(editor).toHaveValue('GB');
     expect(await screen.findByText('Saved · version 4')).toBeInTheDocument();
@@ -710,5 +709,24 @@ describe('landlord profile verification loading', () => {
     expect(submit).toBeDisabled();
     expect(mocks.createHolderCase).toHaveBeenCalledTimes(1);
     expect(mocks.onboarding).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries eligible evidence processing without opening step-up', async () => {
+    const retryable = {
+      id: 'evidence-retry', profileId: 'profile-1', purpose: 'nin', subject: 'self', documentKind: 'nin_slip',
+      version: 3, previousEvidenceId: null, mimeType: 'application/pdf', size: 100, state: 'retry',
+      errorCode: 'DOCUMENT_CONTENT_PENDING', contentValidatedAt: null, createdAt: '2026-11-01T10:00:00.000Z',
+    };
+    const retried = { ...retryable, version: 4, state: 'validating' };
+    mocks.evidence.mockResolvedValue({ evidence: [retryable], nextCursor: null });
+    mocks.retryEvidence.mockResolvedValue(retried);
+
+    render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
+    await screen.findByRole('heading', { name: 'Example Landlord' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry content validation' }));
+
+    expect(mocks.retryEvidence).toHaveBeenCalledWith('evidence-retry', { expectedVersion: 3 });
+    expect(mocks.stepUpStart).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(expect.stringMatching(/Current evidence state: validating/i)));
   });
 });

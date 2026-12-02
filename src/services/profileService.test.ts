@@ -33,25 +33,23 @@ describe('profile context contract', () => {
     expect(api.post).toHaveBeenCalledWith('/profiles/current/signatories', payload, { headers: { 'X-Step-Up-Challenge': 'challenge-1' } });
   });
 
-  it('updates profile visibility with the documented versioned body and bound challenge', async () => {
+  it('updates profile visibility with the documented versioned body without step-up', async () => {
     const payload = { visibility: 'public' as const, followable: true, expectedVersion: 7 };
     vi.mocked(api.patch).mockResolvedValueOnce({ data: { profile: { id: 'p1', visibility: 'public', followable: true, version: 8 } } } as never);
-    await expect(profileService.updatePrivacy(payload, 'challenge-privacy')).resolves.toMatchObject({ profile: { id: 'p1', version: 8 } });
-    expect(api.patch).toHaveBeenCalledWith('/profiles/current/privacy', payload, { headers: { 'X-Step-Up-Challenge': 'challenge-privacy' } });
+    await expect(profileService.updatePrivacy(payload, 'p1')).resolves.toMatchObject({ profile: { id: 'p1', version: 8 } });
+    expect(api.patch).toHaveBeenCalledWith('/profiles/current/privacy', payload, { headers: { 'X-Profile-ID': 'p1' } });
   });
 
-  it('loads and saves the current onboarding draft with its selected profile and bound step-up challenge', async () => {
+  it('loads and saves the current onboarding draft with its selected profile and no step-up challenge', async () => {
     const draft = { profileId: 'p1', kind: 'owner', structure: 'individual', version: 4, state: 'draft' as const, values: { countryOfResidence: 'NG' }, readiness: {}, fields: [], updatedAt: '2026-11-01T00:00:00.000Z' };
     vi.mocked(api.get).mockResolvedValueOnce({ data: draft } as never);
     vi.mocked(api.patch).mockResolvedValueOnce({ data: { ...draft, version: 5, values: { countryOfResidence: 'GB' } } } as never);
 
     await expect(profileService.getOnboarding('p1')).resolves.toEqual(draft);
     const payload = { expectedVersion: 4, values: { countryOfResidence: 'GB' } };
-    await expect(profileService.updateOnboarding(payload, 'challenge-onboarding', 'p1')).resolves.toMatchObject({ version: 5, values: { countryOfResidence: 'GB' } });
+    await expect(profileService.updateOnboarding(payload, 'p1')).resolves.toMatchObject({ version: 5, values: { countryOfResidence: 'GB' } });
 
     expect(api.get).toHaveBeenCalledWith('/profiles/current/onboarding', { headers: { 'X-Profile-ID': 'p1' } });
-    expect(api.patch).toHaveBeenCalledWith('/profiles/current/onboarding', payload, {
-      headers: { 'X-Profile-ID': 'p1', 'X-Step-Up-Challenge': 'challenge-onboarding' },
-    });
+    expect(api.patch).toHaveBeenCalledWith('/profiles/current/onboarding', payload, { headers: { 'X-Profile-ID': 'p1' } });
   });
 });

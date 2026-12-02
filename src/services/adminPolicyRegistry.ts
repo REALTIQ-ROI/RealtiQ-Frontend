@@ -98,13 +98,6 @@ const definitions = {
     label: 'Profile invitations', category: 'Identity and profiles', department: 'technical',
     fields: [n('ttlSeconds', 'Invitation TTL (seconds)', 300, 2592000), n('deliveryAttempts', 'Delivery attempts', 1, 10), retrySeconds(2592000, 'Enter exactly one nondecreasing delay per delivery attempt; each delay cannot exceed the invitation TTL.', 'deliveryAttempts', 'ttlSeconds')],
   },
-  profile_seats: {
-    label: 'Profile seats', category: 'Identity and profiles', department: 'sales_partnerships',
-    fields: [e('currency', 'Currency', ['NGN']), objectArray('plans', 'Seat plans', [
-      s('key', 'Plan key', { maxLength: 40, pattern: '^[a-z][a-z0-9_-]{0,39}$' }), s('label', 'Plan label', { minLength: 1, maxLength: 100 }),
-      n('amountMinor', 'Amount (minor units)', 1, 100000000000), n('durationDays', 'Duration (days)', 1, 3650),
-    ], 1, 50)],
-  },
   notification_delivery: {
     label: 'Notification delivery', category: 'Notifications and delivery', department: 'technical',
     fields: [b('email', 'Email channel'), b('sms', 'SMS channel'), b('whatsapp', 'WhatsApp channel'), b('push', 'Push channel'), n('maxAttempts', 'Maximum delivery attempts', 1, 20), retrySeconds(604800, 'Enter exactly one nondecreasing delay per attempt.', 'maxAttempts')],
@@ -127,7 +120,7 @@ const definitions = {
   },
   verification_case_review: {
     label: 'Verification case review', category: 'Verification, trust, and credentials', department: 'trust_safety',
-    fields: [n('reviewDeadlineMinutes', 'Review deadline (minutes)', 1, 525600), n('escalationDelayMinutes', 'Escalation delay (minutes)', 1, 525600), arr('seniorRecipientIds', 'Senior Trust & Safety recipient account IDs', strItem({ pattern: '^[a-fA-F0-9]{24}$', help: 'The backend revalidates senior Trust & Safety and Executive eligibility.' }), 1, 50, { unique: true })],
+    fields: [n('reviewDeadlineMinutes', 'Review deadline (minutes)', 1, 525600), n('escalationDelayMinutes', 'Escalation delay (minutes)', 1, 525600), arr('seniorRecipientIds', 'Senior Trust & Safety recipients', e('_item', 'Admin account', []), 1, 50, { unique: true, help: 'Choose active administrators assigned to both Trust & Safety and Executive. The backend revalidates eligibility.' })],
   },
   partner_credential_requirements: {
     label: 'Partner credential requirements', category: 'Verification, trust, and credentials', department: 'compliance_data_protection',

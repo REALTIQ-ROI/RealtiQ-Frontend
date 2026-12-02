@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import './AdminPolicies.css';
 import AdminPolicyValueEditor from '../../../components/admin/AdminPolicyValueEditor';
 import AdminLayout from '../../../components/layout/AdminLayout';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
@@ -11,6 +12,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useMapConfig } from '../../../contexts/MapConfigContext';
 import type { MapsConfig, SupportedMapProvider } from '../../../services/mapsConfigService';
 import { hasAdminCapability } from '../../../services/adminAccessService';
+import { staffAccessChangeService, type AdminStaffRecord } from '../../../services/staffAccessChangeService';
 import {
   adminPolicyService,
   type AdminPolicyJsonValue,
@@ -195,6 +197,7 @@ const retentionInputFor = (draft: Record<string, unknown>, key: string): string 
 interface PolicyEditorProps {
   policyKey: AdminPolicyKey;
   panel: PolicyPanelState;
+  draftResetVersion: number;
   currentIdentityId: string | null;
   canManage: boolean;
   canApprove: boolean;
@@ -209,12 +212,12 @@ interface PolicyEditorProps {
   onRetry: (key: AdminPolicyKey) => void;
   onAcknowledgeReview: (key: AdminPolicyKey) => void;
   onDirtyChange: (dirty: boolean) => void;
-  onRegisterCommit: (commit: (() => void) | null) => void;
+  canLoadVerificationRecipients: boolean;
 }
 
 const PolicyEditor = ({
-  policyKey, panel, currentIdentityId, canManage, canApprove, mapConfig, mapConfigStatus, onRetryMapConfig, hasMapCredential, protectedBusy, onPrepare, onDecision, onLoadMore,
-  onRetry, onAcknowledgeReview, onDirtyChange, onRegisterCommit,
+  policyKey, panel, draftResetVersion, currentIdentityId, canManage, canApprove, mapConfig, mapConfigStatus, onRetryMapConfig, hasMapCredential, protectedBusy, onPrepare, onDecision, onLoadMore,
+  onRetry, onAcknowledgeReview, onDirtyChange, canLoadVerificationRecipients,
 }: PolicyEditorProps) => {
   const metadata = getAdminPolicyMetadata(policyKey);
   const policy = panel.policy;
@@ -226,12 +229,19 @@ const PolicyEditor = ({
   const [formError, setFormError] = useState<string | null>(null);
   const baseline = useRef(draftSignature(draft));
   const [dirty, setDirty] = useState(false);
+  const lastDraftResetVersion = useRef(draftResetVersion);
+  const keepFormEmptyAfterSubmit = useRef(false);
+  const [verificationRecipientCandidates, setVerificationRecipientCandidates] = useState<AdminStaffRecord[]>([]);
+  const [verificationRecipientDirectoryStatus, setVerificationRecipientDirectoryStatus] = useState<'idle' | 'loading' | 'ready' | 'error' | 'restricted'>('idle');
+  const [verificationRecipientDirectoryError, setVerificationRecipientDirectoryError] = useState<string | null>(null);
+  const verificationRecipientDirectoryRequestVersion = useRef(0);
   const policyFingerprint = policy ? JSON.stringify({ revision: policy.revision, state: policy.state, value: policy.value, effectiveRetentionPeriods: policy.effectiveRetentionPeriods }) : null;
   const initializedPolicyFingerprint = useRef(policyFingerprint);
 
   useEffect(() => {
     if (!policy || !policyFingerprint || initializedPolicyFingerprint.current === policyFingerprint) return;
     initializedPolicyFingerprint.current = policyFingerprint;
+    if (keepFormEmptyAfterSubmit.current) return;
     if (draftSignature(draft) !== baseline.current) return;
     const next = createPolicyEditorDraft(policyKey, metadata.fields, policy);
     baseline.current = draftSignature(next);
@@ -245,14 +255,16 @@ const PolicyEditor = ({
   }, [draft, onDirtyChange]);
 
   useEffect(() => {
-    const commitDraft = () => {
-      baseline.current = draftSignature(draft);
-      setDirty(false);
-      onDirtyChange(false);
-    };
-    onRegisterCommit(commitDraft);
-    return () => onRegisterCommit(null);
-  }, [draft, onDirtyChange, onRegisterCommit]);
+    if (lastDraftResetVersion.current === draftResetVersion) return;
+    lastDraftResetVersion.current = draftResetVersion;
+    keepFormEmptyAfterSubmit.current = true;
+    const emptyDraft = createPolicyEditorDraft(policyKey, metadata.fields);
+    baseline.current = draftSignature(emptyDraft);
+    setDraft(emptyDraft);
+    setFormError(null);
+    setDirty(false);
+    onDirtyChange(false);
+  }, [draftResetVersion, metadata.fields, onDirtyChange, policyKey]);
 
   useEffect(() => {
     if (!dirty) return undefined;
@@ -263,6 +275,33 @@ const PolicyEditor = ({
     window.addEventListener('beforeunload', preventAccidentalExit);
     return () => window.removeEventListener('beforeunload', preventAccidentalExit);
   }, [dirty]);
+
+  const loadVerificationRecipientCandidates = useCallback(async () => {
+    const requestVersion = ++verificationRecipientDirectoryRequestVersion.current;
+    setVerificationRecipientDirectoryError(null);
+    if (!canLoadVerificationRecipients) {
+      setVerificationRecipientDirectoryStatus('restricted');
+      setVerificationRecipientCandidates([]);
+      return;
+    }
+    setVerificationRecipientDirectoryStatus('loading');
+    try {
+      const records = await staffAccessChangeService.listVerificationCaseReviewRecipientCandidates();
+      if (verificationRecipientDirectoryRequestVersion.current !== requestVersion) return;
+      setVerificationRecipientCandidates(records);
+      setVerificationRecipientDirectoryStatus('ready');
+    } catch (error) {
+      if (verificationRecipientDirectoryRequestVersion.current !== requestVersion) return;
+      setVerificationRecipientDirectoryStatus('error');
+      setVerificationRecipientDirectoryError(errorText(error));
+    }
+  }, [canLoadVerificationRecipients]);
+
+  useEffect(() => {
+    if (policyKey !== 'verification_case_review' || !canManage) return undefined;
+    void loadVerificationRecipientCandidates();
+    return () => { verificationRecipientDirectoryRequestVersion.current += 1; };
+  }, [canManage, loadVerificationRecipientCandidates, policyKey]);
 
   useEffect(() => {
     if (!dirty) return undefined;
@@ -286,6 +325,7 @@ const PolicyEditor = ({
   }, [dirty, onDirtyChange]);
 
   const updateValue = (path: Array<string | number>, nextValue: unknown) => {
+    keepFormEmptyAfterSubmit.current = false;
     setDraft((current) => {
       const topLevelField = path.length === 1 && typeof path[0] === 'string'
         ? metadata.fields.find((field) => field.key === path[0])
@@ -299,11 +339,13 @@ const PolicyEditor = ({
   };
 
   const updateReason = (reason: string) => {
+    keepFormEmptyAfterSubmit.current = false;
     setDraft((current) => ({ ...current, reason }));
     setFormError(null);
   };
 
   const updateRetentionChoice = (key: string, mode: RetentionPeriodMode) => {
+    keepFormEmptyAfterSubmit.current = false;
     setDraft((current) => {
       const modes = isObject(current.value[retentionModesKey]) ? current.value[retentionModesKey] : {};
       return { ...current, value: { ...current.value, [retentionModesKey]: { ...modes, [key]: mode } } };
@@ -312,12 +354,50 @@ const PolicyEditor = ({
   };
 
   const updateRetentionInput = (key: string, input: string) => {
+    keepFormEmptyAfterSubmit.current = false;
     setDraft((current) => {
       const inputs = isObject(current.value[retentionInputsKey]) ? current.value[retentionInputsKey] : {};
       return { ...current, value: { ...current.value, [retentionInputsKey]: { ...inputs, [key]: input } } };
     });
     setFormError(null);
   };
+
+  const verificationRecipientDraft = draft.value.seniorRecipientIds;
+  const selectedVerificationRecipientIds = Array.isArray(verificationRecipientDraft) ? verificationRecipientDraft : [];
+  const availableVerificationRecipientIds = useMemo(() => new Set(verificationRecipientCandidates.map(({ identityId }) => identityId)), [verificationRecipientCandidates]);
+  const verificationRecipientEnumOptions = useMemo(() => Object.fromEntries(Array.from({ length: 50 }, (_, index) => {
+    const currentId = typeof selectedVerificationRecipientIds[index] === 'string' ? selectedVerificationRecipientIds[index] as string : '';
+    const selectedElsewhere = new Set(selectedVerificationRecipientIds
+      .filter((recipientId, selectedIndex): recipientId is string => selectedIndex !== index && typeof recipientId === 'string'));
+    const options = verificationRecipientCandidates.map((record) => {
+      const name = record.name?.trim() || record.email?.trim() || 'Unnamed admin';
+      const emailSuffix = record.name?.trim() && record.email?.trim() ? ` · ${record.email.trim()}` : '';
+      const departments = record.departments?.map((department) => ({
+        trust_safety: 'Trust & Safety',
+        executive: 'Executive',
+      }[department] ?? department.replaceAll('_', ' '))).join(' + ') || 'Executive';
+      return {
+        value: record.identityId,
+        label: `${name} · Admin · ${departments}${emailSuffix}`,
+        disabled: selectedElsewhere.has(record.identityId),
+      };
+    });
+    if (currentId && !availableVerificationRecipientIds.has(currentId)) {
+      const label = verificationRecipientDirectoryStatus === 'ready'
+        ? 'Previously selected recipient (no longer available in the staff directory)'
+        : 'Previously selected recipient (availability not confirmed)';
+      options.unshift({ value: currentId, label, disabled: true });
+    }
+    return [`seniorRecipientIds.${index}`, options];
+  })), [availableVerificationRecipientIds, selectedVerificationRecipientIds, verificationRecipientDirectoryStatus, verificationRecipientCandidates]);
+  const selectedVerificationRecipientsAreListed = selectedVerificationRecipientIds.every((identityId) =>
+    typeof identityId === 'string' && availableVerificationRecipientIds.has(identityId));
+  const selectedExecutiveCandidatesWithoutTrustSafety = selectedVerificationRecipientIds.some((identityId) => {
+    if (typeof identityId !== 'string') return false;
+    const record = verificationRecipientCandidates.find((candidate) => candidate.identityId === identityId);
+    return Boolean(record && !record.departments?.includes('trust_safety'));
+  });
+  const verificationRecipientDirectoryReady = verificationRecipientDirectoryStatus === 'ready' && verificationRecipientCandidates.length > 0;
 
   const parseValue = (): AdminPolicyValue | null => {
     const valueDraft = { ...draft.value };
@@ -354,6 +434,24 @@ const PolicyEditor = ({
   const submitRevision = async (event: FormEvent) => {
     event.preventDefault();
     setFormError(null);
+    if (policyKey === 'verification_case_review') {
+      if (verificationRecipientDirectoryStatus !== 'ready') {
+        setFormError(verificationRecipientDirectoryStatus === 'restricted'
+          ? 'The eligible administrator directory is available to Executive admins only. Ask an Executive admin to prepare this policy revision.'
+          : 'Load the eligible administrator directory before submitting this policy revision.');
+        return;
+      }
+      if (!verificationRecipientCandidates.length) {
+        setFormError('No active Executive administrator is currently available in the staff directory.');
+        return;
+      }
+      if (selectedVerificationRecipientIds.length < 1 || selectedVerificationRecipientIds.length > 50
+        || !selectedVerificationRecipientsAreListed
+        || new Set(selectedVerificationRecipientIds).size !== selectedVerificationRecipientIds.length) {
+        setFormError('Select 1–50 unique active Executive administrators from the staff directory.');
+        return;
+      }
+    }
     if (!policy || !Number.isInteger(policy.revision) || policy.revision < 0) {
       setFormError('The current policy revision is unavailable. Refresh before submitting.'); return;
     }
@@ -401,20 +499,31 @@ const PolicyEditor = ({
     : metadata.fields;
   const retentionPeriodDisabled = protectedBusy || !schemaAvailable || !retentionPeriodsReady;
 
-  return <section className="rounded-2xl border border-outline-variant/15 bg-white p-5 shadow-sm sm:p-7" aria-labelledby={`${policyKey}-heading`}>
-    <div className="flex flex-wrap items-start justify-between gap-3">
+  return <section className="policy-detail" aria-labelledby={`${policyKey}-heading`}>
+    <header className="policy-detail-hero">
       <div>
-        <p className="text-xs font-bold uppercase tracking-widest text-secondary">{metadata.category}</p>
-        <h2 id={`${policyKey}-heading`} className="mt-1 text-xl font-black">{metadata.label}</h2>
-        <p className="mt-1 break-all font-mono text-xs text-secondary">{policyKey}</p>
-        <p className="mt-1 text-xs text-secondary">{metadata.department ? <>Policy department: <span className="font-mono">{metadata.department}</span> · </> : null}Backend authorization is authoritative.</p>
+        <p className="policy-detail-eyebrow">{metadata.category}</p>
+        <h2 id={`${policyKey}-heading`}>{metadata.label}</h2>
+        <p className="policy-detail-key">{policyKey}</p>
+        <div className="policy-detail-meta">
+          {metadata.department ? <span>{metadata.department.replaceAll('_', ' ')}</span> : null}
+          <span>{canManage ? 'Revision access' : 'View access'}</span>
+        </div>
       </div>
-      <span className="rounded-full bg-surface-container-low px-3 py-1 text-xs font-bold capitalize">{policy.state}</span>
-    </div>
+      <div className="policy-detail-summary">
+        <span className="policy-detail-status" data-state={policy.state}>{policy.state}</span>
+        <p>Approved revision <strong>{policy.revision}</strong></p>
+      </div>
+    </header>
+    <nav className="policy-detail-nav" aria-label="Policy detail sections">
+      <a href="#policy-current">Current policy</a>
+      <a href="#policy-editor">{canManage ? 'Edit values' : 'Access details'}</a>
+      <a href="#policy-history">Revision history</a>
+    </nav>
 
     {panel.policyError ? <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{panel.policyError}</div> : null}
-    <div className="mt-5 grid gap-5 lg:grid-cols-2">
-      <div className="space-y-3">
+    <div className="policy-detail-grid">
+      <div id="policy-current" className="policy-detail-card policy-detail-current space-y-3">
         <h3 className="font-bold">Current active policy</h3>
         <p className="text-sm">State: <strong className="capitalize">{policy.state}</strong></p>
         <p className="text-sm">Approved revision: <strong>{policy.revision}</strong></p>
@@ -440,16 +549,27 @@ const PolicyEditor = ({
             ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{metadata.unconfiguredNote ?? 'No approved value is configured. No default values are supplied here.'}</p>
             : <div className="max-h-80 overflow-auto rounded-lg bg-surface-container-low p-4 text-sm" aria-label={`${metadata.label} current values`}><PolicyValueDisplay value={policyValueForDisplay(policyKey, policy.value)} /></div>}
         {currentHasSecret ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Sensitive fields are redacted. Editing is disabled to avoid resubmitting redacted values.</p> : null}
-        <p className="text-xs text-secondary">A configured Console policy does not by itself confirm that external providers, credentials, datasets, or runtime services are available. Feature operations remain subject to backend readiness.</p>
+        <p className="text-xs text-secondary">A configured Console policy does not by itself confirm that external providers, credentials, datasets, or runtime services are available.</p>
       </div>
 
-      {canManage ? <form className="space-y-3" noValidate onSubmit={(event) => void submitRevision(event)}>
+      {canManage ? <form id="policy-editor" className="policy-detail-card policy-detail-form space-y-3" noValidate onSubmit={(event) => void submitRevision(event)}>
         <div>
           <h3 className="font-bold">Edit policy values</h3>
-          <p className="mt-1 text-xs text-secondary">This draft is separate from active values. Backend authorization and validation remain authoritative. Protected submissions require authenticator step-up.</p>
+          <p className="mt-1 text-sm text-secondary">Prepare a new revision below. You’ll confirm your identity with your authenticator before submitting.</p>
         </div>
         {metadata.note ? <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{metadata.note}</p> : null}
         {!schemaAvailable ? <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{currentHasSecret ? 'This policy contains sensitive fields and is read-only in this editor.' : `The active value contains fields not represented by this editor: ${schemaDrift.join(', ')}. Refresh or ask the policy owner to reconcile the schema before editing.`}</p> : null}
+        {policyKey === 'verification_case_review' ? <section className="space-y-2 rounded-lg border border-outline-variant/15 bg-surface-container-low p-4" aria-label="Eligible senior Trust and Safety administrators">
+          <div><h4 className="font-bold">Senior Trust &amp; Safety recipients</h4><p className="mt-1 text-xs leading-5 text-secondary">Select active Executive Admin accounts. Each option shows the staff departments returned by the directory; their account IDs are submitted to the backend for eligibility validation.</p></div>
+          {verificationRecipientDirectoryStatus === 'loading' ? <LoadingState label="Loading Executive administrators…" /> : null}
+          {verificationRecipientDirectoryStatus === 'restricted' ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">The staff directory is available to Executive admins only. Ask an Executive admin to select the recipients for this revision.</p> : null}
+          {verificationRecipientDirectoryStatus === 'error' ? <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800"><p>Executive administrator candidates could not be loaded. {verificationRecipientDirectoryError}</p><Button type="button" variant="secondary" className="mt-2" onClick={() => void loadVerificationRecipientCandidates()}>Retry Executive administrators</Button></div> : null}
+          {verificationRecipientDirectoryStatus === 'ready' && !verificationRecipientCandidates.length ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">No active Executive Admin accounts were returned by the staff directory.</p> : null}
+          {verificationRecipientDirectoryStatus === 'ready' && verificationRecipientCandidates.length > 0 ? <p role="status" className="text-sm">{verificationRecipientCandidates.length} active Executive Admin candidate{verificationRecipientCandidates.length === 1 ? '' : 's'} returned. Choose between 1 and 50 unique recipients.</p> : null}
+          {verificationRecipientDirectoryStatus === 'ready' && selectedVerificationRecipientIds.some((identityId) => typeof identityId === 'string' && identityId && !availableVerificationRecipientIds.has(identityId)) ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">A previously saved recipient is no longer in the staff directory. Replace or remove that selection before submitting.</p> : null}
+          {selectedExecutiveCandidatesWithoutTrustSafety ? <p role="note" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">The selected Executive admin has no direct Trust &amp; Safety assignment. The current backend policy validator requires both department assignments and may reject this selection.</p> : null}
+          {verificationRecipientDirectoryStatus === 'ready' && verificationRecipientCandidates.length > 0 ? <Button type="button" variant="secondary" onClick={() => void loadVerificationRecipientCandidates()}>Refresh Executive admins</Button> : null}
+        </section> : null}
         {policyKey === 'retention' ? <section className="space-y-4 rounded-lg border border-outline-variant/15 p-4" aria-label="Editable retention periods">
           <div><h4 className="font-bold">Retention period settings</h4><p className="mt-1 text-xs leading-5 text-secondary">Choose the environment default or set a Console value for each period. Periods use whole days from 1 to 36,500. An inactive-account period triggers an administrator review suggestion; reaching a period does not automatically delete every record. Legal holds and the approved deletion workflow still apply.</p></div>
           {!retentionPeriodsReady ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">The backend did not return all effective retention periods with valid sources and defaults. Refresh this policy before editing period settings.</p> : null}
@@ -466,30 +586,30 @@ const PolicyEditor = ({
           })}
         </section> : null}
         {policyKey === 'map_display_provider' && !availableMapProviders.length && mapConfigStatus === 'ready' ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No supported map renderer has a browser SDK credential configured for this deployment. Ask the site operator to configure a restricted public browser key.</p> : null}
-        <AdminPolicyValueEditor fields={policyEditorFields} value={draft.value} onChange={updateValue} disabled={protectedBusy || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))} enumOptions={policyKey === 'map_display_provider' ? { provider: mapProviderOptions } : undefined} />
+        <AdminPolicyValueEditor fields={policyEditorFields} value={draft.value} onChange={updateValue} disabled={protectedBusy || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))} enumOptions={policyKey === 'map_display_provider' ? { provider: mapProviderOptions } : policyKey === 'verification_case_review' ? verificationRecipientEnumOptions : undefined} />
         <label className="block text-sm font-semibold">Reason<textarea aria-label="Reason" required className="mt-1 w-full rounded-lg border border-outline-variant/30 px-3 py-2" rows={3} maxLength={500} value={draft.reason} onChange={(event) => updateReason(event.target.value)} /><span className="mt-1 block text-xs font-normal text-secondary">{draft.reason.trim().length}/500 characters</span></label>
         {formError ? <p role="alert" className="text-sm text-red-700">{formError}</p> : null}
         {panel.validationErrors.length ? <ul role="alert" aria-label="Server validation errors" className="list-disc space-y-1 rounded-lg bg-red-50 p-3 pl-8 text-sm text-red-800">{panel.validationErrors.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul> : null}
         {panel.needsReview ? <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><input className="mt-1" type="checkbox" onChange={() => onAcknowledgeReview(policyKey)} /><span>I reviewed the refreshed current policy and revision history before preparing another revision.</span></label> : null}
         {panel.notice ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>{panel.notice}</p>{panel.notice.toLowerCase().includes('authenticator') ? <Link className="mt-2 inline-block font-bold text-primary underline" to="/dashboard/admin/settings">Open account security settings</Link> : null}</div> : null}
         {panel.writeDenied ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">The backend denied policy write access for this selected staff profile. Policy changes are disabled.</p> : null}
-        <Button type={panel.writeDenied ? 'button' : 'submit'} loading={protectedBusy} disabled={panel.writeDenied || protectedBusy || panel.loading || panel.needsReview || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))}>{panel.writeDenied ? 'Policy editing unavailable' : 'Submit policy revision'}</Button>
-      </form> : <div className="space-y-3 rounded-xl border border-outline-variant/15 bg-surface-container-low p-4"><h3 className="font-bold">Read-only policy access</h3><p className="text-sm text-secondary">The current staff access projection permits viewing this policy but does not include policy revision authority.</p></div>}
+        <Button type={panel.writeDenied ? 'button' : 'submit'} loading={protectedBusy} disabled={panel.writeDenied || protectedBusy || panel.loading || panel.needsReview || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length)) || (policyKey === 'verification_case_review' && !verificationRecipientDirectoryReady)}>{panel.writeDenied ? 'Policy editing unavailable' : 'Submit policy revision'}</Button>
+      </form> : <div id="policy-editor" className="policy-detail-card policy-detail-readonly space-y-3"><span className="material-symbols-outlined" aria-hidden="true">lock</span><h3 className="font-bold">Read-only policy access</h3><p className="text-sm text-secondary">The current staff access projection permits viewing this policy but does not include policy revision authority.</p></div>}
     </div>
 
-    <div className="mt-7 border-t border-outline-variant/10 pt-5">
+    <div id="policy-history" className="policy-detail-card policy-detail-history">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Revision history</h3><Button type="button" variant="secondary" disabled={panel.loading || panel.historyLoading} onClick={() => onRetry(policyKey)}>Refresh policy and history</Button></div>
       {panel.historyError ? <div role="alert" className="mt-3 text-sm text-red-700"><p>{panel.historyError}</p><Button type="button" variant="secondary" className="mt-2" onClick={() => onRetry(policyKey)}>Retry history</Button></div> : null}
       {panel.historyLoading && panel.revisions.length === 0 ? <LoadingState label="Loading revision history..." /> : null}
-      {panel.revisions.length === 0 && !panel.historyLoading && !panel.loading ? <p className="mt-3 text-sm text-secondary">No revisions have been returned for this policy.</p> : null}
+      {panel.revisions.length === 0 && !panel.historyLoading && !panel.loading ? <div className="policy-detail-empty"><span className="material-symbols-outlined" aria-hidden="true">history</span><p>No revisions have been returned for this policy.</p><span>Submitted revisions and their decisions will appear here.</span></div> : null}
       <ol className="mt-3 space-y-3">
         {panel.revisions.map((revision) => {
           const isPending = revision.state === 'pending';
           const currentPersonPrepared = Boolean(currentIdentityId && revision.preparedBy === currentIdentityId);
           const canPresentDecision = isPending && Boolean(currentIdentityId) && !currentPersonPrepared;
-          return <li key={revision.id} className="rounded-xl border border-outline-variant/15 p-4">
+          return <li key={revision.id} className="policy-detail-revision">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2"><span className="font-bold capitalize">{revision.state}</span><span className="text-xs text-secondary">Based on revision {revision.basedOnRevision}</span></div>
+              <div className="flex flex-wrap items-center gap-2"><span className="policy-detail-status" data-state={revision.state}>{revision.state}</span><span className="text-xs text-secondary">Based on revision {revision.basedOnRevision}</span></div>
               <span className="text-xs text-secondary">Submitted {safeDate(revision.createdAt)}</span>
             </div>
             <p className="mt-2 text-sm"><strong>Reason:</strong> {revision.reason}</p>
@@ -552,6 +672,7 @@ const AdminPolicies = () => {
   const mapConfig = mapConfigState.status === 'ready' ? mapConfigState.config : null;
   const canManagePolicies = Boolean(adminAccess && !adminAccess.readOnly && hasAdminCapability(adminAccess, 'policies.manage'));
   const canApprovePolicies = Boolean(adminAccess && adminAccess.isExecutive && !adminAccess.readOnly && hasAdminCapability(adminAccess, 'policies.approve'));
+  const canLoadVerificationRecipients = Boolean(adminAccess?.isExecutive && adminAccess.canManageStaff && !adminAccess.readOnly);
   const canReadAllPolicies = Boolean(adminAccess && (
     adminAccess.isExecutive || adminAccess.isInternalAudit ||
     adminAccess.staffDepartments.includes('executive') || adminAccess.staffDepartments.includes('internal_audit')
@@ -563,16 +684,13 @@ const AdminPolicies = () => {
   });
   const [panels, setPanels] = useState<PolicyPanels>(makePanels);
   const [selectedKey, setSelectedKey] = useState<AdminPolicyKey | null>(null);
+  const [draftResetVersion, setDraftResetVersion] = useState(0);
   const [draftDirty, setDraftDirty] = useState(false);
   const requestVersions = useRef<Record<AdminPolicyKey, number>>(makeRequestVersions());
   const loadingMoreRef = useRef<Set<AdminPolicyKey>>(new Set());
   const actionRef = useRef<ActiveAction | null>(null);
-  const editorCommitRef = useRef<(() => void) | null>(null);
   const stepUp = useBoundStepUp<AdminPolicyRevision>();
   const currentIdentityId = user?._id ?? null;
-  const registerEditorCommit = useCallback((commit: (() => void) | null) => {
-    editorCommitRef.current = commit;
-  }, []);
 
   const refreshPolicy = useCallback(async (key: AdminPolicyKey, includeHistory = false) => {
     const requestVersion = ++requestVersions.current[key];
@@ -612,12 +730,12 @@ const AdminPolicies = () => {
     if (!canManagePolicies) return false;
     if (key === 'retention') {
       return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly &&
-        adminAccess.staffDepartments.includes('compliance_data_protection') &&
+        adminAccess.effectiveDepartments?.includes('compliance_data_protection') &&
         hasAdminCapability(adminAccess, 'policies.manage'));
     }
     if (key !== 'map_display_provider') return true;
     return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly &&
-      adminAccess.effectiveDepartments.includes('technical') &&
+      adminAccess.effectiveDepartments?.includes('technical') &&
       hasAdminCapability(adminAccess, 'policies.manage'));
   };
 
@@ -628,7 +746,6 @@ const AdminPolicies = () => {
     setSelectedKey(null);
     setDraftDirty(false);
     actionRef.current = null;
-    editorCommitRef.current = null;
     for (const key of accessiblePolicyKeys) void refreshPolicy(key);
     return () => {
       for (const key of accessiblePolicyKeys) versions[key] += 1;
@@ -641,6 +758,7 @@ const AdminPolicies = () => {
     if (draftDirty && !window.confirm('Discard unsaved policy changes and open another policy?')) return;
     setDraftDirty(false);
     setSelectedKey(key);
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     void refreshPolicy(key, true);
   };
 
@@ -648,6 +766,7 @@ const AdminPolicies = () => {
     if (draftDirty && !window.confirm('Discard unsaved policy changes and return to the policy index?')) return;
     setDraftDirty(false);
     setSelectedKey(null);
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   };
 
   const loadMore = async (key: AdminPolicyKey) => {
@@ -752,7 +871,7 @@ const AdminPolicies = () => {
       return false;
     }
     actionRef.current = null;
-    if (action.kind === 'prepare') editorCommitRef.current?.();
+    if (action.kind === 'prepare') setDraftResetVersion((version) => version + 1);
     const responseState = result.value.state;
     const revisionLabel = action.key === 'retention'
       ? `Retention policy revision ${result.value.basedOnRevision + 1}`
@@ -804,14 +923,15 @@ const AdminPolicies = () => {
         <p className="text-sm text-secondary">Choose a policy assigned to your current staff department to review its server state and revision history. Executive and Internal Audit access follows the backend policy-read rules.</p>
         {accessiblePolicyKeys.length ? <PolicyIndex policyKeys={accessiblePolicyKeys} panels={panels} mapConfig={mapConfig} onSelect={selectPolicy} onRefresh={(key) => void refreshPolicy(key)} /> : <p role="status" className="rounded-xl border border-outline-variant/20 bg-white p-5 text-sm text-secondary">No policy is assigned to this staff department in the frontend contract registry. The backend remains authoritative.</p>}
       </> : <>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="policy-detail-toolbar">
           <Button type="button" variant="secondary" onClick={returnToIndex}>Back to policy index</Button>
-          <Button type="button" variant="secondary" disabled={Boolean(selectedPanel?.loading || selectedPanel?.historyLoading)} onClick={() => void refreshPolicy(selectedKey, true)}>Refresh {currentDescription}</Button>
+          <Button type="button" variant="secondary" loading={Boolean(selectedPanel?.loading || selectedPanel?.historyLoading)} loadingLabel="Refreshing policy…" onClick={() => void refreshPolicy(selectedKey, true)}>Refresh {currentDescription}</Button>
         </div>
         <PolicyEditor
           key={`${activeProfile?.id ?? 'no-active-profile'}:${selectedKey}`}
           policyKey={selectedKey}
           panel={selectedPanel!}
+          draftResetVersion={draftResetVersion}
           currentIdentityId={currentIdentityId}
           canManage={canManagePolicy(selectedKey)}
           canApprove={canApprovePolicies}
@@ -826,7 +946,7 @@ const AdminPolicies = () => {
           onRetry={(key) => void refreshPolicy(key, true)}
           onAcknowledgeReview={(key) => setPanels((current) => ({ ...current, [key]: { ...current[key], needsReview: false } }))}
           onDirtyChange={setDraftDirty}
-          onRegisterCommit={registerEditorCommit}
+          canLoadVerificationRecipients={canLoadVerificationRecipients}
         />
       </>}
       <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={cancelProtectedAction} onSubmit={completeProtectedAction} />
@@ -835,3 +955,14 @@ const AdminPolicies = () => {
 };
 
 export default AdminPolicies;
+
+export const RetiredProfileSeatsPolicy = () => <AdminLayout>
+  <main className="mx-auto max-w-2xl p-4 sm:p-8">
+    <section className="rounded-2xl border border-outline-variant/20 bg-white p-6 shadow-sm" role="status">
+      <p className="text-xs font-bold uppercase tracking-widest text-secondary">Platform administration</p>
+      <h1 className="mt-2 text-2xl font-black">This policy is no longer available</h1>
+      <p className="mt-3 text-sm text-secondary">Profile seat prices are managed through the active Profile billing catalogue. This retired policy has no current settings or revision history.</p>
+      <Link className="mt-5 inline-flex rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-on-primary" to="/dashboard/admin/policies">Return to policy list</Link>
+    </section>
+  </main>
+</AdminLayout>;

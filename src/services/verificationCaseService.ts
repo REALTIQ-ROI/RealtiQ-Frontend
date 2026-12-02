@@ -172,11 +172,10 @@ export const verificationCaseService = {
     return data;
   },
 
-  async retryEvidence(id: string, body: { expectedVersion: number }, challengeId: string): Promise<ProfileEvidence> {
+  async retryEvidence(id: string, body: { expectedVersion: number }): Promise<ProfileEvidence> {
     const { data } = await api.post<ProfileEvidence>(
       `${holderBase}/onboarding/evidence/${encodeURIComponent(id)}/retry`,
       body,
-      { headers: { 'X-Step-Up-Challenge': challengeId } },
     );
     return data;
   },
@@ -236,8 +235,8 @@ export const verificationCaseService = {
     return data;
   },
 
-  async claimCase(id: string, body: { expectedVersion: number }, challengeId: string): Promise<VerificationCaseDetail> {
-    const { data } = await api.post<VerificationCaseDetail>(`${adminBase}/${encodeURIComponent(id)}/claim`, body, { headers: { 'X-Step-Up-Challenge': challengeId } });
+  async claimCase(id: string, body: { expectedVersion: number }): Promise<VerificationCaseDetail> {
+    const { data } = await api.post<VerificationCaseDetail>(`${adminBase}/${encodeURIComponent(id)}/claim`, body);
     return data;
   },
 

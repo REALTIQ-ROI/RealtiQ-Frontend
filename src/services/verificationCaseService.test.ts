@@ -12,17 +12,25 @@ describe('verificationCaseService evidence mutations', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('requests versioned profile evidence content validation with the bound challenge header', async () => {
+  it('requests versioned profile evidence content validation without step-up', async () => {
     const evidence = { id: 'evidence-1', version: 3, state: 'validating', contentValidatedAt: null };
     vi.mocked(api.post).mockResolvedValue({ data: evidence });
     const body = { expectedVersion: 2 };
 
-    await expect(verificationCaseService.retryEvidence('evidence-1', body, 'challenge-1')).resolves.toEqual(evidence);
+    await expect(verificationCaseService.retryEvidence('evidence-1', body)).resolves.toEqual(evidence);
     expect(api.post).toHaveBeenCalledWith(
       '/profiles/current/onboarding/evidence/evidence-1/retry',
       body,
-      { headers: { 'X-Step-Up-Challenge': 'challenge-1' } },
     );
+  });
+
+  it('claims a staff verification case with the current version and no step-up header', async () => {
+    const claimed = { id: 'case-1', state: 'under_review', version: 5 };
+    const body = { expectedVersion: 4 };
+    vi.mocked(api.post).mockResolvedValue({ data: claimed });
+
+    await expect(verificationCaseService.claimCase('case-1', body)).resolves.toEqual(claimed);
+    expect(api.post).toHaveBeenCalledWith('/admin/verification-cases/case-1/claim', body);
   });
 
   it('uses the current evidence DTO timestamp and does not depend on legacy scan fields', async () => {

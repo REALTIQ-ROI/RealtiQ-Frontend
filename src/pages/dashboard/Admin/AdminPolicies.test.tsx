@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../../lib/axios';
 import { adminPolicyRegistry, retentionPeriodFields } from '../../../services/adminPolicyRegistry';
-import AdminPolicies from './AdminPolicies';
+import AdminPolicies, { RetiredProfileSeatsPolicy } from './AdminPolicies';
 
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -37,7 +38,6 @@ vi.mock('../../../services/adminPolicyService', () => ({
     decideRevision: mocks.decideRevision,
   },
 }));
-
 const currentPolicy = (key: string, revision = 0, state = 'unconfigured', value: unknown = null) => ({
   policy: { key, state, revision, value },
 });
@@ -69,7 +69,7 @@ const openPolicy = async (key: string, label?: string) => {
 const useCompliancePolicyAccess = () => mocks.useAuth.mockReturnValue({
   user: { _id: 'compliance-admin', name: 'Compliance Admin', role: 'admin' },
   activeProfile: { id: 'compliance-profile' }, token: 'token',
-  adminAccess: { isExecutive: false, isInternalAudit: false, readOnly: false, staffDepartments: ['compliance_data_protection'], capabilities: ['policies.read', 'policies.manage'] },
+  adminAccess: { isExecutive: false, isInternalAudit: false, readOnly: false, staffDepartments: ['compliance_data_protection'], effectiveDepartments: ['compliance_data_protection'], capabilities: ['policies.read', 'policies.manage'] },
 });
 
 describe('AdminPolicies', () => {
@@ -78,7 +78,7 @@ describe('AdminPolicies', () => {
     mocks.useAuth.mockReturnValue({
       user: { _id: 'admin-current', name: 'Admin', role: 'admin' },
       activeProfile: { id: 'staff-profile' }, token: 'token',
-      adminAccess: { isExecutive: true, isInternalAudit: false, readOnly: false, staffDepartments: ['executive'], capabilities: ['policies.read', 'policies.manage', 'policies.approve'] },
+      adminAccess: { isExecutive: true, isInternalAudit: false, readOnly: false, staffDepartments: ['executive'], effectiveDepartments: ['executive', 'compliance_data_protection'], capabilities: ['policies.read', 'policies.manage', 'policies.approve'] },
     });
     mocks.getPolicy.mockImplementation(async (key: string) => currentPolicy(key));
     mocks.getHistory.mockResolvedValue({ revisions: [], nextCursor: null });
@@ -89,6 +89,9 @@ describe('AdminPolicies', () => {
   });
 
   it('lists every registered policy grouped by category and loads current state from the API', async () => {
+    expect(adminPolicyRegistry.some(({ key }) => String(key) === 'profile_seats')).toBe(false);
+    expect(adminPolicyRegistry.some(({ key }) => key === 'profile_billing_catalogue')).toBe(true);
+    expect(adminPolicyRegistry.some(({ key }) => key === 'revenue_tax')).toBe(true);
     render(<AdminPolicies />);
     expect(await screen.findByRole('heading', { name: 'Identity and profiles' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Notifications and delivery' })).toBeInTheDocument();
@@ -99,10 +102,21 @@ describe('AdminPolicies', () => {
     expect(screen.getByRole('heading', { name: 'Listings and data' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Revenue and payments' })).toBeInTheDocument();
     await waitFor(() => expect(mocks.getPolicy).toHaveBeenCalledTimes(adminPolicyRegistry.length));
+    expect(mocks.getPolicy).not.toHaveBeenCalledWith('profile_seats');
     for (const item of adminPolicyRegistry) expect(screen.getByText(item.key)).toBeInTheDocument();
     expect(adminPolicyRegistry.length).toBeGreaterThan(0);
     expect(screen.getAllByText('unconfigured')).toHaveLength(adminPolicyRegistry.length);
   }, 15000);
+
+  it('shows a retired-policy message for stale profile_seats links without fetching a policy or history', () => {
+    render(<MemoryRouter><RetiredProfileSeatsPolicy /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: 'This policy is no longer available' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Return to policy list' })).toHaveAttribute('href', '/dashboard/admin/policies');
+    expect(mocks.getPolicy).not.toHaveBeenCalled();
+    expect(mocks.getHistory).not.toHaveBeenCalled();
+    expect(mocks.prepareRevision).not.toHaveBeenCalled();
+    expect(mocks.decideRevision).not.toHaveBeenCalled();
+  });
 
   it('renders named, blank schema fields for an unconfigured policy without supplying guessed defaults', async () => {
     render(<AdminPolicies />);
@@ -222,6 +236,11 @@ describe('AdminPolicies', () => {
   });
 
   it('keeps retention edits unavailable to staff profiles outside Compliance and Data Protection', async () => {
+    mocks.useAuth.mockReturnValue({
+      user: { _id: 'technical-admin', name: 'Technical Admin', role: 'admin' },
+      activeProfile: { id: 'technical-profile' }, token: 'token',
+      adminAccess: { isExecutive: true, isInternalAudit: false, readOnly: false, staffDepartments: ['executive'], effectiveDepartments: ['executive'], capabilities: ['policies.read', 'policies.manage'] },
+    });
     render(<AdminPolicies />);
     await openPolicy('retention', 'Retention');
     const editor = screen.getByRole('region', { name: 'Retention' });

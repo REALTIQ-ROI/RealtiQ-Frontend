@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import LoadingState from '../components/ui/LoadingState';
+import Button from '../components/ui/Button';
 import { marketAuthPath, marketDestination } from '../hooks/useMarketAccessIntent';
 
 interface ProtectedRouteProps {
@@ -10,6 +12,19 @@ interface ProtectedRouteProps {
 const ProtectedRoute = ({ allowedRoles }: ProtectedRouteProps) => {
   const { user, isAuthenticated, isLoading, profileError, refreshProfiles } = useAuth();
   const location = useLocation();
+  const [retryingProfiles, setRetryingProfiles] = useState(false);
+
+  const retryProfiles = async () => {
+    if (retryingProfiles) return;
+    setRetryingProfiles(true);
+    try {
+      await refreshProfiles();
+    } catch {
+      // The existing workspace error remains visible; the button becomes retryable again.
+    } finally {
+      setRetryingProfiles(false);
+    }
+  };
 
   if (isLoading) return <LoadingState label="Loading your workspace..." />;
 
@@ -17,7 +32,7 @@ const ProtectedRoute = ({ allowedRoles }: ProtectedRouteProps) => {
     return <main className="mx-auto max-w-xl p-8" role="alert">
       <h1 className="text-xl font-bold">Workspace unavailable</h1>
       <p className="mt-2">{profileError}</p>
-      <button type="button" className="mt-4 rounded-lg bg-primary px-4 py-2 text-on-primary" onClick={() => void refreshProfiles()}>Retry</button>
+      <Button type="button" className="mt-4" loading={retryingProfiles} loadingLabel="Retrying..." onClick={() => void retryProfiles()}>Retry</Button>
     </main>;
   }
 

@@ -98,10 +98,8 @@ describe('ManageKyc current decision contract', () => {
   it('uses fixed source choices, optional actual expiry, and server-required SCUML applicability in the bound decision body', async () => {
     render(<ManageKyc />);
     await chooseCase();
-    const sourceSelects = [
-      screen.getByLabelText('Decision source for evidence.company_registration'),
-      screen.getByLabelText('Decision source for companyBuyer.scuml'),
-    ];
+    const sourceSelects = screen.getAllByLabelText(/^Decision source for /);
+    expect(sourceSelects).toHaveLength(2);
     expect(within(sourceSelects[0]).queryByRole('option', { name: 'original document' })).not.toBeInTheDocument();
     expect(within(sourceSelects[0]).getByRole('option', { name: 'Official registry' })).toBeInTheDocument();
     expect(within(sourceSelects[0]).getByRole('option', { name: 'Approved provider' })).toBeInTheDocument();
@@ -137,7 +135,7 @@ describe('ManageKyc current decision contract', () => {
     await chooseCase();
     expect(screen.getByLabelText(/Document expiry date/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/non-expiring/i)).not.toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText('Decision source for evidence.nin'), 'original_document');
+    await userEvent.selectOptions(screen.getByLabelText(/^Decision source for /), 'original_document');
     await userEvent.type(screen.getByLabelText(/Private supporting reference/), 'nin-evidence-ref');
     await userEvent.click(screen.getByRole('button', { name: 'Approve KYC with authenticator' }));
     await userEvent.click(screen.getByRole('button', { name: 'Complete decision step-up' }));
@@ -165,7 +163,7 @@ describe('ManageKyc current decision contract', () => {
     render(<ManageKyc />);
     await chooseCase();
 
-    await userEvent.click(screen.getAllByRole('button', { name: 'View document' })[0]);
+    await userEvent.click(screen.getAllByRole('button', { name: /View .* document/ })[0]);
 
     await waitFor(() => expect(mocks.staffEvidenceContent).toHaveBeenCalledWith('case-1', 'nin-evidence-1'));
     expect(await screen.findByRole('dialog', { name: 'Protected case evidence' })).toBeInTheDocument();
@@ -193,7 +191,7 @@ describe('ManageKyc current decision contract', () => {
     expect(screen.queryByLabelText('Decision source for countryOfResidence')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Decision source for applicant.identity_route')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Decision source for applicant.country_of_residence')).not.toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText('Decision source for evidence.nin-evidence-1'), 'original_document');
+    await userEvent.selectOptions(screen.getByLabelText(/^Decision source for /), 'original_document');
     await userEvent.type(screen.getByLabelText(/Private supporting reference/), 'nin-evidence-reference');
 
     await userEvent.click(screen.getByRole('button', { name: 'Approve KYC with authenticator' }));
@@ -241,18 +239,12 @@ describe('ManageKyc current decision contract', () => {
     expect(screen.queryByText('Reviewer checklist')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve KYC with authenticator' })).not.toBeInTheDocument();
     expect(screen.getByText('Start the review before completing checks')).toBeInTheDocument();
-    const claimButton = screen.getByRole('button', { name: 'Claim case to begin review with authenticator' });
+    const claimButton = screen.getByRole('button', { name: 'Claim case to begin review' });
     expect(claimButton).toBeEnabled();
     await userEvent.click(claimButton);
 
-    expect(mocks.begin).toHaveBeenCalledWith(expect.objectContaining({
-      method: 'POST',
-      path: '/api/admin/verification-cases/case-1/claim',
-      body: { expectedVersion: 4 },
-    }));
-    await userEvent.click(screen.getByRole('button', { name: 'Complete decision step-up' }));
-
-    expect(mocks.claimCase).toHaveBeenCalledWith('case-1', { expectedVersion: 4 }, 'decision-challenge');
+    expect(mocks.begin).not.toHaveBeenCalled();
+    expect(mocks.claimCase).toHaveBeenCalledWith('case-1', { expectedVersion: 4 });
     expect(await screen.findByRole('heading', { name: 'Review submitted documents' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve KYC with authenticator' })).toBeDisabled();
   });
@@ -261,7 +253,7 @@ describe('ManageKyc current decision contract', () => {
     mocks.staffCase.mockResolvedValue({ ...detail, requiredChecks: ['evidence.nin-evidence-1'] });
     render(<ManageKyc />);
     await chooseCase();
-    await userEvent.selectOptions(screen.getByLabelText('Decision source for evidence.nin-evidence-1'), 'original_document');
+    await userEvent.selectOptions(screen.getByLabelText(/^Decision source for /), 'original_document');
     await userEvent.type(screen.getByLabelText(/Private supporting reference/), 'nin-reference');
     fireEvent.change(screen.getByLabelText(/Document expiry date/), { target: { value: '2000-01-01T12:12' } });
 

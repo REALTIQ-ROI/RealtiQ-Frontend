@@ -64,6 +64,12 @@ export class ApiRequestError extends Error {
   }
 }
 
+export const unexpectedStepUpRequiredMessage = (error: unknown, operation: string): string | null => {
+  if (!(error instanceof ApiRequestError) || error.code !== 'AUTH_STEP_UP_REQUIRED') return null;
+  const requestReference = error.requestId ? ` Request ID: ${error.requestId}.` : '';
+  return `${operation} was not retried. The backend requested step-up for an operation documented not to require it; this may indicate a deployment or API-contract mismatch.${requestReference}`;
+};
+
 type ErrorObject = Record<string, unknown>;
 
 const asObject = (value: unknown): ErrorObject | null =>

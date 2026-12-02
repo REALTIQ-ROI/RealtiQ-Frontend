@@ -127,6 +127,27 @@ export const staffAccessChangeService = {
       nextCursor: data.nextCursor,
     };
   },
+  async listVerificationCaseReviewRecipientCandidates(): Promise<AdminStaffRecord[]> {
+    const records = new Map<string, AdminStaffRecord>();
+    const seenCursors = new Set<string>();
+    let after: string | undefined;
+
+    while (true) {
+      const page = await staffAccessChangeService.listStaff({ limit: 100, ...(after ? { after } : {}) });
+      page.staff.forEach((record) => records.set(record.identityId, record));
+      if (!page.nextCursor) break;
+      if (seenCursors.has(page.nextCursor)) {
+        throw new Error('The staff directory repeated a pagination cursor. Refresh the Executive administrator list or contact support.');
+      }
+      seenCursors.add(page.nextCursor);
+      after = page.nextCursor;
+    }
+
+    return [...records.values()].filter((record) => record.role === 'admin'
+      && record.accountStatus === 'active'
+      && record.departments?.includes('executive')
+      && !record.departments.includes('internal_audit'));
+  },
   async createStaff(body: { name: string; email: string; departments: StaffDepartment[] }, challengeId: string): Promise<CreatedAdminStaff> {
     const { data, status } = await api.post<unknown>('/admin/staff', body, { headers: { 'X-Step-Up-Challenge': challengeId } });
     if (status !== 201 || !isRecord(data) || !isRecord(data.staff) || data.staff.role !== 'admin') throw new Error('The server did not confirm the Admin staff account. Refresh the directory before trying again.');

@@ -241,10 +241,10 @@ export const validatePolicyCrossFields = (key: AdminPolicyKey, value: Record<str
     countCheck('deliveryAttempts');
     if (Array.isArray(value.retrySeconds) && (value.retrySeconds as number[]).some((delay) => delay > numbers('ttlSeconds'))) errors.push('retrySeconds: delays cannot exceed ttlSeconds.');
   }
-  if (key === 'profile_seats' || key === 'profile_publication_plans') {
+  if (key === 'profile_publication_plans') {
     const plans = (value.plans as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
     if (!isUniqueBy(plans, (plan) => String(plan.key))) errors.push('plans: plan keys must be unique.');
-    if (key === 'profile_publication_plans' && plans.some((plan) => Array.isArray(plan.categories) && new Set(plan.categories).size !== plan.categories.length)) errors.push('plans.categories: each category must be unique.');
+    if (plans.some((plan) => Array.isArray(plan.categories) && new Set(plan.categories).size !== plan.categories.length)) errors.push('plans.categories: each category must be unique.');
   }
   if (key === 'company_verification') {
     const ids = (value.internationalIds as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
