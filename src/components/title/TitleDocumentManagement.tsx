@@ -118,7 +118,7 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
     const isPaid = nextMode === 'paid_view_once' || nextMode === 'paid_view_multiple';
     const body = { expectedVersion: document.version!, accessPolicy: { enabled: nextMode !== 'private', mode: nextMode, ...(isPaid ? { buyerPassEnabled: passOverride ?? document.accessPolicy.buyerPassEnabled ?? false } : {}) } };
     const started = await policyStepUp.begin({ method: 'PATCH', path: `/api/title-documents/${encodeURIComponent(document.id)}/access-policy`, body, label: 'Change title-document access policy', execute: (challengeId, exactBody) => titleDocumentService.updatePolicy(document.id, exactBody, challengeId) });
-    if (!started) { setBusyId(null); toast.error(policyStepUp.error ?? 'We couldn't start the authenticator check. Please try again.'); }
+    if (!started) { setBusyId(null); toast.error(policyStepUp.error ?? 'We could not start the authenticator check. Please try again.'); }
   };
 
   const completePolicyStepUp = async (code: string): Promise<boolean> => {
@@ -139,7 +139,7 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
       label: `${decision === 'approve' ? 'Approve' : decision === 'decline' ? 'Decline' : 'Revoke'} document access request`,
       execute: (challengeId, exactBody) => titleDocumentService.decideAccessRequest(request.documentId, exactBody, challengeId),
     });
-    if (!started) { setBusyId(null); toast.error(accessDecisionStepUp.error ?? 'We couldn't start the authenticator check. Please try again.'); }
+    if (!started) { setBusyId(null); toast.error(accessDecisionStepUp.error ?? 'We could not start the authenticator check. Please try again.'); }
   };
 
   const completeAccessDecision = async (code: string): Promise<boolean> => {

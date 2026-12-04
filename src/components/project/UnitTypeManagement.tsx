@@ -63,12 +63,6 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
     if (value && typeof value === 'object') return Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => `${fieldLabel(childKey)}: ${formatValue(childKey, childValue)}`).join(' · ');
     return 'Not set';
   };
-  const displayTypeName = (unitType: UnitTypeDto, index: number): string => {
-    const name = unitType.canonicalFields.unitTypeName;
-    if (typeof name === 'string' && name.trim()) return name.trim();
-    return fieldVocabularyLabel(dictionary, 'propertyType', unitType.canonicalFields.propertyType) ?? `Unit type ${index + 1}`;
-  };
-
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
@@ -211,7 +205,7 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
     {loading ? <p className="text-sm text-secondary">Loading unit types…</p> : null}
     {error ? <p role="alert" className="rounded-lg bg-error-container p-3 text-sm text-on-error-container">{error}</p> : null}
     {stepUp.error ? <p role="alert" className="rounded-lg bg-error-container p-3 text-sm text-on-error-container">{stepUp.error}</p> : null}
-    {types.map((unitType, index) => <details key={unitType.id} className="rounded-lg border border-outline-variant/20 p-4">
+    {types.map((unitType) => <details key={unitType.id} className="rounded-lg border border-outline-variant/20 p-4">
       <details className="mt-2 rounded bg-surface-container-low p-3 text-xs"><summary className="cursor-pointer font-bold">Details used by this type and its units</summary><p className="mt-2 text-secondary">Values saved here are shared with units unless a unit has its own value.</p><dl className="mt-2 grid gap-2 sm:grid-cols-2">{[...new Set([...Object.keys(unitType.canonicalFields), ...Object.keys(unitType.effectiveFields)])].map((key) => <div key={key} className="rounded bg-white p-2"><dt className="font-semibold">{fieldLabel(key)}</dt><dd className="mt-1">Saved on this type: {Object.prototype.hasOwnProperty.call(unitType.canonicalFields, key) ? formatValue(key, unitType.canonicalFields[key]) : 'No value saved'}</dd><dd>Value used by units: {Object.prototype.hasOwnProperty.call(unitType.effectiveFields, key) ? formatValue(key, unitType.effectiveFields[key]) : 'Not available'}</dd><dd className="text-secondary">{unitType.fieldSources[key]?.sourceLevel === 'project' ? 'From the project' : unitType.fieldSources[key]?.sourceLevel === 'unitType' || unitType.fieldSources[key]?.sourceLevel === 'unit_type' ? 'From this unit type' : unitType.fieldSources[key]?.sourceLevel === 'unit' ? 'Set on the unit' : ''}</dd></div>)}</dl>{impactById[unitType.id] ? <p className="mt-3 font-semibold">This change affects {impactById[unitType.id].affectedUnits} unit(s). {Object.entries(impactById[unitType.id].fields).map(([field, impact]) => `${fieldLabel(field)}: ${impact.inheritingUnits} use this value, ${impact.overriddenUnits} keep their own value`).join(' · ')}</p> : null}</details>
       <CanonicalFieldMutationsEditor target="unit_type" title="Edit shared details" value={drafts[unitType.id] ?? []} onChange={(value) => setDrafts((current) => ({ ...current, [unitType.id]: value }))} canonicalFields={unitType.canonicalFields} effectiveFields={unitType.effectiveFields} fieldSources={unitType.fieldSources} />
       <div className="mt-3 flex flex-wrap gap-2"><Button type="button" disabled={savingTypeId === unitType.id || !(drafts[unitType.id]?.length)} onClick={() => void saveType(unitType)}>{savingTypeId === unitType.id ? 'Saving…' : 'Save type fields'}</Button></div>

@@ -12,7 +12,7 @@ import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { projectService, type ProjectPublicationRequest, type UnitGridJob } from '../../../services/projectService';
 import { virtualTourService } from '../../../services/virtualTourService';
 import { ApiRequestError } from '../../../lib/axios';
-import { apiErrorMessage } from '../../../utils/apiErrorMessage';
+import { apiErrorMessage, plainLanguageText } from '../../../utils/apiErrorMessage';
 import { projectPublicationReadinessView } from '../../../utils/projectPublicationReadiness';
 import type { ProjectDetail, Property, VirtualTourProvider } from '../../../types';
 import { formatPriceRange, labelize } from '../../../utils/projectFormatters';

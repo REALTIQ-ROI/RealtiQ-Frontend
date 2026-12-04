@@ -77,7 +77,7 @@ const LiveGuidedTourActions = ({ tour, canManage }: { tour: Tour; canManage: boo
       label: 'Confirm the existing Zoom meeting for this viewing',
       execute: (challengeId, exactBody) => tourService.reconcileVideoSession(tour.id, exactBody, challengeId),
     });
-    if (!started) toast.error(stepUp.error ?? 'We couldn't start the authenticator check. Please try again.');
+    if (!started) toast.error(stepUp.error ?? 'We could not start the authenticator check. Please try again.');
   };
 
   const completeStepUp = async (code: string): Promise<boolean> => {

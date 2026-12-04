@@ -265,7 +265,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
     const path = kind === 'pass' ? '/api/media/buyer-passes/purchase' : `/api/media/items/${encodeURIComponent(item!.id)}/${kind}`;
     const body = { idempotencyKey };
     const started = await actionStepUp.begin({ method: 'POST', path, body, label: kind === 'purchase' ? 'Purchase access to protected media' : kind === 'sponsor' ? 'Sponsor access to this protected media' : 'Purchase a Buyer Pass', execute: (challengeId) => kind === 'pass' ? protectedMediaService.purchaseBuyerPass(body, challengeId) : kind === 'sponsor' ? protectedMediaService.sponsor(item!.id, body, challengeId) : protectedMediaService.purchase(item!.id, body, challengeId) });
-    if (!started) toast.error(actionStepUp.error ?? 'We couldn't start the authenticator check. Please try again.');
+    if (!started) toast.error(actionStepUp.error ?? 'We could not start the authenticator check. Please try again.');
   };
 
   const refreshOrder = async () => {
@@ -343,13 +343,13 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
     const body = { decision, expectedVersion: grant.version };
     const path = `/api/media/items/${encodeURIComponent(item.id)}/access-requests/${encodeURIComponent(grant.id)}/decision`;
     const started = await actionStepUp.begin({ method: 'POST', path, body, label: `${pretty(decision)} media access request`, execute: (challengeId, exactBody) => protectedMediaService.decideAccessRequest(item.id, grant.id, exactBody, challengeId) });
-    if (!started) toast.error(actionStepUp.error ?? 'We couldn't start the authenticator check. Please try again.');
+    if (!started) toast.error(actionStepUp.error ?? 'We could not start the authenticator check. Please try again.');
   };
 
   const revokeItem = async (item: ProtectedMediaItem) => {
     const body = { expectedVersion: item.version };
     const started = await actionStepUp.begin({ method: 'POST', path: `/api/media/items/${encodeURIComponent(item.id)}/revoke`, body, label: 'Revoke protected media access', execute: (challengeId, exactBody) => protectedMediaService.revoke(item.id, exactBody, challengeId) });
-    if (!started) toast.error(actionStepUp.error ?? 'We couldn't start the authenticator check. Please try again.');
+    if (!started) toast.error(actionStepUp.error ?? 'We could not start the authenticator check. Please try again.');
   };
 
   return <Card className="space-y-4 p-5">

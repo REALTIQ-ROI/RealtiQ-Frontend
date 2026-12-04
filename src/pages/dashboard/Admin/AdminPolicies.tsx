@@ -795,7 +795,7 @@ const AdminPolicies = () => {
     }
   };
 
-  const refreshAfterError = async (key: AdminPolicyKey, error: unknown, action: 'prepare' | 'decision') => {
+  const refreshAfterError = async (key: AdminPolicyKey, error: unknown, _action: 'prepare' | 'decision') => {
     const code = error instanceof ApiRequestError ? error.code : undefined;
     const status = error instanceof ApiRequestError ? error.status : undefined;
     const validationErrors = validationMessages(error);

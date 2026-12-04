@@ -253,6 +253,10 @@ const PropertyForm = ({
   const [unitTypesError, setUnitTypesError] = useState<string | null>(null);
   const [canonicalMutationDrafts, setCanonicalMutationDrafts] = useState<CanonicalMutationDraft[]>([]);
   const { dictionary, loading: dictionaryLoading, error: dictionaryError, refresh: refreshDictionary } = useCanonicalFieldDictionary();
+  const displayDictionaryLabel = (key: string): string => {
+    const label = dictionary?.fields.find((field) => field.key === key)?.label;
+    return typeof label === 'string' ? label : key.replace(/([a-z])([A-Z])/g, '$1 $2');
+  };
   const canonicalFieldDefinitions = useMemo(() => dictionary ? reconcileCanonicalFieldRegistry(dictionary) : [], [dictionary]);
   const [unitNumber, setUnitNumber] = useState(initialData?.projectUnit?.unitNumber ?? '');
   const [listingType, setListingType] = useState<ListingType | ''>(initialData?.listingType ?? (mode === 'create' ? 'ready' : ''));
@@ -515,7 +519,7 @@ const PropertyForm = ({
       canonicalDraft.projectPin = { lat: Number(coordinatesLat), lng: Number(coordinatesLng) };
     }
     if (mode === 'create' && projectId) {
-      if (!canonicalUnitTypeId || !projectUnitTypes.some((unitType) => unitType.id === canonicalUnitTypeId)) canonicalErrors.canonicalUnitTypeId = unitTypesError ? 'We couldn't load this project's unit types. Refresh the list before creating a unit.' : 'Choose one of this project’s available unit types.';
+      if (!canonicalUnitTypeId || !projectUnitTypes.some((unitType) => unitType.id === canonicalUnitTypeId)) canonicalErrors.canonicalUnitTypeId = unitTypesError ? 'We could not load the unit types for this project. Refresh the list before creating a unit.' : 'Choose one of this project’s available unit types.';
       if (!unitNumber.trim()) canonicalErrors.unitNumber = 'Enter a unique unit number for this project.';
       else canonicalDraft.unitIdentifier = unitNumber.trim();
     }
@@ -1017,7 +1021,7 @@ const PropertyForm = ({
           <summary className="cursor-pointer font-bold">Saved property details</summary>
           {initialCanonical ? <>
             <p className="mt-2">Saved details and the values currently used are shown separately.</p>
-            <dl className="mt-3 grid gap-2 sm:grid-cols-2">{Object.entries(initialData.effectiveCanonicalFields ?? {}).map(([key, value]) => <div key={`effective:${key}`}><dt className="font-semibold">{dictionary?.fields.find((field) => field.key === key)?.label ?? key.replace(/([a-z])([A-Z])/g, '$1 $2')} · currently used</dt><dd>{savedCanonicalValue({ [key]: value }, key)}</dd></div>)}</dl>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-2">{Object.entries(initialData.effectiveCanonicalFields ?? {}).map(([key, value]) => <div key={`effective:${key}`}><dt className="font-semibold">{displayDictionaryLabel(key)} · currently used</dt><dd>{savedCanonicalValue({ [key]: value }, key)}</dd></div>)}</dl>
             <dl className="mt-3 grid gap-2 sm:grid-cols-2">{savedCanonicalFields.map(([key, label]) => <div key={key}><dt className="font-semibold">{label}</dt><dd>{savedCanonicalValue(initialCanonical, key)}</dd></div>)}</dl>
           </> : <p className="mt-2">Some saved details could not be loaded. Existing values will stay unchanged unless you edit them here.</p>}
         </details> : null}

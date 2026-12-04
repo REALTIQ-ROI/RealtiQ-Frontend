@@ -119,7 +119,7 @@ const ProjectRegisteredSurvey = ({ projectId, sellerMode = false, projectVersion
     const path = `/api/documents/${encodeURIComponent(request.documentId)}/grant`;
     setBusyId(request.id);
     const started = await stepUp.begin({ method: 'POST', path, body, label: `${decision === 'approve' ? 'Approve' : decision === 'decline' ? 'Decline' : 'Revoke'} registered-survey access`, execute: async (challengeId, exactBody) => ({ kind: 'decision', request: await documentService.decideProjectSurveyAccess(request.documentId, exactBody, challengeId) }) });
-    if (!started) { setBusyId(''); toast.error(stepUp.error ?? 'We couldn't start the authenticator check. Please try again.'); }
+    if (!started) { setBusyId(''); toast.error(stepUp.error ?? 'We could not start the authenticator check. Please try again.'); }
   };
 
   const completeDecision = async (code: string): Promise<boolean> => {
@@ -159,7 +159,7 @@ const ProjectRegisteredSurvey = ({ projectId, sellerMode = false, projectVersion
       const body = { ...fields };
       const path = `/api/documents/projects/${encodeURIComponent(projectId)}/registered-survey`;
       const started = await stepUp.begin({ method: 'POST', path, body, label: 'Upload the registered survey after confirming with your authenticator app', execute: async (challengeId) => ({ kind: 'upload', result: await documentService.uploadProjectRegisteredSurvey(projectId, uploadFile, fields, challengeId) }) });
-      if (!started) { setBusyId(''); setUploadError(stepUp.error ?? 'We couldn't start the authenticator check. Please try again.'); }
+      if (!started) { setBusyId(''); setUploadError(stepUp.error ?? 'We could not start the authenticator check. Please try again.'); }
     } catch (raw) { setBusyId(''); setUploadError(raw instanceof Error ? raw.message : 'The survey file could not be prepared.'); }
   };
 

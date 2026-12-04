@@ -397,7 +397,7 @@ const SaleNegotiationsContent = () => {
           else setPaymentMessage(`Checkout status: ${displayStatus(currentCheckout.state)}. Check this same payment reference before taking another action.`);
         } else {
           if (result.reference) paymentService.persistPaymentReference(result.reference, undefined, `sale:${activeProfile?.id}:${negotiation.id}:${versionId}`);
-          setPaymentMessage(result.reconciliationRequired ? 'We couldn't confirm the payment yet. Keep the same reference and check its status before trying again.' : 'Checkout is still being prepared. Refresh the negotiation before trying again.');
+          setPaymentMessage(result.reconciliationRequired ? 'We could not confirm the payment yet. Keep the same reference and check its status before trying again.' : 'Checkout is still being prepared. Refresh the negotiation before trying again.');
         }
         reload(); return result;
       } catch (raw) { if (raw instanceof ApiRequestError && raw.reference) paymentService.persistPaymentReference(raw.reference, undefined, `sale:${activeProfile?.id}:${negotiation.id}:${versionId}`); setPaymentMessage(apiErrorMessage(raw, 'The checkout result is not confirmed. Refresh this negotiation and check the same reference.')); throw raw; }

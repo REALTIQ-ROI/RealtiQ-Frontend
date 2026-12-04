@@ -277,12 +277,12 @@ const DocumentManager = () => {
       : action === 'issue' ? documentManagerService.issue(selectedDocument.id, exactBody, challengeId)
         : action === 'sign' ? documentManagerService.sign(selectedDocument.id, exactBody as { expectedVersion: number; typedName: string }, challengeId)
           : documentManagerService.archive(selectedDocument.id, exactBody, challengeId) });
-    if (!started) { setProtectedAction(null); setDetailError(stepUp.error ?? 'We couldn't start the authenticator check. Please try again.'); }
+    if (!started) { setProtectedAction(null); setDetailError(stepUp.error ?? 'We could not start the authenticator check. Please try again.'); }
   };
 
   const completeStepUp = async (code: string): Promise<boolean> => {
     const result = await stepUp.complete(code);
-    if (!result.ok) { setDetailError(result.error ?? 'We couldn't confirm your identity. Please try again.'); return false; }
+    if (!result.ok) { setDetailError(result.error ?? 'We could not confirm your identity. Please try again.'); return false; }
     setProtectedAction(null); setSelectedDocument(result.value); toast.success(`Document state: ${label(result.value.state)}.`); await load(); return true;
   };
 

@@ -110,7 +110,7 @@ const PostPaymentRedirect = () => {
           return;
         }
       }
-      if (!reference) throw new Error('We couldn't find a payment reference. Check the current order status before trying another payment.');
+      if (!reference) throw new Error('We could not find a payment reference. Check the current order status before trying another payment.');
       if (paymentResourceKey?.startsWith('installment:') && (!installmentProfileId || activeProfile?.kind !== 'buyer' || installmentProfileId !== activeProfile.id)) {
         throw new Error('Select the same Buyer profile that started this installment payment before checking its status.');
       }
