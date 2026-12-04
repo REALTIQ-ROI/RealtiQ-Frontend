@@ -17,6 +17,7 @@ export interface AdminPolicyField {
   pattern?: string;
   patternMessage?: string;
   format?: 'date-time';
+  inputType?: 'date';
   options?: readonly string[];
   minItems?: number;
   maxItems?: number;
@@ -124,13 +125,13 @@ const definitions = {
   },
   partner_credential_requirements: {
     label: 'Partner credential requirements', category: 'Verification, trust, and credentials', department: 'compliance_data_protection',
-    fields: [s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' }), objectArray('requirements', 'Credential requirements', [
-      s('profileKind', 'Profile kind', { help: 'Enter a backend SPECIALTIES profile-kind value; exact choices are not in the local frontend handoff.' }),
-      s('specialty', 'Specialty', { help: 'Enter a backend SPECIALTIES value; exact choices are not in the local frontend handoff.' }),
-      arr('requiredLicenseKinds', 'Required license kinds', strItem({ help: 'Enter backend LICENSE_KINDS values; exact choices are not in the local frontend handoff.' }), 0, 50, { unique: true }),
+    fields: [s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' }), objectArray('requirements', 'Credential requirements', [
+      s('profileKind', 'Profile kind', { help: 'Enter a backend SPECIALTIES profile-kind value;' }),
+      s('specialty', 'Specialty', { help: 'Enter a backend SPECIALTIES value;' }),
+      arr('requiredLicenseKinds', 'Required license kinds', strItem({ help: 'Enter backend LICENSE_KINDS values;' }), 0, 50, { unique: true }),
       b('insuranceRequired', 'Insurance required'), b('proxyVettingRequired', 'Proxy vetting required'),
     ], 0, 1000)],
-    note: 'The backend requires a complete row for every supported profile-kind/specialty pair. The exact pair and license enums are not in the local frontend handoff; the server validates them.',
+    note: 'The backend requires a complete row for every supported profile-kind/specialty pair. The server validates them.',
   },
   private_evidence: {
     label: 'Evidence upload policy', category: 'Verification, trust, and credentials', department: 'technical',
@@ -151,26 +152,26 @@ const definitions = {
   },
   legacy_custody_movement: {
     label: 'Legacy custody movement', category: 'Private files and custody', department: 'compliance_data_protection',
-    fields: [e('strategy', 'Custody strategy', ['sealed_quarantine_no_release']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('custodianReference', 'Custodian reference', { minLength: 1, maxLength: 300 }), s('retentionPolicyReference', 'Retention policy reference', { minLength: 1, maxLength: 300 }), arr('allowedReasons', 'Allowed custody reasons', strItem({ help: 'The backend custodyReasons enum is not listed in the local frontend handoff; the backend validates these values.' }), 1, 100, { unique: true }), n('maxBytes', 'Maximum bytes', 1, 2147483648), n('transferTimeoutSeconds', 'Transfer timeout (seconds)', 1, 3600), n('attempts', 'Attempts', 1, 10), arr('retrySeconds', 'Retry delays (seconds)', numItem(1, 86400), 0, 10, { lengthFrom: 'attempts', help: 'Enter exactly one nondecreasing delay per attempt.' }), s('approvedUntil', 'Approved until (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' })],
+    fields: [e('strategy', 'Custody strategy', ['sealed_quarantine_no_release']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('custodianReference', 'Custodian reference', { minLength: 1, maxLength: 300 }), s('retentionPolicyReference', 'Retention policy reference', { minLength: 1, maxLength: 300 }), arr('allowedReasons', 'Allowed custody reasons', strItem({ help: 'The backend validates these values.' }), 1, 100, { unique: true }), n('maxBytes', 'Maximum bytes', 1, 2147483648), n('transferTimeoutSeconds', 'Transfer timeout (seconds)', 1, 3600), n('attempts', 'Attempts', 1, 10), arr('retrySeconds', 'Retry delays (seconds)', numItem(1, 86400), 0, 10, { lengthFrom: 'attempts', help: 'Enter exactly one nondecreasing delay per attempt.' }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
   },
   legacy_file_custody: {
     label: 'Legacy file custody', category: 'Private files and custody', department: 'compliance_data_protection',
-    fields: [e('strategy', 'Custody strategy', ['metadata_hold_only']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), arr('allowedReasons', 'Allowed custody reasons', strItem({ help: 'The backend custodyReasons enum is not listed in the local frontend handoff; the backend validates these values.' }), 1, 100, { unique: true }), s('approvedUntil', 'Approved until (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' })],
+    fields: [e('strategy', 'Custody strategy', ['metadata_hold_only']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), arr('allowedReasons', 'Allowed custody reasons', strItem({ help: 'The backend validates these values.' }), 1, 100, { unique: true }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
   },
   legacy_file_mapping: {
     label: 'Legacy file mapping', category: 'Private files and custody', department: 'compliance_data_protection',
-    fields: [s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), arr('manualSources', 'Manual mapping sources', enumItem(sourceOptions), 1, 3, { unique: true }), s('approvedUntil', 'Approved until (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' })],
+    fields: [s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), arr('manualSources', 'Manual mapping sources', enumItem(sourceOptions), 1, 3, { unique: true }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
   },
   private_file_migration: {
     label: 'Private file migration', category: 'Private files and custody', department: 'technical',
-    fields: [e('strategy', 'Migration strategy', ['cloudinary_provider_attestation']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('providerCapabilityReference', 'Provider capability reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' }), n('attempts', 'Attempts', 1, 10), arr('retrySeconds', 'Retry delays (seconds)', numItem(1, 86400), 0, 10, { lengthFrom: 'attempts', help: 'Enter exactly one nondecreasing delay per attempt.' })],
+    fields: [e('strategy', 'Migration strategy', ['cloudinary_provider_attestation']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('providerCapabilityReference', 'Provider capability reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' }), n('attempts', 'Attempts', 1, 10), arr('retrySeconds', 'Retry delays (seconds)', numItem(1, 86400), 0, 10, { lengthFrom: 'attempts', help: 'Enter exactly one nondecreasing delay per attempt.' })],
   },
   legacy_bound_media: {
     label: 'Legacy bound media', category: 'Private files and custody', department: 'technical',
     fields: [s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('providerCapabilityReference', 'Provider capability reference', { minLength: 1, maxLength: 300 }), nullable('videoInspectorSha256', 'Video inspector SHA-256', 'string', { pattern: '^[A-Fa-f0-9]{64}$', help: 'Choose null or enter exactly 64 hexadecimal characters.' }), objectArray('entries', 'Media policy entries', [
-      s('purpose', 'Legacy media purpose', { help: 'Exact purpose enum is not present in the local frontend handoff; the backend validates purpose/MIME combinations.' }), s('mimeType', 'MIME type', { pattern: '^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$', help: 'Enter a syntactically valid MIME type. The allowed MIME values depend on the backend purpose.' }), n('maxBytes', 'Maximum bytes', 1, 2147483648), nullable('maxDurationSeconds', 'Maximum duration (seconds)', 'number', { min: 1, max: 86400 }), n('maxSequencePages', 'Maximum sequence pages', 1, 100), arr('allowedVideoCodecs', 'Allowed video codecs', strItem({ help: 'Enter backend-approved codec values.' }), 0, 50, { unique: true }), arr('allowedAudioCodecs', 'Allowed audio codecs', strItem({ help: 'Enter backend-approved codec values.' }), 0, 50, { unique: true }), nullable('signatureHex', 'File signature (hex)', 'string', { pattern: '^(?:[A-Fa-f0-9]{2}){4,64}$' }),
-    ], 1, 100), n('transferTimeoutSeconds', 'Transfer timeout (seconds)', 1, 3600), s('approvedUntil', 'Approved until (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' })],
-    note: 'Purpose/MIME compatibility, codec allowlists, video-specific combinations, and purpose-specific size limits remain backend-validated. Exact purpose enum values are not available here, so the frontend does not invent them.',
+      s('purpose', 'Legacy media purpose', { help: '' }), s('mimeType', 'MIME type', { pattern: '^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$', help: 'Enter a syntactically valid MIME type. The allowed MIME values depend on the backend purpose.' }), n('maxBytes', 'Maximum bytes', 1, 2147483648), nullable('maxDurationSeconds', 'Maximum duration (seconds)', 'number', { min: 1, max: 86400 }), n('maxSequencePages', 'Maximum sequence pages', 1, 100), arr('allowedVideoCodecs', 'Allowed video codecs', strItem({ help: 'Enter backend-approved codec values.' }), 0, 50, { unique: true }), arr('allowedAudioCodecs', 'Allowed audio codecs', strItem({ help: 'Enter backend-approved codec values.' }), 0, 50, { unique: true }), nullable('signatureHex', 'File signature (hex)', 'string', { pattern: '^(?:[A-Fa-f0-9]{2}){4,64}$' }),
+    ], 1, 100), n('transferTimeoutSeconds', 'Transfer timeout (seconds)', 1, 3600), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
+    note: 'Purpose/MIME compatibility, codec allowlists, video-specific combinations, and purpose-specific size limits remain backend-validated.',
   },
   recommended_weights: {
     label: 'Recommended weights', category: 'Search and discovery', department: 'data_market_intelligence',
@@ -213,7 +214,7 @@ const definitions = {
   },
   profile_payout_setup: {
     label: 'Profile payout setup', category: 'Plans and payouts', department: 'finance',
-    fields: [e('provider', 'Payout provider', ['monnify']), e('currency', 'Currency', ['NGN']), n('defaultSplitPercentage', 'Default split percentage', 0, 100, { integer: false }), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('splitPolicyReference', 'Split policy reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' })],
+    fields: [e('provider', 'Payout provider', ['monnify']), e('currency', 'Currency', ['NGN']), n('defaultSplitPercentage', 'Default split percentage', 0, 100, { integer: false }), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('splitPolicyReference', 'Split policy reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
     note: 'The commercial split is policy-owner input. This policy does not supply provider credentials or establish payout readiness.',
   },
   fee_schedule: {

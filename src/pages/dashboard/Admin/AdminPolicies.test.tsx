@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
@@ -162,6 +162,38 @@ describe('AdminPolicies', () => {
     const reminderEditor = screen.getByRole('region', { name: 'Verification expiry reminders' });
     expect(await within(reminderEditor).findByText(/Expiry reminders are deferred/)).toBeInTheDocument();
     expect(within(reminderEditor).getByLabelText('Reminder lead time (days)')).toHaveValue(null);
+  });
+
+  it('uses a date picker for approved-until and serializes the selected day as an ISO timestamp', async () => {
+    useCompliancePolicyAccess();
+    const value = {
+      legalPolicyReference: 'PARTNER-CREDENTIAL-POLICY-1',
+      approvedUntil: '2026-12-01T16:30:00.000Z',
+      requirements: [],
+    };
+    mocks.getPolicy.mockImplementation(async (key: string) => key === 'partner_credential_requirements'
+      ? currentPolicy(key, 2, 'configured', value)
+      : currentPolicy(key));
+    render(<AdminPolicies />);
+    await openPolicy('partner_credential_requirements', 'Partner credential requirements');
+
+    const editor = screen.getByRole('region', { name: 'Partner credential requirements' });
+    const approvedUntil = await within(editor).findByLabelText('Approved until');
+    expect(approvedUntil).toHaveAttribute('type', 'date');
+    expect(approvedUntil).toHaveValue('2026-12-01');
+    fireEvent.change(approvedUntil, { target: { value: '2027-01-15' } });
+    await userEvent.type(within(editor).getByLabelText('Reason'), 'Update credential approval expiry');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Submit policy revision' }));
+
+    await waitFor(() => expect(mocks.begin).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'POST',
+      path: '/api/admin/policies/partner_credential_requirements/revisions',
+      body: {
+        value: { ...value, approvedUntil: '2027-01-15T00:00:00.000Z' },
+        reason: 'Update credential approval expiry',
+        expectedRevision: 2,
+      },
+    })));
   });
 
   it('replaces a stalled-policy error with a retryable state instead of leaving the card loading', async () => {

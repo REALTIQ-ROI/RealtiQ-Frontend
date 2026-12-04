@@ -23,6 +23,9 @@ const humanize = (value: string) => value
   .replace(/[_-]+/g, ' ')
   .replace(/^./, (first) => first.toUpperCase());
 
+const dateInputValue = (value: string) => value.match(/^(\d{4}-\d{2}-\d{2})(?:$|T)/)?.[1] ?? '';
+const dateInputDateTime = (value: string) => value ? `${value}T00:00:00.000Z` : '';
+
 const AdminPolicyValueEditor = ({ fields, value, onChange, disabled = false, enumOptions = {} }: AdminPolicyValueEditorProps) => {
   const renderField = (field: AdminPolicyField, path: Array<string | number>, rootLabel: string): ReactNode => {
     const draft = readAtPath(value, path);
@@ -153,7 +156,7 @@ const AdminPolicyValueEditor = ({ fields, value, onChange, disabled = false, enu
         ? value[field.itemMaxFrom] as number
         : undefined;
     const max = dynamicMax === undefined || Number.isNaN(dynamicMax) ? field.max : Math.min(field.max ?? dynamicMax, dynamicMax);
-    const longText = !isNumber && ((field.maxLength ?? 0) > 200 || /disclosure|reference|description/i.test(field.key));
+    const longText = !isNumber && field.inputType !== 'date' && ((field.maxLength ?? 0) > 200 || /disclosure|reference|description/i.test(field.key));
     return <label key={path.join('.')} className="block text-sm font-semibold">
       {label}
       {longText ? <textarea
@@ -170,16 +173,16 @@ const AdminPolicyValueEditor = ({ fields, value, onChange, disabled = false, enu
         {...common}
         className={inputClass}
         aria-label={accessibleLabel}
-        type={isNumber ? 'number' : 'text'}
+        type={field.inputType ?? (isNumber ? 'number' : 'text')}
         required={field.required !== false}
         min={isNumber ? field.min : undefined}
         max={isNumber ? max : undefined}
-        minLength={!isNumber ? field.minLength : undefined}
-        maxLength={!isNumber ? field.maxLength : undefined}
-        pattern={!isNumber ? field.pattern : undefined}
+        minLength={!isNumber && !field.inputType ? field.minLength : undefined}
+        maxLength={!isNumber && !field.inputType ? field.maxLength : undefined}
+        pattern={!isNumber && !field.inputType ? field.pattern : undefined}
         step={isNumber && !field.integer ? 'any' : isNumber ? '1' : undefined}
-        value={valueText}
-        onChange={(event) => onChange(path, event.target.value)}
+        value={field.inputType === 'date' ? dateInputValue(valueText) : valueText}
+        onChange={(event) => onChange(path, field.inputType === 'date' ? dateInputDateTime(event.target.value) : event.target.value)}
       />}
       {help ? <span id={helpId} className="mt-1 block text-xs font-normal text-secondary">{help}</span> : null}
       {isNumber && field.min !== undefined && max !== undefined ? <span className="mt-1 block text-xs font-normal text-secondary">Allowed: {field.min} to {max}{field.integer ? ', whole number' : ''}.</span> : null}

@@ -20,6 +20,7 @@ import Redirecting from '../pages/public/Redirecting';
 import Listings from '../pages/public/Listings';
 import PropertyDetails from '../pages/public/PropertyDetails';
 import PropertyPriceHistory from '../pages/public/PropertyPriceHistory';
+import VerificationPolicy from '../pages/public/VerificationPolicy';
 import Projects from '../pages/public/Projects';
 import ProjectDetails from '../pages/public/ProjectDetails';
 import ComparePage from '../pages/public/ComparePage';
@@ -224,6 +225,7 @@ const AppRoutes = () => {
 
         <Route path="/properties/:id" element={<PropertyDetails />} />
         <Route path="/properties/:id/price-history" element={<PropertyPriceHistory />} />
+        <Route path="/verification-policy/:slug" element={<VerificationPolicy />} />
         <Route path="/title-verification/:publicVerificationId" element={<TitleVerificationRegistry />} />
         <Route path="/title-registry/snapshots" element={<TitleRegistrySnapshots />} />
         <Route path="/protected-title-viewer" element={<ProtectedTitleViewer />} />

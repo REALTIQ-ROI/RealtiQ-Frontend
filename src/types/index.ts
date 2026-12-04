@@ -466,6 +466,9 @@ export interface Property {
   createdAt?: string;
   updatedAt?: string;
   titleVerification?: PropertyTitleVerificationSummary;
+  /** Public/admin listing-verification policy metadata, when included by the property verification response. */
+  policyReference?: string;
+  policyPath?: string;
   titleDocumentStatus?: PropertyTitleVerificationStatus | 'not_uploaded' | 'not_submitted';
   titleVerificationLookupId?: string | null;
   titleDocumentReferences?: TitleDocumentReference[];

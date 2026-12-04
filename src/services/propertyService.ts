@@ -278,6 +278,8 @@ export interface PropertyOwnerDetailResponse {
 
 export interface PropertyApprovalDetailResponse {
   property: Property;
+  policyReference?: string;
+  policyPath?: string;
   titleDocumentStatus?: string;
   canApproveWithoutTitleDocument?: boolean;
   titleDocuments?: TitleDocumentRecord[];

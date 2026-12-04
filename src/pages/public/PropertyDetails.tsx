@@ -14,6 +14,7 @@ import PropertyGallery from '../../components/property/PropertyGallery';
 import PropertyMap from '../../components/property/map/PropertyMap';
 import LocationMap from '../../components/property/map/LocationMap';
 import PropertyMeta from '../../components/property/PropertyMeta';
+import ListingVerificationPolicyLink from '../../components/property/ListingVerificationPolicyLink';
 import PriceHistorySection from '../../components/property/PriceHistorySection';
 import PaymentTypeBadges from '../../components/property/PaymentTypeBadges';
 import OffPlanBadges from '../../components/property/OffPlanBadges';
@@ -743,6 +744,7 @@ const PropertyDetails = () => {
                 {property.location}
               </p>
               <PropertyMeta property={property} />
+              <ListingVerificationPolicyLink policyPath={property.policyPath} policyReference={property.policyReference} />
               <div className='mt-5 flex flex-wrap gap-3'>
                 <CompareToggle property={property} />
                 {isBuyerProfile ? <>

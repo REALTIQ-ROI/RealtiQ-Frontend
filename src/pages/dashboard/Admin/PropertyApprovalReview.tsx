@@ -5,6 +5,7 @@ import Swal from 'sweetalert2';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
 import AdminLayout from '../../../components/layout/AdminLayout';
 import PaymentTypeBadges from '../../../components/property/PaymentTypeBadges';
+import ListingVerificationPolicyLink from '../../../components/property/ListingVerificationPolicyLink';
 import PropertyGallery from '../../../components/property/PropertyGallery';
 import Button from '../../../components/ui/Button';
 import LoadingState from '../../../components/ui/LoadingState';
@@ -42,6 +43,8 @@ const PropertyApprovalReview = () => {
   const pendingListRequestVersion = useRef(0);
 
   const selectedProperty = detail?.property ?? pending.find((property) => approvalLookupId(property) === selectedId) ?? null;
+  const listingVerificationPolicyReference = detail?.policyReference ?? selectedProperty?.policyReference;
+  const listingVerificationPolicyPath = detail?.policyPath ?? selectedProperty?.policyPath;
   const selectedReference = useMemo(() => propertyDisplayReference(selectedProperty), [selectedProperty]);
   const selectedInPendingQueue = pending.some((property) => approvalLookupId(property) === selectedId);
   const selectedIsPending = selectedInPendingQueue
@@ -271,6 +274,7 @@ const PropertyApprovalReview = () => {
                 <div><dt className="text-xs font-bold uppercase text-secondary">Internal floor area</dt><dd className="mt-1">{formatCanonicalArea(effectiveCanonicalValue(selectedProperty, 'internalFloorArea'))}</dd></div>
                 <div><dt className="text-xs font-bold uppercase text-secondary">Title Document Status</dt><dd className="mt-1">{detail?.titleDocumentStatus || 'not_submitted'}</dd></div>
                 <div><dt className="text-xs font-bold uppercase text-secondary">Title Verification</dt><dd className="mt-1"><TitleVerificationBadge summary={selectedProperty.titleVerification} context="admin" /></dd></div>
+                {listingVerificationPolicyPath ? <div className="sm:col-span-2"><dt className="text-xs font-bold uppercase text-secondary">Listing verification policy</dt><dd className="mt-1"><ListingVerificationPolicyLink policyPath={listingVerificationPolicyPath} policyReference={listingVerificationPolicyReference} /></dd></div> : null}
                 {selectedProperty.project ? <div><dt className="text-xs font-bold uppercase text-secondary">Project</dt><dd className="mt-1">{selectedProperty.project.name}</dd></div> : null}
                 {selectedProperty.projectUnit ? <div><dt className="text-xs font-bold uppercase text-secondary">Project Unit</dt><dd className="mt-1">{[selectedProperty.projectUnit.unitName, selectedProperty.projectUnit.unitNumber, selectedProperty.projectUnit.block, selectedProperty.projectUnit.phase, selectedProperty.projectUnit.floor].filter(Boolean).join(' - ') || 'N/A'}</dd></div> : null}
               </dl>
