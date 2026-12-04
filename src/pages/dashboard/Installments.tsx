@@ -15,6 +15,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBoundStepUp } from '../../hooks/useBoundStepUp';
 import { ApiRequestError } from '../../lib/axios';
 import { installmentService } from '../../services/installmentService';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 import { paymentService } from '../../services/paymentService';
 import type {
   Installment,
@@ -82,10 +83,10 @@ const formatDateTime = (value?: string) => {
 };
 
 const labelize = (value?: string) => (value ? value.replaceAll('_', ' ') : 'not available');
-const apiMessage = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
+const apiMessage = (error: unknown, fallback: string) => apiErrorMessage(error, fallback);
 const conflictToast = async (error: unknown, refresh: () => Promise<void>) => {
   if (error instanceof ApiRequestError && error.status === 409) {
-    toast.error(`State conflict: ${error.message}`);
+    toast.error(apiErrorMessage(error, 'Your payment plan changed. Refresh and review it before trying again.'));
     await refresh();
     return true;
   }
@@ -263,7 +264,7 @@ const PaymentPanel = ({
     try {
       const result = await paymentService.verifyPayment(reference);
       if (result.verified) {
-        setStatusMessage(`Server payment status: ${result.payment.status}. Ownership is confirmed only by the separate ownership record.`);
+        setStatusMessage(`Payment status: ${result.payment.status}. Ownership is confirmed separately.`);
         setOutcomeUnknown(result.payment.status === 'pending');
         if (result.payment.status === 'failed' || result.payment.status === 'canceled') paymentService.clearPendingPayment(paymentResourceKey);
       } else setStatusMessage('The payment remains unverified or pending. Do not create another attempt.');
@@ -422,7 +423,7 @@ const HistoryPanel = ({
               <div className="flex flex-wrap justify-between gap-2">
                 <p className="font-bold">Interval {penalty.intervalNumber ?? 'n/a'} - {penalty.status ?? 'outstanding'}</p>
                 {role === 'admin' && penalty.status !== 'waived' && Number(penalty.outstandingAmount || 0) > 0 ? (
-                  <Button type="button" variant="secondary" className="px-3 py-2" disabled={!canWaive} title={!canWaive ? 'Refresh: the current installment version was not returned.' : undefined} onClick={() => void onWaive(penalty)}>Waive with authenticator</Button>
+                  <Button type="button" variant="secondary" className="px-3 py-2" disabled={!canWaive} title={!canWaive ? 'Refresh: the current installment version was not provided.' : undefined} onClick={() => void onWaive(penalty)}>Waive after confirming with your authenticator app</Button>
                 ) : null}
               </div>
               <p>Rate: {penalty.percentageValue ?? 0.5}% {penalty.penaltyType ?? 'percentage'}</p>
@@ -508,7 +509,7 @@ const InstallmentDetail = ({
     } });
   };
   const waive = async (penalty: InstallmentPenaltyRecord) => {
-    const result = await Swal.fire<string>({ title: 'Waive this penalty?', text: Number.isSafeInteger(installment.version) ? `Current installment version ${installment.version} will be checked by the server.` : 'The server will validate the current installment before applying a waiver.', input: 'textarea', inputLabel: 'Reason (required)', inputPlaceholder: 'Explain why this penalty should be waived', showCancelButton: true, confirmButtonText: 'Continue to authenticator', confirmButtonColor: '#173d32', inputValidator: (value) => !value.trim() ? 'A waiver reason is required.' : undefined });
+    const result = await Swal.fire<string>({ title: 'Waive this penalty?', text: Number.isSafeInteger(installment.version) ? `Current installment version Your latest plan details will be checked before the change.` : 'Your current instalment details will be checked before a waiver is applied.', input: 'textarea', inputLabel: 'Reason (required)', inputPlaceholder: 'Explain why this penalty should be waived', showCancelButton: true, confirmButtonText: 'Continue', confirmButtonColor: '#173d32', inputValidator: (value) => !value.trim() ? 'A waiver reason is required.' : undefined });
     if (!result.isConfirmed || !result.value?.trim()) return;
     const body = { reason: result.value.trim() };
     protectedSuccessMessage.current = 'Penalty waiver recorded.';
@@ -577,7 +578,7 @@ const InstallmentDetail = ({
                 {adminStatuses.map((status) => <option key={status} value={status}>{labelize(status)}</option>)}
               </select>
               <input className="rounded-lg bg-surface-container-lowest px-4 py-3 text-sm" disabled={protectedStepUp.busy || Boolean(protectedStepUp.challenge)} placeholder="Administrative note" value={adminNote} onChange={(event) => setAdminNote(event.target.value)} />
-              <Button type="button" onClick={() => void updateStatus()} disabled={mutating || protectedStepUp.busy || Boolean(protectedStepUp.challenge) || adminStatus === installment.status}>Update status with authenticator</Button>
+              <Button type="button" onClick={() => void updateStatus()} disabled={mutating || protectedStepUp.busy || Boolean(protectedStepUp.challenge) || adminStatus === installment.status}>Update status after confirming with your authenticator app</Button>
             </div>
           </div>
         ) : null}

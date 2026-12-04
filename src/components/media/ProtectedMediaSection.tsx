@@ -12,6 +12,7 @@ import { ApiRequestError, unexpectedStepUpRequiredMessage } from '../../lib/axio
 import { propertyService } from '../../services/propertyService';
 import { projectService } from '../../services/projectService';
 import { protectedMediaService, type ProtectedMediaAccessLevel, type ProtectedMediaAccessOptions, type ProtectedMediaGrant, type ProtectedMediaItem, type ProtectedMediaOrder, type ProtectedMediaResourceKind } from '../../services/protectedMediaService';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 import type { ProjectDetail, Property } from '../../types';
 import type { UnitTypeDto } from '../../services/projectService';
 
@@ -32,6 +33,18 @@ interface ProtectedMediaSectionProps {
 }
 
 const pretty = (value: string) => value.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+const readinessLabel = (value?: string): string => ({
+  configured: 'Ready', configured_unverified: 'Ready to try', ready: 'Ready', not_required: 'Not needed',
+  unavailable: 'Unavailable', unconfigured: 'Not set up',
+}[value ?? ''] ?? 'Status unavailable');
+const purchaseStatusLabel = (value: string): string => ({
+  pending: 'In progress', processing: 'In progress', held: 'Being checked', active: 'Available', paid: 'Confirmed',
+  checkout_ready: 'Ready to pay', reconciliation_required: 'Being checked', consumed: 'Access used', fulfilled: 'Completed',
+  failed: 'Could not complete', cancelled: 'Cancelled', canceled: 'Cancelled', unknown: 'Being checked',
+}[value] ?? 'Status unavailable');
+const accessRequestStateLabel = (value: string): string => ({
+  requested: 'Waiting for review', pending: 'Waiting for review', approved: 'Approved', declined: 'Declined', revoked: 'Access ended',
+}[value] ?? 'Status unavailable');
 const isProjectDetail = (value: unknown): value is ProjectDetail => typeof value === 'object' && value !== null && '_id' in value && 'version' in value;
 const priceText = (price?: { state: string; amountMinor?: number; currency?: string }) => price?.state === 'configured' && Number.isFinite(price.amountMinor) && price.currency
   ? new Intl.NumberFormat('en-NG', { style: 'currency', currency: price.currency }).format((price.amountMinor ?? 0) / 100)
@@ -119,7 +132,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
       cursorRef.current = itemResult.value.nextCursor;
     } else { setError(itemResult.reason instanceof Error ? itemResult.reason.message : 'Protected media could not be loaded.'); setItems([]); setCursor(null); }
     if (optionResult.status === 'fulfilled') { setOptions(optionResult.value); setOptionsError(''); }
-    else { setOptions(null); setOptionsError(optionResult.reason instanceof Error ? optionResult.reason.message : 'Media access policy is unavailable.'); }
+    else { setOptions(null); setOptionsError(apiErrorMessage(optionResult.reason, 'Media access options are unavailable. Try again later.')); }
     if (canReviewRequests && itemResult.status === 'fulfilled') {
       const results = await Promise.allSettled(itemResult.value.items.map(async (item) => [item.id, await protectedMediaService.listAccessRequests(item.id, { limit: 25 })] as const));
       if (requestGeneration === generation.current) {
@@ -150,7 +163,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
 
   const beginUpload = async () => {
     if (!canManageMedia || !options || !file || !currentMediaOptions || !accessLevel || !itemTitle.trim() || !capturedAt || busy) return;
-    if (!currentMediaOptions.allowedLevels.includes(accessLevel)) { toast.error('Choose an access level returned for this media type.'); return; }
+    if (!currentMediaOptions.allowedLevels.includes(accessLevel)) { toast.error('Choose one of the access options available for this media.'); return; }
     setBusy(true);
     try {
       const fields: Record<string, string> = {
@@ -167,12 +180,17 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
       Object.entries(fields).forEach(([key, value]) => form.append(key, value));
       const uploaded = await protectedMediaService.uploadItem(resourceKind, resourceId, form);
       setUploadOpen(false); setFile(null); setMediaKind(''); setAccessLevel(''); setItemTitle(''); setCapturedAt(''); setFreeModels([]); setChargeOnRequest(false);
-      toast.success('Protected media was accepted. It is not associated with the public listing until the canonical listing field is updated.');
+      toast.success('Protected media was uploaded. Add it to the listing details before it appears with the property.');
       await load(false);
       setAssociateItemId(uploaded.id);
     } catch (raw) {
-      if (raw instanceof ApiRequestError && raw.status === 409) toast.error('The resource changed before the media upload was completed. Refresh it before uploading again.');
-      else toast.error(unexpectedStepUpRequiredMessage(raw, 'Uploading protected media') ?? (raw instanceof Error ? raw.message : 'The protected media file could not be uploaded.'));
+      if (raw instanceof ApiRequestError && raw.status === 409) toast.error('The listing changed before the upload finished. Refresh it before trying again.');
+      else {
+        const stepUpMessage = unexpectedStepUpRequiredMessage(raw, 'Uploading protected media');
+        toast.error(stepUpMessage
+          ? apiErrorMessage(new Error(stepUpMessage), 'The protected media file could not be uploaded.')
+          : apiErrorMessage(raw, 'The protected media file could not be uploaded.'));
+      }
     } finally { setBusy(false); }
   };
 
@@ -191,14 +209,14 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
       }
       if (createdOrder.checkoutUrl) {
         try { const checkout = new URL(createdOrder.checkoutUrl); if (checkout.protocol === 'https:') window.location.assign(checkout.href); }
-        catch { toast.error('The server did not return a usable secure checkout link. Check order status before trying again.'); }
+        catch { toast.error('We could not open the checkout link safely. Check your order status before trying again.'); }
       }
-      toast.info('Payment order created. Media access remains locked until the server reports an active order.');
+      toast.info('Your payment request has started. Media access opens after payment is confirmed.');
       await load(false);
     } else if ('state' in result.value && 'downloadsAllowed' in result.value) {
-      toast.success(`Access request ${result.value.state}.`); await load(false);
+      toast.success(`Access request updated: ${accessRequestStateLabel(result.value.state)}.`); await load(false);
     } else if ('version' in result.value && 'canonicalFields' in result.value) {
-      onPropertyUpdated?.(result.value as Property); setAssociateItemId(''); toast.success('The protected media reference was associated with the listing.');
+      onPropertyUpdated?.(result.value as Property); setAssociateItemId(''); toast.success('The media was added to the listing.');
     } else if ('versionId' in result.value) {
       toast.success('Protected media was updated.'); await load(false);
     }
@@ -208,7 +226,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
   const requestAccess = async (item: ProtectedMediaItem) => {
     setBusy(true);
     try { const request = await protectedMediaService.requestAccess(item.id); setBuyerRequestStates((current) => ({ ...current, [item.id]: request.state })); toast.success('Access request sent. The seller must review it before access is granted.'); await load(false); }
-    catch (raw) { toast.error(raw instanceof Error ? raw.message : 'Access could not be requested.'); }
+    catch (raw) { toast.error(apiErrorMessage(raw, 'Access could not be requested.')); }
     finally { setBusy(false); }
   };
 
@@ -220,7 +238,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
       const page = await protectedMediaService.listAccessRequests(item.id, { limit: 25, after });
       setRequestsByItem((current) => ({ ...current, [item.id]: [...(current[item.id] ?? []), ...page.items] }));
       setRequestCursorsByItem((current) => ({ ...current, [item.id]: page.nextCursor }));
-    } catch (raw) { toast.error(raw instanceof Error ? raw.message : 'More access requests could not be loaded.'); }
+    } catch (raw) { toast.error(apiErrorMessage(raw, 'More access requests could not be loaded.')); }
     finally { setBusy(false); }
   };
 
@@ -232,7 +250,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
       if (!download && !['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'video/mp4'].includes(result.contentType)) throw new Error('This validated file type cannot be previewed in this viewer.');
       const next: ActiveViewer = { item, url: URL.createObjectURL(result.blob), contentType: result.contentType, viewId: result.viewId, startedAt: Date.now(), profileId };
       viewerRef.current = next; setViewer(next);
-    } catch (raw) { toast.error(raw instanceof Error ? raw.message : 'Protected media is unavailable.'); }
+    } catch (raw) { toast.error(apiErrorMessage(raw, 'Protected media is unavailable.')); }
     finally { setBusy(false); }
   };
 
@@ -247,7 +265,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
     const path = kind === 'pass' ? '/api/media/buyer-passes/purchase' : `/api/media/items/${encodeURIComponent(item!.id)}/${kind}`;
     const body = { idempotencyKey };
     const started = await actionStepUp.begin({ method: 'POST', path, body, label: kind === 'purchase' ? 'Purchase access to protected media' : kind === 'sponsor' ? 'Sponsor access to this protected media' : 'Purchase a Buyer Pass', execute: (challengeId) => kind === 'pass' ? protectedMediaService.purchaseBuyerPass(body, challengeId) : kind === 'sponsor' ? protectedMediaService.sponsor(item!.id, body, challengeId) : protectedMediaService.purchase(item!.id, body, challengeId) });
-    if (!started) toast.error(actionStepUp.error ?? 'Authenticator confirmation could not start.');
+    if (!started) toast.error(actionStepUp.error ?? 'We couldn't start the authenticator check. Please try again.');
   };
 
   const refreshOrder = async () => {
@@ -256,14 +274,14 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
     try {
       const result = await protectedMediaService.getOrder(order.id);
       setOrder(result.order); setOrderPaymentStatus(result.paymentStatus);
-      if (result.order.state === 'active') { protectedMediaService.clearPendingOrder(); toast.success('The server confirmed active media access.'); await load(false); }
+      if (result.order.state === 'active') { protectedMediaService.clearPendingOrder(); toast.success('Your media access is ready.'); await load(false); }
       else if (result.order.state === 'failed') {
         protectedMediaService.clearPendingOrder();
         setOperationKeys((current) => { const next = { ...current }; if (orderKeyNameRef.current) delete next[orderKeyNameRef.current]; return next; });
-        toast.error('The server reports that this order failed. You may start a new order if you still want access.');
+        toast.error('This order was not completed. You can try again if you still want access.');
       }
     }
-    catch (raw) { toast.error(raw instanceof Error ? raw.message : 'Order status could not be refreshed.'); }
+    catch (raw) { toast.error(apiErrorMessage(raw, 'Purchase status could not be refreshed.')); }
     finally { setBusy(false); }
   };
 
@@ -276,16 +294,16 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
     const raw = currentFields?.[field.key];
     let value: unknown;
     if (field.dataType === 'image_media') {
-      if (raw !== undefined && raw !== null) { toast.error('That image field already has an asset. Use the listing editor to replace it safely.'); return; }
+      if (raw !== undefined && raw !== null) { toast.error('An image is already attached here. Replace it from the listing details.'); return; }
       value = { assetId: item.id, versionId: item.versionId };
     } else {
-      if (!Array.isArray(raw)) { toast.error('The current media list was not returned. Refresh the property before associating an item.'); return; }
+      if (!Array.isArray(raw)) { toast.error('The current media details are unavailable. Refresh the property before adding this file.'); return; }
       if (raw.some((entry) => typeof entry === 'object' && entry !== null && 'assetId' in entry && entry.assetId === item.id)) { toast.error('This protected item is already associated with that field.'); return; }
       value = [...raw, { assetId: item.id, versionId: item.versionId }];
     }
     const mutation = [{ field: field.key, operation: 'set' as const, value }];
     const expectedVersion = unitType ? project?.version : project?.version ?? property?.version;
-    if (!Number.isInteger(expectedVersion)) { toast.error('The current listing or project version was not returned. Refresh before associating this media.'); return; }
+    if (!Number.isInteger(expectedVersion)) { toast.error('We couldn’t check the latest listing or project details. Refresh before associating this file.'); return; }
     const body = unitType
       ? { expectedVersion: expectedVersion!, expectedTypeVersion: unitType.version, canonicalFieldMutations: mutation }
       : { expectedVersion: expectedVersion!, canonicalFieldMutations: mutation };
@@ -317,7 +335,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
         } });
         if (!started) setBusy(false);
       } else if (rawError instanceof ApiRequestError && rawError.status === 409) { setBusy(false); toast.error('The listing changed. Refresh it before associating this media.'); }
-      else { setBusy(false); toast.error(rawError instanceof Error ? rawError.message : 'The media reference could not be associated.'); }
+      else { setBusy(false); toast.error(apiErrorMessage(rawError, 'The media could not be added to the listing.')); }
     }
   };
 
@@ -325,28 +343,28 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
     const body = { decision, expectedVersion: grant.version };
     const path = `/api/media/items/${encodeURIComponent(item.id)}/access-requests/${encodeURIComponent(grant.id)}/decision`;
     const started = await actionStepUp.begin({ method: 'POST', path, body, label: `${pretty(decision)} media access request`, execute: (challengeId, exactBody) => protectedMediaService.decideAccessRequest(item.id, grant.id, exactBody, challengeId) });
-    if (!started) toast.error(actionStepUp.error ?? 'Authenticator confirmation could not start.');
+    if (!started) toast.error(actionStepUp.error ?? 'We couldn't start the authenticator check. Please try again.');
   };
 
   const revokeItem = async (item: ProtectedMediaItem) => {
     const body = { expectedVersion: item.version };
     const started = await actionStepUp.begin({ method: 'POST', path: `/api/media/items/${encodeURIComponent(item.id)}/revoke`, body, label: 'Revoke protected media access', execute: (challengeId, exactBody) => protectedMediaService.revoke(item.id, exactBody, challengeId) });
-    if (!started) toast.error(actionStepUp.error ?? 'Authenticator confirmation could not start.');
+    if (!started) toast.error(actionStepUp.error ?? 'We couldn't start the authenticator check. Please try again.');
   };
 
   return <Card className="space-y-4 p-5">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-black">Protected media</h2><p className="mt-1 text-sm text-secondary">{title}. Each file is private until the server confirms its access and listing association.</p></div>{canManageMedia ? <Button type="button" disabled={!options || Boolean(optionsError) || busy} onClick={() => setUploadOpen((current) => !current)}>{uploadOpen ? 'Close upload' : 'Add protected media'}</Button> : null}</div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-black">Protected media</h2><p className="mt-1 text-sm text-secondary">{title}. Each file stays private until it is linked to the listing and access is approved.</p></div>{canManageMedia ? <Button type="button" disabled={!options || Boolean(optionsError) || busy} onClick={() => setUploadOpen((current) => !current)}>{uploadOpen ? 'Close upload' : 'Add protected media'}</Button> : null}</div>
     {optionsError ? <p role="status" className="rounded bg-amber-50 p-3 text-sm text-amber-950">Media access options are unavailable: {optionsError}</p> : null}
-    {options?.readiness ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p className="font-semibold">Media service readiness</p><p className="mt-1 text-xs text-secondary">Policy {options.readiness.policy?.state ?? 'not returned'} · Collection {options.readiness.collection?.state ?? 'not returned'} · Private storage {options.readiness.privateStorage?.state ?? 'not returned'} · Renderer {options.readiness.videoRenderer?.state ?? 'not returned'}</p>{options.readiness.collection?.state === 'configured_unverified' || options.readiness.purchases?.paidItem?.state === 'configured_unverified' ? <p className="mt-1 text-xs text-secondary">The service can attempt the operation, but this does not confirm provider settlement or media access.</p> : null}{options.readiness.privateEnvelope?.state === 'unavailable' || options.readiness.privateStorage?.state === 'unavailable' ? <p className="mt-1 text-xs text-secondary">Protected media is unavailable until the backend storage requirements are ready.</p> : null}</div> : null}
-    {uploadOpen && canManageMedia && options && eligibleMediaKinds.length === 0 ? <p role="status" className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">Media upload is unavailable because the current response contains no media types with an allowed access level. No fallback choices are available.</p> : null}
+    {options?.readiness ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p className="font-semibold">Media access availability</p><p className="mt-1 text-xs text-secondary">Access rules: {readinessLabel(options.readiness.policy?.state)} · Payments: {readinessLabel(options.readiness.collection?.state)} · Private files: {readinessLabel(options.readiness.privateStorage?.state)} · Video viewing: {readinessLabel(options.readiness.videoRenderer?.state)}</p>{options.readiness.collection?.state === 'configured_unverified' || options.readiness.purchases?.paidItem?.state === 'configured_unverified' ? <p className="mt-1 text-xs text-secondary">Payment must be confirmed before access is available.</p> : null}{options.readiness.privateEnvelope?.state === 'unavailable' || options.readiness.privateStorage?.state === 'unavailable' ? <p className="mt-1 text-xs text-secondary">Protected files are unavailable right now. Please try again later.</p> : null}</div> : null}
+    {uploadOpen && canManageMedia && options && eligibleMediaKinds.length === 0 ? <p role="status" className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">Uploads are unavailable for this media type right now. Please try again after an access option is added.</p> : null}
     {uploadOpen && canManageMedia && eligibleMediaKinds.length > 0 ? <div className="grid gap-3 rounded-lg bg-surface-container-low p-4 sm:grid-cols-2">
       <label className="text-sm font-semibold">Media type<select className="mt-1 block w-full rounded border px-3 py-2" value={mediaKind} onChange={(event) => { setMediaKind(event.target.value); setAccessLevel(''); setFreeModels([]); }}><option value="">Choose a type</option>{eligibleMediaKinds.map((entry) => <option key={entry.mediaKind} value={entry.mediaKind}>{pretty(entry.mediaKind)}</option>)}</select></label>
       <label className="text-sm font-semibold">Access level<select className="mt-1 block w-full rounded border px-3 py-2" value={accessLevel} onChange={(event) => setAccessLevel(event.target.value as ProtectedMediaAccessLevel)} disabled={!currentMediaOptions}><option value="">Choose access</option>{currentMediaOptions?.allowedLevels.map((level) => <option key={level} value={level}>{level}</option>)}</select></label>
       <label className="text-sm font-semibold">Display title<input className="mt-1 block w-full rounded border px-3 py-2" maxLength={160} value={itemTitle} onChange={(event) => setItemTitle(event.target.value)} /></label>
       <label className="text-sm font-semibold">Capture date<input className="mt-1 block w-full rounded border px-3 py-2" type="date" value={capturedAt} onChange={(event) => setCapturedAt(event.target.value)} /></label>
-      <label className="text-sm font-semibold sm:col-span-2">Select one file<input className="mt-1 block w-full rounded border px-3 py-2" type="file" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />{file ? <span className="mt-1 block text-xs text-secondary">{file.name} · {Math.ceil(file.size / 1024)} KB. The server validates its supported format and configured size limit.</span> : null}</label>
+      <label className="text-sm font-semibold sm:col-span-2">Select one file<input className="mt-1 block w-full rounded border px-3 py-2" type="file" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />{file ? <span className="mt-1 block text-xs text-secondary">{file.name} · {Math.ceil(file.size / 1024)} KB. Accepted file types and size limits are checked when you upload.</span> : null}</label>
       {options?.freeModels.filter((model) => model !== 'seller_capture').length && (accessLevel === 'Paid' || accessLevel === 'On request') ? <fieldset className="sm:col-span-2"><legend className="text-sm font-semibold">Optional included access models</legend><div className="mt-2 flex flex-wrap gap-3">{options.freeModels.filter((model) => model !== 'seller_capture').map((model) => <label key={model} className="inline-flex items-center gap-2 text-xs"><input type="checkbox" checked={freeModels.includes(model)} onChange={(event) => setFreeModels((current) => event.target.checked ? [...current, model] : current.filter((entry) => entry !== model))} />{pretty(model)}</label>)}</div></fieldset> : null}
-      {accessLevel === 'On request' ? <label className="inline-flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={chargeOnRequest} onChange={(event) => setChargeOnRequest(event.target.checked)} /><span>Require the server-configured charge before activating an approved request</span></label> : null}
+      {accessLevel === 'On request' ? <label className="inline-flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={chargeOnRequest} onChange={(event) => setChargeOnRequest(event.target.checked)} /><span>Require payment before approving an access request</span></label> : null}
       <div className="sm:col-span-2"><Button type="button" disabled={busy || !file || !mediaKind || !accessLevel || !itemTitle.trim() || !capturedAt} onClick={() => void beginUpload()}>{busy ? 'Uploading protected media…' : 'Upload protected media'}</Button></div>
     </div> : null}
     {loading ? <LoadingState label="Loading protected media…" /> : error ? <ErrorState message={error} onRetry={() => void load(false)} /> : items.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">No protected media is available for this resource.</p> : <div className="space-y-3">{items.map((item) => {
@@ -355,20 +373,20 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
       const orderPendingForItem = Boolean(order && order.itemId === item.id && ['pending', 'held'].includes(order.state));
       const canView = ['free', 'owner', 'staff', 'active'].includes(item.access.state);
       return <article key={item.id} className="rounded-lg border p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">{item.title}</h3><p className="text-xs text-secondary">{pretty(item.mediaKind)} · {item.mimeType} · {Math.ceil(item.fileSizeBytes / 1024)} KB · {item.accessLevel}</p><p className="mt-1 text-xs text-secondary">Status: {pretty(item.state)} · Access: {pretty(item.access.state)}</p></div>{canView ? <Button type="button" disabled={busy} onClick={() => void openItem(item)}>{busy ? 'Opening…' : 'View protected file'}</Button> : null}</div>
-        {!canView && item.access.state === 'request_available' && isBuyerProfile ? <Button className="mt-3" type="button" variant="secondary" disabled={busy || ['pending', 'approved'].includes(buyerRequestStates[item.id] ?? '')} onClick={() => void requestAccess(item)}>{['pending', 'approved'].includes(buyerRequestStates[item.id] ?? '') ? `Request ${pretty(buyerRequestStates[item.id]!)}` : 'Request access'}</Button> : null}
+        {!canView && item.access.state === 'request_available' && isBuyerProfile ? <Button className="mt-3" type="button" variant="secondary" disabled={busy || ['pending', 'approved'].includes(buyerRequestStates[item.id] ?? '')} onClick={() => void requestAccess(item)}>{['pending', 'approved'].includes(buyerRequestStates[item.id] ?? '') ? `Request ${accessRequestStateLabel(buyerRequestStates[item.id]!)}` : 'Request access'}</Button> : null}
         {!canView && item.access.state === 'request_available' && !isBuyerProfile ? <p className="mt-3 text-xs text-secondary">Sign in and select an eligible Buyer profile to request access.</p> : null}
-        {!canView && item.access.state === 'purchase_available' && isBuyerProfile ? <><p className="mt-2 text-sm">{priceText(options?.prices.paidItem)}</p><Button className="mt-2" type="button" disabled={busy || actionStepUp.busy || !purchaseUsable('paidItem') || orderPendingForItem} onClick={() => void beginOrder(item, 'purchase')}>{orderPendingForItem ? 'Check the current order' : 'Purchase access'}</Button>{options?.readiness?.purchases?.paidItem?.reasonCodes?.length ? <p role="status" className="text-xs text-secondary">Unavailable: {options.readiness.purchases.paidItem.reasonCodes.map(pretty).join(', ')}.</p> : null}</> : null}
+        {!canView && item.access.state === 'purchase_available' && isBuyerProfile ? <><p className="mt-2 text-sm">{priceText(options?.prices.paidItem)}</p><Button className="mt-2" type="button" disabled={busy || actionStepUp.busy || !purchaseUsable('paidItem') || orderPendingForItem} onClick={() => void beginOrder(item, 'purchase')}>{orderPendingForItem ? 'Check the current order' : 'Purchase access'}</Button>{options?.readiness?.purchases?.paidItem?.reasonCodes?.length ? <p role="status" className="text-xs text-secondary">This purchase option is unavailable right now. Please try again later.</p> : null}</> : null}
         {!canView && item.access.state === 'purchase_available' && !isBuyerProfile ? <p className="mt-3 text-xs text-secondary">Sign in and select an eligible Buyer profile to purchase access.</p> : null}
-        {requestState ? <p role="status" className="mt-2 text-xs text-secondary">Latest request: {pretty(requestState)}</p> : null}
+        {requestState ? <p role="status" className="mt-2 text-xs text-secondary">Request status: {accessRequestStateLabel(requestState)}</p> : null}
         {canManageMedia && item.freeModels.includes('seller_sponsored') ? <div className="mt-3 flex flex-wrap gap-2"><p className="w-full text-xs text-secondary">Seller-sponsored price: {priceText(options?.prices.sellerSponsored)}</p><Button type="button" variant="secondary" disabled={busy || !purchaseUsable('sellerSponsored')} onClick={() => void beginOrder(item, 'sponsor')}>Sponsor free access</Button></div> : null}
         {canManageMedia && item.state !== 'revoked' ? <Button className="mt-3" type="button" variant="secondary" disabled={busy || actionStepUp.busy} onClick={() => void revokeItem(item)}>Revoke media access</Button> : null}
-        {canReviewRequests && itemRequests.length ? <div className="mt-3 space-y-2 border-t pt-3"><p className="text-sm font-semibold">Access requests</p>{itemRequests.map((request) => <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span>{pretty(request.state)} · Version {request.version}</span><div className="flex gap-2">{request.state === 'pending' ? <><Button type="button" disabled={busy} onClick={() => void decideRequest(item, request, 'approve')}>Approve</Button><Button type="button" variant="secondary" disabled={busy} onClick={() => void decideRequest(item, request, 'decline')}>Decline</Button></> : request.state === 'approved' ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void decideRequest(item, request, 'revoke')}>Revoke grant</Button> : null}</div></div>)}{requestCursorsByItem[item.id] ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void loadMoreRequests(item)}>Load more requests</Button> : null}</div> : null}
+        {canReviewRequests && itemRequests.length ? <div className="mt-3 space-y-2 border-t pt-3"><p className="text-sm font-semibold">Access requests</p>{itemRequests.map((request) => <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span>{purchaseStatusLabel(request.state)}</span><div className="flex gap-2">{request.state === 'pending' ? <><Button type="button" disabled={busy} onClick={() => void decideRequest(item, request, 'approve')}>Approve</Button><Button type="button" variant="secondary" disabled={busy} onClick={() => void decideRequest(item, request, 'decline')}>Decline</Button></> : request.state === 'approved' ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void decideRequest(item, request, 'revoke')}>Revoke access</Button> : null}</div></div>)}{requestCursorsByItem[item.id] ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void loadMoreRequests(item)}>Load more requests</Button> : null}</div> : null}
         {canManageMedia && associationTarget && associateItemId === item.id ? <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]"><label className="text-xs font-semibold">Associate with listing field<select className="mt-1 block w-full rounded border px-3 py-2" value={associateField} onChange={(event) => setAssociateField(event.target.value)}><option value="">Choose a compatible current field</option>{associationFields.map((field) => <option key={field.key} value={field.key}>{pretty(field.key)}</option>)}</select></label><Button type="button" disabled={!associateField || busy || !Number.isInteger(unitType ? project?.version : project?.version ?? property?.version)} onClick={() => void associate()}>Associate</Button></div> : null}
       </article>;
     })}</div>}
     {cursor ? <Button type="button" variant="secondary" disabled={loading} onClick={() => void load(true)}>Load more</Button> : null}
-    {options?.prices.buyerPass.state === 'configured' && purchaseUsable('buyerPass') && !sellerMode ? <div className="border-t pt-3"><p className="text-xs text-secondary">Buyer Pass · {priceText(options.prices.buyerPass)}{options.buyerPassDurationHours ? ` · ${options.buyerPassDurationHours} hours` : ''}</p>{isBuyerProfile ? <Button type="button" variant="secondary" disabled={busy || actionStepUp.busy || Boolean(order && ['pending', 'held'].includes(order.state))} onClick={() => void beginOrder(null, 'pass')}>{orderAction === 'pass' && order && ['pending', 'held'].includes(order.state) ? 'Check the current order' : 'Purchase Buyer Pass'}</Button> : <p className="mt-2 text-xs text-secondary">Sign in and select a Buyer profile to purchase a pass.</p>}</div> : options?.readiness?.purchases?.buyerPass?.state === 'unavailable' && !sellerMode ? <p role="status" className="border-t pt-3 text-xs text-secondary">Buyer Pass is currently unavailable{options.readiness.purchases.buyerPass.reasonCodes?.length ? `: ${options.readiness.purchases.buyerPass.reasonCodes.map(pretty).join(', ')}` : '.'}</p> : null}
-    {order ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>Order status: {pretty(order.state)}{orderPaymentStatus ? ` · Payment ${pretty(orderPaymentStatus)}` : ''}. Access is available only after the server reports it active.</p><Button className="mt-2" type="button" variant="secondary" disabled={busy} onClick={() => void refreshOrder()}>Refresh order status</Button></div> : null}
+    {options?.prices.buyerPass.state === 'configured' && purchaseUsable('buyerPass') && !sellerMode ? <div className="border-t pt-3"><p className="text-xs text-secondary">Buyer Pass · {priceText(options.prices.buyerPass)}{options.buyerPassDurationHours ? ` · ${options.buyerPassDurationHours} hours` : ''}</p>{isBuyerProfile ? <Button type="button" variant="secondary" disabled={busy || actionStepUp.busy || Boolean(order && ['pending', 'held'].includes(order.state))} onClick={() => void beginOrder(null, 'pass')}>{orderAction === 'pass' && order && ['pending', 'held'].includes(order.state) ? 'Check the current order' : 'Purchase Buyer Pass'}</Button> : <p className="mt-2 text-xs text-secondary">Sign in and select a Buyer profile to purchase a pass.</p>}</div> : options?.readiness?.purchases?.buyerPass?.state === 'unavailable' && !sellerMode ? <p role="status" className="border-t pt-3 text-xs text-secondary">Buyer Pass is unavailable right now. Please try again later.</p> : null}
+    {order ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>Purchase status: {purchaseStatusLabel(order.state)}{orderPaymentStatus ? ` · Payment ${purchaseStatusLabel(orderPaymentStatus)}` : ''}. Access is available after your purchase is confirmed.</p><Button className="mt-2" type="button" variant="secondary" disabled={busy} onClick={() => void refreshOrder()}>Check purchase status</Button></div> : null}
     {viewer ? <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/90 p-3 sm:p-8" role="dialog" aria-modal="true" aria-label="Protected media viewer"><div className="flex max-h-full w-full max-w-6xl flex-col rounded-xl bg-white p-3"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">{viewer.item.title}</h3><Button type="button" variant="secondary" onClick={() => void closeViewer()}>Close protected viewer</Button></div><div className="mt-3 min-h-0 flex-1 overflow-auto bg-slate-900 p-2">{viewer.contentType === 'application/pdf' ? <iframe title="Protected media PDF" src={`${viewer.url}#toolbar=0&navpanes=0`} className="h-[78vh] w-full bg-white" /> : viewer.contentType.startsWith('image/') ? <img alt={viewer.item.title} src={viewer.url} className="mx-auto max-h-[78vh] max-w-full object-contain" /> : <video controls className="mx-auto max-h-[78vh] max-w-full" src={viewer.url} />}</div></div></div> : null}
     <StepUpDialog challenge={actionStepUp.challenge} busy={actionStepUp.busy} error={actionStepUp.error} onCancel={() => { actionStepUp.cancel(); setBusy(false); }} onSubmit={completeAction} />
   </Card>;

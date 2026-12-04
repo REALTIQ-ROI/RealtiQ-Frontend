@@ -11,7 +11,7 @@ const FxDisplayControl = ({ className = '' }: { className?: string }) => {
       : officialRate
         ? `${formatOfficialRate(officialRate)} · ${officialRate.provider === 'cbn_nfem' ? 'CBN NFEM' : officialRate.source}${formatFxRateDate(officialRate.rateDate) ? ` · Rate date ${formatFxRateDate(officialRate.rateDate)}` : ''}${formatFxUpdatedAt(officialRate.recordedAt) ? ` · Updated ${formatFxUpdatedAt(officialRate.recordedAt)}` : ''}`
         : configurationState === 'unconfigured'
-          ? 'Currency conversion is not configured. Original listing prices are shown.'
+          ? 'Currency conversion is not available yet. Original listing prices are shown.'
           : 'Currency conversion is unavailable. Original listing prices are shown.';
 
   return <div className={`flex flex-wrap items-center gap-2 rounded-lg border border-outline-variant/20 bg-white px-3 py-2 ${className}`}>

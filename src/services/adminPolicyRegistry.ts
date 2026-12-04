@@ -59,7 +59,7 @@ const objectArray = (key: string, label: string, fields: readonly AdminPolicyFie
 
 export const retentionPeriodFields = [
   { key: 'accountRetentionDays', label: 'General account/profile data', help: 'How long general account and profile data is retained under the approved privacy workflow.' },
-  { key: 'inactiveAccountRetentionDays', label: 'Inactive account review', help: 'After this period without a successful login, the backend may suggest the account for administrator review. It does not automatically delete the account.' },
+  { key: 'inactiveAccountRetentionDays', label: 'Inactive account review', help: 'After this long without a successful sign-in, the account may appear in the administrator review list. It is not deleted automatically.' },
   { key: 'kycRetentionDays', label: 'Identity verification records', help: 'How long identity verification records are retained. Legal holds and record-specific requirements still apply.' },
   { key: 'financialRecordRetentionDays', label: 'Financial records', help: 'How long personal or provider data related to financial records may be retained or redacted under the approved workflow; ledger evidence may be retained.' },
   { key: 'transactionRetentionDays', label: 'Transaction records', help: 'How long transaction records are retained under the approved schedule.' },
@@ -70,10 +70,10 @@ export const retentionPeriodFields = [
 
 const definitions = {
   map_display_provider: {
-    label: 'Map display provider', category: 'Listings and data', department: 'technical',
-    fields: [e('provider', 'Active map renderer', [])],
-    note: 'The server controls the supported provider list. Select only a provider whose browser SDK credential is configured for this deployment.',
-    unconfiguredNote: 'No explicit provider policy is configured. The active renderer is supplied by the public map configuration.',
+    label: 'Map service', category: 'Listings and data', department: 'technical',
+    fields: [e('provider', 'Map service in use', [])],
+    note: 'Choose a map service available for this website. The map may be unavailable if its access settings are not ready.',
+    unconfiguredNote: 'No map choice has been saved. The website default is shown above.',
   },
   identity_email: {
     label: 'Identity email', category: 'Identity and profiles', department: 'technical',
@@ -110,33 +110,33 @@ const definitions = {
       s('key', 'Identifier key', { pattern: keyPattern, patternMessage: 'Use a lowercase identifier beginning with a letter; letters, digits, and underscores are allowed.' }),
       s('label', 'Label', { minLength: 1, maxLength: 120 }),
     ], 0, 1000)],
-    note: 'Only international identity document definitions are editable here. An empty list is valid; server-defined Nigerian requirements remain available while international routes stay unavailable until their accepted documents are configured.',
-    unconfiguredNote: 'This policy is unconfigured. Verification operations that require it remain unavailable; an empty international ID list can be configured without inventing document choices.',
+    note: 'Only international identity document choices can be changed here. Nigerian identity requirements remain available; international identity checks stay unavailable until their accepted documents are set up.',
+    unconfiguredNote: 'International identity document choices have not been set up yet. No choices are added automatically.',
   },
   verification_expiry_reminders: {
     label: 'Verification expiry reminders', category: 'Verification, trust, and credentials',
     fields: [n('reminderDays', 'Reminder lead time (days)', 1, 365)],
     note: 'Enter the approved reminder lead time explicitly. No default or recommended value is supplied.',
-    unconfiguredNote: 'Expiry reminders are deferred while this optional policy is unconfigured. This does not block KYC submission, review, or expiry evaluation.',
+    unconfiguredNote: 'Expiry reminders are not available until this optional setting is completed. This does not stop people from submitting or reviewing identity checks.',
   },
   verification_case_review: {
     label: 'Verification case review', category: 'Verification, trust, and credentials', department: 'trust_safety',
-    fields: [n('reviewDeadlineMinutes', 'Review deadline (minutes)', 1, 525600), n('escalationDelayMinutes', 'Escalation delay (minutes)', 1, 525600), arr('seniorRecipientIds', 'Senior Trust & Safety recipients', e('_item', 'Admin account', []), 1, 50, { unique: true, help: 'Choose active administrators assigned to both Trust & Safety and Executive. The backend revalidates eligibility.' })],
+    fields: [n('reviewDeadlineMinutes', 'Review deadline (minutes)', 1, 525600), n('escalationDelayMinutes', 'Escalation delay (minutes)', 1, 525600), arr('seniorRecipientIds', 'Senior Trust & Safety recipients', e('_item', 'Admin account', []), 1, 50, { unique: true, help: 'Choose active administrators assigned to both Trust & Safety and Executive. Eligibility is checked again before saving.' })],
   },
   partner_credential_requirements: {
     label: 'Partner credential requirements', category: 'Verification, trust, and credentials', department: 'compliance_data_protection',
     fields: [s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' }), objectArray('requirements', 'Credential requirements', [
-      s('profileKind', 'Profile kind', { help: 'Enter a backend SPECIALTIES profile-kind value;' }),
-      s('specialty', 'Specialty', { help: 'Enter a backend SPECIALTIES value;' }),
-      arr('requiredLicenseKinds', 'Required license kinds', strItem({ help: 'Enter backend LICENSE_KINDS values;' }), 0, 50, { unique: true }),
+      s('profileKind', 'Profile kind', { help: 'Enter a profile type used for this specialty;' }),
+      s('specialty', 'Specialty', { help: 'Enter an approved specialty value;' }),
+      arr('requiredLicenseKinds', 'Required license kinds', strItem({ help: 'Enter approved licence types;' }), 0, 50, { unique: true }),
       b('insuranceRequired', 'Insurance required'), b('proxyVettingRequired', 'Proxy vetting required'),
     ], 0, 1000)],
-    note: 'The backend requires a complete row for every supported profile-kind/specialty pair. The server validates them.',
+    note: 'Add a row for every supported profile type and specialty. Entries are checked before saving.',
   },
   private_evidence: {
     label: 'Evidence upload policy', category: 'Verification, trust, and credentials', department: 'technical',
     fields: [n('maxBytes', 'Maximum file size (bytes)', 1024, 52428800)],
-    note: 'This policy sets the maximum upload size. A successful file-content validation does not approve identity, KYC, or title verification; those workflows use their own backend states.',
+    note: 'This setting controls the maximum file size. Accepting a file does not approve identity, KYC, or title checks; each review has its own result.',
   },
   listing_verification: {
     label: 'Listing verification', category: 'Verification, trust, and credentials', department: 'listings_quality',
@@ -152,11 +152,11 @@ const definitions = {
   },
   legacy_custody_movement: {
     label: 'Legacy custody movement', category: 'Private files and custody', department: 'compliance_data_protection',
-    fields: [e('strategy', 'Custody strategy', ['sealed_quarantine_no_release']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('custodianReference', 'Custodian reference', { minLength: 1, maxLength: 300 }), s('retentionPolicyReference', 'Retention policy reference', { minLength: 1, maxLength: 300 }), arr('allowedReasons', 'Allowed custody reasons', strItem({ help: 'The backend validates these values.' }), 1, 100, { unique: true }), n('maxBytes', 'Maximum bytes', 1, 2147483648), n('transferTimeoutSeconds', 'Transfer timeout (seconds)', 1, 3600), n('attempts', 'Attempts', 1, 10), arr('retrySeconds', 'Retry delays (seconds)', numItem(1, 86400), 0, 10, { lengthFrom: 'attempts', help: 'Enter exactly one nondecreasing delay per attempt.' }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
+    fields: [e('strategy', 'Custody strategy', ['sealed_quarantine_no_release']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('custodianReference', 'Custodian reference', { minLength: 1, maxLength: 300 }), s('retentionPolicyReference', 'Retention policy reference', { minLength: 1, maxLength: 300 }), arr('allowedReasons', 'Allowed custody reasons', strItem({ help: 'Use values approved for this policy.' }), 1, 100, { unique: true }), n('maxBytes', 'Maximum bytes', 1, 2147483648), n('transferTimeoutSeconds', 'Transfer timeout (seconds)', 1, 3600), n('attempts', 'Attempts', 1, 10), arr('retrySeconds', 'Retry delays (seconds)', numItem(1, 86400), 0, 10, { lengthFrom: 'attempts', help: 'Enter exactly one nondecreasing delay per attempt.' }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
   },
   legacy_file_custody: {
     label: 'Legacy file custody', category: 'Private files and custody', department: 'compliance_data_protection',
-    fields: [e('strategy', 'Custody strategy', ['metadata_hold_only']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), arr('allowedReasons', 'Allowed custody reasons', strItem({ help: 'The backend validates these values.' }), 1, 100, { unique: true }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
+    fields: [e('strategy', 'Custody strategy', ['metadata_hold_only']), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), arr('allowedReasons', 'Allowed custody reasons', strItem({ help: 'Use values approved for this policy.' }), 1, 100, { unique: true }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
   },
   legacy_file_mapping: {
     label: 'Legacy file mapping', category: 'Private files and custody', department: 'compliance_data_protection',
@@ -169,9 +169,9 @@ const definitions = {
   legacy_bound_media: {
     label: 'Legacy bound media', category: 'Private files and custody', department: 'technical',
     fields: [s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('providerCapabilityReference', 'Provider capability reference', { minLength: 1, maxLength: 300 }), nullable('videoInspectorSha256', 'Video inspector SHA-256', 'string', { pattern: '^[A-Fa-f0-9]{64}$', help: 'Choose null or enter exactly 64 hexadecimal characters.' }), objectArray('entries', 'Media policy entries', [
-      s('purpose', 'Legacy media purpose', { help: '' }), s('mimeType', 'MIME type', { pattern: '^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$', help: 'Enter a syntactically valid MIME type. The allowed MIME values depend on the backend purpose.' }), n('maxBytes', 'Maximum bytes', 1, 2147483648), nullable('maxDurationSeconds', 'Maximum duration (seconds)', 'number', { min: 1, max: 86400 }), n('maxSequencePages', 'Maximum sequence pages', 1, 100), arr('allowedVideoCodecs', 'Allowed video codecs', strItem({ help: 'Enter backend-approved codec values.' }), 0, 50, { unique: true }), arr('allowedAudioCodecs', 'Allowed audio codecs', strItem({ help: 'Enter backend-approved codec values.' }), 0, 50, { unique: true }), nullable('signatureHex', 'File signature (hex)', 'string', { pattern: '^(?:[A-Fa-f0-9]{2}){4,64}$' }),
+      s('purpose', 'Legacy media purpose', { help: '' }), s('mimeType', 'MIME type', { pattern: '^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$', help: 'Enter a syntactically valid MIME type. Allowed file types depend on the selected purpose.' }), n('maxBytes', 'Maximum bytes', 1, 2147483648), nullable('maxDurationSeconds', 'Maximum duration (seconds)', 'number', { min: 1, max: 86400 }), n('maxSequencePages', 'Maximum sequence pages', 1, 100), arr('allowedVideoCodecs', 'Allowed video codecs', strItem({ help: 'Enter an approved codec name.' }), 0, 50, { unique: true }), arr('allowedAudioCodecs', 'Allowed audio codecs', strItem({ help: 'Enter an approved codec name.' }), 0, 50, { unique: true }), nullable('signatureHex', 'File signature (hex)', 'string', { pattern: '^(?:[A-Fa-f0-9]{2}){4,64}$' }),
     ], 1, 100), n('transferTimeoutSeconds', 'Transfer timeout (seconds)', 1, 3600), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
-    note: 'Purpose/MIME compatibility, codec allowlists, video-specific combinations, and purpose-specific size limits remain backend-validated.',
+    note: 'File types, video settings and size limits are checked before saving.',
   },
   recommended_weights: {
     label: 'Recommended weights', category: 'Search and discovery', department: 'data_market_intelligence',
@@ -179,18 +179,18 @@ const definitions = {
   },
   profile_completeness_criteria: {
     label: 'Profile completeness criteria', category: 'Search and discovery', department: 'data_market_intelligence',
-    fields: [objectArray('criteria', 'Completeness criteria', [s('field', 'Public profile field', { help: 'Use only an approved public profile-card completeness field; the exact backend allowlist is not present in this local frontend.' }), n('weight', 'Weight', 0, 1, { integer: false }), s('sourceReference', 'Source reference', { minLength: 1, maxLength: 240, pattern: '^RQS-03.*' })], 1, 1000)],
-    note: 'The backend public-field allowlist is not present in this local frontend. Do not include private KYC or non-public fields; the backend validates the submitted field names.',
+    fields: [objectArray('criteria', 'Completeness criteria', [s('field', 'Public profile field', { help: 'Use a public profile field that is approved for this policy.' }), n('weight', 'Weight', 0, 1, { integer: false }), s('sourceReference', 'Source reference', { minLength: 1, maxLength: 240, pattern: '^RQS-03.*' })], 1, 1000)],
+    note: 'The approved list of public profile fields is not available here yet. Do not include private identity or non-public details.',
   },
   sponsored_placements: {
     label: 'Sponsored placements', category: 'Search and discovery', department: 'data_market_intelligence',
     fields: [objectArray('placements', 'Sponsored placements', [s('placementId', 'Placement ID', { minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$' }), s('propertyId', 'Property ID', { pattern: '^[a-fA-F0-9]{24}$' }), e('status', 'Placement status', ['active', 'suspended', 'revoked']), s('startsAt', 'Starts at (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' }), s('expiresAt', 'Expires at (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' })], 0, 10000)],
-    note: 'An active record does not guarantee placement eligibility; publication, advertiser, time-window, and revocation checks remain backend-authoritative.',
+    note: 'An active record does not guarantee placement eligibility; publication, advertiser, timing and revocation checks still apply.',
   },
   fx_search_rates: {
     label: 'FX search rates', category: 'Search and discovery', department: 'finance',
     fields: [b('enabled', 'FX source enabled'), s('provider', 'Provider', { minLength: 1, maxLength: 80, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$' }), s('series', 'Rate series', { minLength: 1, maxLength: 160, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$' }), n('maximumAgeMinutes', 'Maximum rate age (minutes)', 1, 525600), s('approvalReference', 'Approval reference', { minLength: 1, maxLength: 300 })],
-    note: 'This policy selects an approved source/series; it does not contain or fabricate FX rates.',
+    note: 'This setting selects an approved exchange-rate source. It does not set or create exchange rates.',
   },
   saved_search_cadence: {
     label: 'Saved-search cadence', category: 'Search and discovery', department: 'data_market_intelligence',
@@ -215,7 +215,7 @@ const definitions = {
   profile_payout_setup: {
     label: 'Profile payout setup', category: 'Plans and payouts', department: 'finance',
     fields: [e('provider', 'Payout provider', ['monnify']), e('currency', 'Currency', ['NGN']), n('defaultSplitPercentage', 'Default split percentage', 0, 100, { integer: false }), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('splitPolicyReference', 'Split policy reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
-    note: 'The commercial split is policy-owner input. This policy does not supply provider credentials or establish payout readiness.',
+    note: 'Finance supplies the agreed payment split. This setting does not supply payment-service access details or confirm that payouts are ready.',
   },
   fee_schedule: {
     label: 'Fee schedule', category: 'Revenue and payments', department: 'finance',
@@ -290,8 +290,8 @@ const definitions = {
       s('retentionScheduleVersion', 'Retention schedule version', { required: false, maxLength: 80, pattern: '^[A-Za-z0-9._-]{1,80}$' }),
       ...retentionPeriodFields.map(({ key, label, help }) => n(key, label, 1, 36500, { required: false, help })),
     ],
-    note: 'Saving this policy does not immediately delete data or authorize deletion of financial evidence or permanent staff audit records.',
-    unconfiguredNote: 'No approved retention-policy value is configured. Enter the required transaction retention, unused personal-data period, and legal policy reference below. Effective periods shown are still the current server-reported environment defaults until changed.',
+    note: 'Saving this setting does not immediately delete information or allow financial records and staff audit records to be removed.',
+    unconfiguredNote: 'No approved retention setting is available yet. Enter the required transaction period, unused personal-data period, and legal policy reference below. The periods shown are the current website defaults until you change them.',
   },
 } satisfies Record<string, AdminPolicyDefinition>;
 

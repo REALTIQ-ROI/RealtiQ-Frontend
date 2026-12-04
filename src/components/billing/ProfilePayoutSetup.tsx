@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Button from '../ui/Button';
+
+const payoutStatusLabel = (value: string) => ({
+  pending: 'Waiting for confirmation', initiating: 'Setting up', provider_create_started: 'Setting up', active: 'Ready', ready: 'Ready',
+  failed: 'Needs attention', revoked: 'Turned off', reconciliation_required: 'Needs review', unavailable: 'Unavailable',
+}[value] ?? 'Status unavailable');
 import StepUpDialog from '../auth/StepUpDialog';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBoundStepUp } from '../../hooks/useBoundStepUp';
-import { ApiRequestError } from '../../lib/axios';
 import { revenueFoundationService, type PayoutSetupRecord, type PayoutSetupState } from '../../services/revenueFoundationService';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 
-const message = (error: unknown) => error instanceof ApiRequestError && error.code ? `${error.message} (${error.code})` : error instanceof Error ? error.message : 'Payout setup could not be loaded.';
+const message = (error: unknown) => apiErrorMessage(error, 'Payout setup could not be loaded. Please try again.');
 
 const ProfilePayoutSetup = () => {
   const { activeProfile } = useAuth();
@@ -60,11 +65,11 @@ const ProfilePayoutSetup = () => {
   const beginReconcile = async () => {
     if (!state?.setup?.id || !canManage || stepUp.busy || stepUp.challenge) return;
     const id = state.setup.id;
-    await stepUp.begin({ method: 'POST', path: `/api/profiles/current/payout-setup/${encodeURIComponent(id)}/reconcile`, body: {}, label: 'Reconcile payout setup', execute: (challengeId) => revenueFoundationService.reconcilePayoutSetup(id, challengeId) });
+    await stepUp.begin({ method: 'POST', path: `/api/profiles/current/payout-setup/${encodeURIComponent(id)}/reconcile`, body: {}, label: 'Check payout setup', execute: (challengeId) => revenueFoundationService.reconcilePayoutSetup(id, challengeId) });
   };
   const beginRevoke = async () => {
     if (!state?.setup || !canManage || stepUp.busy || stepUp.challenge) return;
-    if (!/^[A-Z][A-Z0-9_]{0,79}$/.test(reasonCode)) { setError('Enter the approved uppercase reason code for revoking this setup.'); return; }
+    if (!/^[A-Z][A-Z0-9_]{0,79}$/.test(reasonCode)) { setError('Enter the reason supplied by your administrator.'); return; }
     const body = { expectedVersion: state.setup.version, reasonCode };
     await stepUp.begin({ method: 'POST', path: '/api/profiles/current/payout-setup/revoke', body, label: 'Revoke payout setup', execute: (challengeId, exactBody) => revenueFoundationService.revokePayoutSetup(exactBody, challengeId) });
   };
@@ -72,7 +77,7 @@ const ProfilePayoutSetup = () => {
     const result = await stepUp.complete(code);
     if (!result.ok) { setError(result.error ?? 'The payout action was not confirmed. Check current status before another attempt.'); return false; }
     setAccountNumber(''); setBankCode(''); setReasonCode('');
-    setNotice(`Payout setup state: ${result.value.state.replaceAll('_', ' ')}. Recipient readiness is confirmed only by the current server status.`);
+    setNotice(`Payout setup: ${payoutStatusLabel(result.value.state)}. Refresh to see the latest status.`);
     if (!['initiating', 'provider_create_started', 'reconciliation_required'].includes(result.value.state)) { operation.current = null; if (operationStorageKey) sessionStorage.removeItem(operationStorageKey); }
     await refresh();
     return true;
@@ -89,16 +94,16 @@ const ProfilePayoutSetup = () => {
 
   return <section className="rounded-xl border bg-white p-5" aria-labelledby="profile-payout-heading">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="profile-payout-heading" className="text-xl font-bold">Profile payout destination</h2><Button type="button" variant="secondary" disabled={loading} onClick={() => void refresh()}>Refresh status</Button></div>
-    <p className="mt-1 text-sm text-secondary">A ready destination can receive eligible settlement. It does not mean any buyer payment or escrow transfer has settled.</p>
+    <p className="mt-1 text-sm text-secondary">A ready destination can receive eligible payouts. It does not mean a buyer payment or escrow transfer has been completed.</p>
     {loading ? <p role="status" className="mt-3">Loading payout setup…</p> : null}
     {error ? <p role="alert" className="mt-3 rounded-lg bg-error-container p-3 text-sm text-on-error-container">{error}</p> : null}
     {notice ? <p role="status" className="mt-3 text-sm">{notice}</p> : null}
-    {state ? <><p className="mt-3 text-sm">Policy: {state.policy.state}{state.policy.errorCode ? ` (${state.policy.errorCode})` : ''} · Provider: {state.providerActivation.available ? 'available' : state.providerActivation.errorCode ?? 'unavailable'} · Ready: {state.ready ? 'Yes' : 'No'}</p>
-      {state.setup ? <dl className="mt-3 grid gap-2 rounded-lg bg-surface-container-low p-3 text-sm sm:grid-cols-2"><div><dt className="font-bold">Status</dt><dd>{state.setup.state.replaceAll('_', ' ')}</dd></div><div><dt className="font-bold">Bank</dt><dd>{state.setup.bankName} · {state.setup.maskedAccountNumber}</dd></div><div><dt className="font-bold">Verified account name</dt><dd>{state.setup.verifiedAccountName ?? 'Not returned'}</dd></div><div><dt className="font-bold">Split settlement ready</dt><dd>{state.setup.splitSettlementReady ? 'Yes' : 'No'}</dd></div></dl> : <p className="mt-3 text-sm text-secondary">No payout setup returned for this profile.</p>}
-      {canManage && state.policy.state === 'configured' && state.providerActivation.available ? <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm font-bold">Bank directory code<input className="mt-1 block w-full rounded-lg border p-2" value={bankCode} onChange={(event) => setBankCode(event.target.value)} autoComplete="off" /></label><label className="text-sm font-bold">Account number<input className="mt-1 block w-full rounded-lg border p-2" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" autoComplete="off" /></label><Button type="button" disabled={stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void beginSetup()}>Submit payout setup with authenticator</Button></div> : <p className="mt-3 text-sm text-secondary">Setup is unavailable with the current policy, provider or profile authority. No bank or payout destination is assumed.</p>}
-      {state.setup && canManage ? <div className="mt-4 flex flex-wrap items-end gap-3"><Button type="button" variant="secondary" disabled={stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void beginReconcile()}>Reconcile setup</Button><label className="text-sm">Approved revocation reason code<input className="mt-1 block rounded-lg border p-2" value={reasonCode} onChange={(event) => setReasonCode(event.target.value.toUpperCase())} /></label><Button type="button" variant="ghost" disabled={stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void beginRevoke()}>Revoke with authenticator</Button></div> : null}
+    {state ? <><p className="mt-3 text-sm">Payout setup: {state.ready ? 'Ready' : 'Not available yet'}</p>
+      {state.setup ? <dl className="mt-3 grid gap-2 rounded-lg bg-surface-container-low p-3 text-sm sm:grid-cols-2"><div><dt className="font-bold">Status</dt><dd>{payoutStatusLabel(state.setup.state)}</dd></div><div><dt className="font-bold">Bank</dt><dd>{state.setup.bankName} · {state.setup.maskedAccountNumber}</dd></div><div><dt className="font-bold">Account name</dt><dd>{state.setup.verifiedAccountName ?? 'Not provided'}</dd></div><div><dt className="font-bold">Ready to receive eligible payments</dt><dd>{state.setup.splitSettlementReady ? 'Yes' : 'No'}</dd></div></dl> : <p className="mt-3 text-sm text-secondary">No payout destination has been added for this profile.</p>}
+      {canManage && state.policy.state === 'configured' && state.providerActivation.available ? <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm font-bold">Bank code<input className="mt-1 block w-full rounded-lg border p-2" value={bankCode} onChange={(event) => setBankCode(event.target.value)} autoComplete="off" /><span className="mt-1 block text-xs font-normal text-secondary">The code used to identify your bank.</span></label><label className="text-sm font-bold">Account number<input className="mt-1 block w-full rounded-lg border p-2" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" autoComplete="off" /></label><Button type="button" disabled={stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void beginSetup()}>Continue after confirming with your authenticator app</Button></div> : <p className="mt-3 text-sm text-secondary">Payout setup is not available for this profile right now. Contact support if you need help.</p>}
+      {state.setup && canManage ? <div className="mt-4 flex flex-wrap items-end gap-3"><Button type="button" variant="secondary" disabled={stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void beginReconcile()}>Check payout setup</Button><label className="text-sm">Support reference<input className="mt-1 block rounded-lg border p-2" value={reasonCode} onChange={(event) => setReasonCode(event.target.value.toUpperCase())} placeholder="Enter the reference given by support" /></label><Button type="button" variant="ghost" disabled={stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void beginRevoke()}>Turn off after confirming with your authenticator app</Button></div> : null}
     </> : null}
-    <h3 className="mt-5 font-bold">Setup history</h3>{history.map((event) => <p key={event.id} className="mt-2 text-sm">{event.action.replaceAll('_', ' ')} · {new Date(event.at).toLocaleString('en-GB')}{event.code ? ` · ${event.code}` : ''}</p>)}{!history.length ? <p className="mt-2 text-sm text-secondary">No history returned.</p> : null}{historyCursor ? <Button type="button" variant="secondary" className="mt-3" onClick={() => void loadMore()}>Load more history</Button> : null}
+    <h3 className="mt-5 font-bold">Previous updates</h3>{history.map((event) => <p key={event.id} className="mt-2 text-sm">{payoutStatusLabel(event.action)} · {new Date(event.at).toLocaleString('en-GB')}</p>)}{!history.length ? <p className="mt-2 text-sm text-secondary">No previous updates are available yet.</p> : null}{historyCursor ? <Button type="button" variant="secondary" className="mt-3" onClick={() => void loadMore()}>Show older updates</Button> : null}
     <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={stepUp.cancel} onSubmit={complete} />
   </section>;
 };

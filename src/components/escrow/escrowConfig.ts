@@ -10,10 +10,10 @@ export const ESCROW_STATUS: Record<EscrowStatus, { label: string; description: s
   disputed: { label: 'Disputed', description: 'Release is paused while the dispute is resolved.', classes: 'bg-red-100 text-red-800' },
   cancelled: { label: 'Cancelled', description: 'Escrow cancelled.', classes: 'bg-slate-200 text-slate-700' },
   refund_pending: { label: 'Refund required', description: 'The property was sold and this secured payment now requires a refund.', classes: 'bg-orange-100 text-orange-800' },
-  refund_processing: { label: 'Refund processing', description: 'The refund was submitted to Paystack and is awaiting confirmation.', classes: 'bg-blue-100 text-blue-800' },
+  refund_processing: { label: 'Refund processing', description: 'The refund has been sent and is waiting for confirmation.', classes: 'bg-blue-100 text-blue-800' },
   refunded: { label: 'Refunded', description: 'Payment refunded.', classes: 'bg-cyan-100 text-cyan-800' },
   refund_failed: { label: 'Refund failed', description: 'Refund processing failed and requires administrator review.', classes: 'bg-red-100 text-red-800' },
-  release_processing: { label: 'Seller payout processing', description: 'Seller payout has started and is awaiting provider confirmation.', classes: 'bg-blue-100 text-blue-800' },
+  release_processing: { label: 'Seller payout processing', description: 'The seller payout has started and is waiting for confirmation.', classes: 'bg-blue-100 text-blue-800' },
   cancellation_pending_refund: { label: 'Cancellation pending refund', description: 'Cancellation is awaiting confirmation of the buyer refund.', classes: 'bg-orange-100 text-orange-800' },
   cancelled_refunded: { label: 'Cancelled and refunded', description: 'The escrow was cancelled and the buyer refund was confirmed.', classes: 'bg-cyan-100 text-cyan-800' },
 };

@@ -67,7 +67,7 @@ const SellerPayoutAccountSettingsContent = () => {
               <div><dt className="font-bold">Account</dt><dd>{data.maskedAccountNumber}</dd></div>
               <div><dt className="font-bold">Bank</dt><dd>{data.bankName}</dd></div>
             </dl>
-          ) : <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No payout account is configured.</p>}
+          ) : <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Add a payout account to receive funds.</p>}
           {error ? <p role="alert" className="mt-4 text-sm text-error">{error}</p> : null}
           <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={(event) => void submit(event)}>
             <label className="text-sm font-bold">Account number<input value={accountNumber} onChange={(event) => setAccountNumber(event.target.value.replace(/\D/g, '').slice(0, 10))} disabled={stepUp.busy || Boolean(stepUp.challenge)} inputMode="numeric" autoComplete="off" className="mt-1 w-full rounded-lg border border-outline-variant/30 p-3 font-normal" required /></label>
@@ -75,7 +75,7 @@ const SellerPayoutAccountSettingsContent = () => {
             <label className="text-sm font-bold sm:col-span-2">Bank name<input value={bankName} onChange={(event) => setBankName(event.target.value)} disabled={stepUp.busy || Boolean(stepUp.challenge)} className="mt-1 w-full rounded-lg border border-outline-variant/30 p-3 font-normal" required /></label>
             {formError ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800 sm:col-span-2">{formError}</p> : null}
           <Button type="submit" loading={pending || stepUp.busy} disabled={Boolean(stepUp.challenge)} loadingLabel="Confirming..." className="sm:col-span-2">
-              {data?.configured ? 'Update payout account' : 'Configure payout account'}
+              {data?.configured ? 'Update payout account' : 'Set up payout account'}
             </Button>
           </form>
           <p className="mt-3 text-xs text-secondary">Only the masked, verified account is displayed after submission. The full account number is cleared from this form.</p>

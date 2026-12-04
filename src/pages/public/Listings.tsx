@@ -322,7 +322,7 @@ const Listings = () => {
           const latest = await personalisationService.getSearch(savedSearchEdit.id);
           setSavedSearchConflict(latest);
           setReviewedLatestSavedSearch(false);
-          setSavedSearchError(`Saved search changed on the server. Latest revision ${latest.configurationRevision} is shown below. Your current filters and name are preserved for review.`);
+          setSavedSearchError(`Your saved search changed elsewhere. The latest settings are shown below, and your current filters and name are still here for you to review.`);
         } catch (refreshError) { setSavedSearchError(refreshError instanceof Error ? refreshError.message : 'The latest saved-search revision could not be loaded.'); }
       } else {
         const message = apiErrorMessage(raw, 'Unable to save this search.');
@@ -344,8 +344,8 @@ const Listings = () => {
               <SavedSearchAlertsFields value={savedSearchAlerts} onChange={(next) => { setSavedSearchAlerts(next); setSavedSearchAlertsDirty(true); }} idPrefix="catalogue-saved-search" />
               <button type="submit" disabled={savingSearch || !savedSearchName.trim() || Boolean(savedSearchConflict && !reviewedLatestSavedSearch)} className="rounded-md bg-primary px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{savingSearch ? 'Saving…' : savedSearchEdit ? 'Update search' : 'Save search'}</button>
               <button type="button" disabled={savingSearch} onClick={() => setSaveSearchOpen(false)} className="px-3 py-2 text-sm font-semibold text-secondary">Cancel</button>
-              {savedSearchEdit ? <p className="w-full text-xs text-secondary">Updating saved search revision {savedSearchConflict?.configurationRevision ?? savedSearchEdit.revision}. Pagination is excluded; current canonical criteria are retained.</p> : null}
-              {savedSearchError ? <div role="alert" className="w-full rounded bg-amber-50 p-3 text-xs text-amber-950">{savedSearchError}{savedSearchConflict ? <><Link className="mt-2 inline-block font-bold underline" to={`/properties?${savedSearchFiltersToUrl(savedSearchConflict.filters)}`}>Open the latest saved-search criteria</Link><label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={reviewedLatestSavedSearch} onChange={(event) => setReviewedLatestSavedSearch(event.target.checked)} />I reviewed the latest revision and want to apply my current search criteria.</label></> : null}</div> : null}
+              {savedSearchEdit ? <p className="w-full text-xs text-secondary">Your saved search changed. Review the latest settings before saving your changes.</p> : null}
+              {savedSearchError ? <div role="alert" className="w-full rounded bg-amber-50 p-3 text-xs text-amber-950">{savedSearchError}{savedSearchConflict ? <><Link className="mt-2 inline-block font-bold underline" to={`/properties?${savedSearchFiltersToUrl(savedSearchConflict.filters)}`}>Open the latest saved search</Link><label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={reviewedLatestSavedSearch} onChange={(event) => setReviewedLatestSavedSearch(event.target.checked)} />I reviewed the latest saved search and want to use my current filters.</label></> : null}</div> : null}
             </form> : null}
           </> : null}
         </div>
@@ -392,7 +392,7 @@ const Listings = () => {
             ) : null}
             {mapActive && (mapLoading || mapError || (mapState.queryKey === mapRequestIdentity && (mapState.priceAggregateState === 'fx_unconfigured' || mapState.normalizationNotices.length > 0 || mapState.truncated))) ? <div className="absolute bottom-4 left-4 z-[1000] max-w-[min(90%,340px)] rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-secondary shadow" role="status">
               {mapLoading ? 'Checking map results…' : mapError ? `Map results unavailable: ${mapError}` : null}
-              {!mapLoading && !mapError && mapState.queryKey === mapRequestIdentity && mapState.priceAggregateState === 'fx_unconfigured' ? <span className="block font-semibold text-amber-800">Price aggregates are unavailable because currency conversion is not configured.</span> : null}
+              {!mapLoading && !mapError && mapState.queryKey === mapRequestIdentity && mapState.priceAggregateState === 'fx_unconfigured' ? <span className="block font-semibold text-amber-800">Price summaries are unavailable in this currency right now.</span> : null}
               {!mapLoading && !mapError && mapState.queryKey === mapRequestIdentity && mapState.truncated ? <span className="block font-normal">The map shows up to {mapState.limit} property markers. Zoom in or narrow the area to view more detail.</span> : null}
               {!mapLoading && !mapError && mapState.queryKey === mapRequestIdentity ? mapState.normalizationNotices.map((notice, index) => mapNoticeText(notice) ? <span key={`map-notice-${index}`} className="mt-1 block font-normal">Search notice: {mapNoticeText(notice)}</span> : null) : null}
             </div> : null}
@@ -426,7 +426,7 @@ const Listings = () => {
               <FxDisplayControl className="mt-3" />
             </header>
             {notices.length > 0 ? <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900" role="status">
-              {notices.map((notice, index) => <p key={index}>{typeof notice === 'string' ? notice : notice && typeof notice === 'object' && 'code' in notice ? String(notice.code) : 'Search results were adjusted by the server.'}</p>)}
+              {notices.map((notice, index) => <p key={index}>{typeof notice === 'string' ? notice : notice && typeof notice === 'object' && 'code' in notice ? String(notice.code) : 'Some search options were adjusted to show the closest matching results.'}</p>)}
             </div> : null}
             <ActiveCatalogueFilters params={searchParams} onClear={clearFilterChip} />
             <div className="px-4 pt-3 sm:px-5"><CatalogueResultInsights diagnostics={diagnostics} onApplySuggestion={(patch) => handleApplyFilters(patch)} /></div>
@@ -454,7 +454,7 @@ const Listings = () => {
                   <p className="mt-2 text-sm text-secondary">
                     Try adjusting your filters or map area.
                   </p>
-                  {diagnostics ? <p className="mt-2 text-xs text-secondary">The server has search diagnostics for this result. Try removing one filter at a time; your current search was not changed.</p> : null}
+                  {diagnostics ? <p className="mt-2 text-xs text-secondary">Some of these filters may not work together. Try removing one at a time; your current search has not changed.</p> : null}
                 </div>
               ) : null}
               {properties.length > 0 ? (

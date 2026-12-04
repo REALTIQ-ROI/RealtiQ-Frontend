@@ -4,8 +4,8 @@ import { toast } from 'sonner';
 import Button from '../ui/Button';
 import LoadingState from '../ui/LoadingState';
 import { titleVerificationService } from '../../services/titleVerificationService';
-import type { PublicRegistryRecord, RegistryIntegrity, RegistryPublicKey } from '../../types';
-import { externalAnchorLabel, formatDateTime, shortenHash } from '../../utils/titleVerification';
+import type { PublicRegistryRecord, RegistryIntegrity } from '../../types';
+import { formatDateTime } from '../../utils/titleVerification';
 
 interface RegistryAuditDetailsProps {
   publicVerificationId?: string | null;
@@ -20,7 +20,7 @@ const copy = async (value?: string | null) => {
 const CheckPill = ({ label, value }: { label: string; value?: boolean }) => (
   <div className={`rounded-lg border p-3 text-sm ${value === true ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : value === false ? 'border-red-200 bg-red-50 text-red-900' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
     <p className="text-xs font-bold uppercase tracking-widest opacity-70">{label}</p>
-    <p className="mt-1 font-bold">{value === true ? 'Pass' : value === false ? 'Fail' : 'Unknown'}</p>
+    <p className="mt-1 font-bold">{value === true ? 'Confirmed' : value === false ? 'Needs review' : 'Could not check'}</p>
   </div>
 );
 
@@ -39,21 +39,17 @@ const RegistryAuditDetails = ({ publicVerificationId }: RegistryAuditDetailsProp
   const [loading, setLoading] = useState(false);
   const [record, setRecord] = useState<PublicRegistryRecord | null>(null);
   const [integrity, setIntegrity] = useState<RegistryIntegrity | null>(null);
-  const [publicKey, setPublicKey] = useState<RegistryPublicKey | null>(null);
-  const [showKey, setShowKey] = useState(false);
 
   const load = async () => {
     if (!publicVerificationId || loading || record) return;
     setLoading(true);
     try {
-      const [recordResponse, integrityResponse, keyResponse] = await Promise.all([
+      const [recordResponse, integrityResponse] = await Promise.all([
         titleVerificationService.getPublicRegistryRecord(publicVerificationId),
         titleVerificationService.getRegistryIntegrity(publicVerificationId),
-        titleVerificationService.getRegistryPublicKey(),
       ]);
       setRecord(recordResponse.record);
       setIntegrity(integrityResponse);
-      setPublicKey(keyResponse);
     } catch (raw) {
       toast.error(raw instanceof Error ? raw.message : 'Unable to load registry audit details.');
     } finally {
@@ -67,8 +63,8 @@ const RegistryAuditDetails = ({ publicVerificationId }: RegistryAuditDetailsProp
     <section className="rounded-xl border border-outline-variant/20 bg-white p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-bold">Registry Audit Details</h3>
-          <p className="mt-1 text-xs text-secondary">Full technical proof for internal review.</p>
+          <h3 className="font-bold">Public Record Details</h3>
+          <p className="mt-1 text-xs text-secondary">Review when this record was approved and published, and whether its details still match.</p>
         </div>
         <Button
           type="button"
@@ -85,52 +81,27 @@ const RegistryAuditDetails = ({ publicVerificationId }: RegistryAuditDetailsProp
 
       {expanded ? (
         <div className="mt-4 space-y-4">
-          {loading ? <LoadingState label="Loading registry audit details..." /> : null}
+          {loading ? <LoadingState label="Loading record details…" /> : null}
           {record ? (
             <>
               <dl className="grid gap-3">
-                <ValueRow label="Public verification ID" value={record.publicVerificationId} />
-                <ValueRow label="Public verification URL" value={record.publicVerificationUrl} />
-                <ValueRow label="Document hash" value={record.documentHash} />
-                <ValueRow label="Record hash" value={record.recordHash} />
-                <ValueRow label="Previous record hash" value={record.previousRecordHash} />
-                <ValueRow label="Sequence number" value={record.sequenceNumber} />
-                <ValueRow label="Version" value={record.verificationVersion} />
-                <ValueRow label="Signature status" value={record.signatureStatus} />
-                <ValueRow label="Signature algorithm" value={record.signatureAlgorithm} />
-                <ValueRow label="Signing key ID" value={record.signingKeyId} />
+                <ValueRow label="Public reference" value={record.publicVerificationId} />
+                <ValueRow label="Verification page" value={record.publicVerificationUrl} />
                 <ValueRow label="Approved" value={formatDateTime(record.approvedAt)} />
                 <ValueRow label="Published" value={formatDateTime(record.publishedAt)} />
-                <ValueRow label="External anchor" value={externalAnchorLabel(record.externalAnchor?.status)} />
-                <ValueRow label="External transaction" value={record.externalAnchor?.transactionUrl} />
+                {record.externalAnchor?.status && record.externalAnchor.status !== 'not_configured' && record.externalAnchor.status !== 'not_requested' ? <ValueRow label="External record check" value={record.externalAnchor.status === 'anchored' ? 'Completed' : record.externalAnchor.status === 'anchoring' ? 'In progress' : record.externalAnchor.status === 'pending' ? 'Pending' : record.externalAnchor.status === 'failed' ? 'Could not complete' : 'Status unavailable'} /> : null}
+                {record.externalAnchor?.transactionUrl ? <ValueRow label="External record link" value={record.externalAnchor.transactionUrl} /> : null}
               </dl>
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <CheckPill label="Record hash" value={integrity?.recordHashValid} />
-                <CheckPill label="Signature" value={integrity?.signatureValid} />
-                <CheckPill label="Previous link" value={integrity?.previousRecordLinkValid} />
-              </div>
-
-              <div className="rounded-lg bg-surface-container-low p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-bold">Registry Public Key</p>
-                    <p className="mt-1 text-xs text-secondary">{publicKey?.configured ? `${publicKey.keyId} - ${publicKey.algorithm}` : 'No public signing key is configured.'}</p>
-                  </div>
-                  <button className="text-xs font-bold text-primary hover:underline" onClick={() => setShowKey((value) => !value)}>{showKey ? 'Hide' : 'Show'}</button>
-                </div>
-                {showKey ? (
-                  <div className="mt-3">
-                    <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-xs">{publicKey?.publicKey || 'Public key not configured.'}</pre>
-                    {publicKey?.publicKey ? <Button className="mt-3" variant="secondary" onClick={() => void copy(publicKey.publicKey)}>Copy Public Key</Button> : null}
-                  </div>
-                ) : null}
+                <CheckPill label="Record details" value={integrity?.recordHashValid} />
+                <CheckPill label="Approval signature" value={integrity?.signatureValid} />
+                <CheckPill label="Earlier record link" value={integrity?.previousRecordLinkValid} />
               </div>
 
               <div className="flex flex-wrap gap-3">
-                <Link className="font-bold text-primary hover:underline" to={`/title-verification/${record.publicVerificationId}`}>Open public registry page</Link>
-                <Link className="font-bold text-primary hover:underline" to="/title-registry/snapshots">Open snapshot utility</Link>
-                <span className="text-xs text-secondary">Short hash: {shortenHash(record.recordHash, 16)}</span>
+                <Link className="font-bold text-primary hover:underline" to={`/title-verification/${record.publicVerificationId}`}>Open verification page</Link>
+                <Link className="font-bold text-primary hover:underline" to="/title-registry/snapshots">View daily record checks</Link>
               </div>
             </>
           ) : null}

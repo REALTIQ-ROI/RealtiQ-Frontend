@@ -160,7 +160,7 @@ const ManageProperties = () => {
             </div>
           </div>
         </div>
-        <p className="mb-6 text-sm text-secondary">This view uses public eligible inventory. Staff archive is not exposed here; owners and authorized editors can use the versioned, step-up-protected archive action from property management.</p>
+        <p className="mb-6 text-sm text-secondary">This view shows listings available to the public. Staff cannot archive listings here; owners and authorised editors can archive them from property management after confirming with their authenticator app.</p>
 
         {/* Filter Bar */}
         <div className="flex flex-wrap items-center gap-3 mb-8">

@@ -8,16 +8,21 @@ import Button from '../ui/Button';
 
 const readable = (value: string) => value.replaceAll('_', ' ');
 const fieldLabel = (value: string) => readable(value.replace(/([a-z0-9])([A-Z])/g, '$1 $2'));
+const requestTypeLabel = (value: string) => ({ access: 'Access my information', correction: 'Correct my information', deletion: 'Delete my information' }[value] ?? 'Privacy request');
+const requestStateLabel = (value: string) => ({
+  submitted: 'Submitted', under_review: 'Under review', queued: 'Waiting to begin', processing: 'In progress', completed: 'Completed',
+  partially_blocked: 'Partly completed', waiting_for_policy: 'Waiting for review', failed: 'Could not be completed', rejected: 'Not approved', withdrawn: 'Withdrawn',
+}[value] ?? 'Status updated');
 const stateGuidance: Record<string, string> = {
   submitted: 'Submitted for review.',
   under_review: 'A reviewer is assessing the request.',
-  queued: 'Execution is queued; individual records have not all finished.',
-  processing: 'Execution is in progress. Refresh to see later record outcomes.',
-  completed: 'The request reached a terminal state. Inspect record outcomes to see what was completed or preserved.',
-  partially_blocked: 'Some records may be complete while others are preserved or blocked. Inspect each returned outcome and reason code.',
-  waiting_for_policy: 'Execution is waiting for an approved retention or legal-hold policy decision.',
-  failed: 'Execution failed. The returned result codes and record outcomes show what remains unresolved.',
-  rejected: 'The request was rejected. Review the returned result codes and history.',
+  queued: 'Your request is waiting to begin. Some records may still be in progress.',
+  processing: 'Your request is being processed. Refresh to see updates.',
+  completed: 'Processing is complete. Review what was updated or kept.',
+  partially_blocked: 'Some records were updated; others were kept or need review. See the summary below.',
+  waiting_for_policy: 'This request is waiting for a review before work can continue.',
+  failed: 'We could not complete all of the requested work. Review the summary below or contact support.',
+  rejected: 'The request was not approved. Review the history or contact support.',
   withdrawn: 'This request was withdrawn.',
 };
 
@@ -25,16 +30,16 @@ const serverFields = (value: unknown, depth = 0): ReactNode => {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value !== 'object') return String(value);
-  if (depth >= 4) return JSON.stringify(value);
+  if (depth >= 4) return 'Additional details are not shown here.';
   if (Array.isArray(value)) return value.length ? (
     <ol className="space-y-2">{value.map((item, index) => <li key={index} className="rounded-lg bg-surface-container-low p-2">{serverFields(item, depth + 1)}</li>)}</ol>
-  ) : 'No records returned.';
+  ) : 'No details are available.';
   const entries = Object.entries(value);
   return entries.length ? (
-    <dl className="space-y-2">{entries.map(([key, item]) => (
+    <dl className="space-y-2">{entries.filter(([key]) => !/(^id$|_id$|Id$|cursor|operationKey|reasonCode|resultCode|errorCode|version)/i.test(key)).map(([key, item]) => (
       <div key={key} className="break-words"><dt className="font-semibold capitalize text-secondary">{fieldLabel(key)}</dt><dd>{serverFields(item, depth + 1)}</dd></div>
     ))}</dl>
-  ) : 'No records returned.';
+  ) : 'No details are available.';
 };
 
 const ScopedDataProtectionRequests = () => {
@@ -240,7 +245,7 @@ const ScopedDataProtectionRequests = () => {
       method: 'POST',
       path: `/api/profiles/current/data-protection-requests/${encodeURIComponent(selected.id)}/withdraw`,
       body,
-      label: `Withdraw data protection request ${selected.id}`,
+      label: 'Withdraw this privacy request',
       execute: (challengeId, exactBody) => dataProtectionService.withdraw(selected.id, exactBody, challengeId),
     });
   };
@@ -259,25 +264,25 @@ const ScopedDataProtectionRequests = () => {
   return (
     <section className="rounded-xl border border-outline-variant/10 bg-white p-6">
       <h3 className="text-lg font-bold">Data protection requests</h3>
-      <p className="mt-1 text-sm text-secondary">Current requests for your selected profile. Result codes and record outcomes determine what was completed or preserved.</p>
+      <p className="mt-1 text-sm text-secondary">Requests for your selected profile, with a summary of what was updated or kept.</p>
       <div className="mt-4 rounded-lg border border-outline-variant/20 p-4">
         <h4 className="font-bold">Submit a data protection request</h4>
-        {!canCreateRequest ? <p role="status" className="mt-2 text-sm text-amber-800">Request submission requires a non-staff profile. Organization profiles also require the current `team.manage` permission.</p> : null}
-        <p className="mt-1 text-xs text-secondary">Submitting a request creates a review record; it does not immediately export or delete data. Deletion outcomes may preserve records under retention or legal-hold rules.</p>
+        {!canCreateRequest ? <p role="status" className="mt-2 text-sm text-amber-800">Choose a personal, partner, or organization profile to submit a request. Organization profiles need access to manage their team.</p> : null}
+        <p className="mt-1 text-xs text-secondary">Sending a request does not immediately download or delete information. Some information may need to be kept for legal or record-keeping reasons.</p>
         <form className="mt-3 space-y-3" onSubmit={(event) => { event.preventDefault(); if (requestType === 'deletion') setConfirmDeletion(true); else void beginCreate(); }}>
-          <label className="block text-sm font-semibold">Request type<select className="mt-1 block w-full rounded-lg border border-outline-variant/20 p-2" value={requestType} disabled={!canCreateRequest || createStepUp.busy || Boolean(createStepUp.challenge)} onChange={(event) => { setRequestType(event.target.value as 'access' | 'correction' | 'deletion'); operationKeyRef.current = null; }}><option value="access">Access / export</option><option value="correction">Correction review</option><option value="deletion">Deletion review</option></select></label>
+          <label className="block text-sm font-semibold">What would you like to do?<select className="mt-1 block w-full rounded-lg border border-outline-variant/20 p-2" value={requestType} disabled={!canCreateRequest || createStepUp.busy || Boolean(createStepUp.challenge)} onChange={(event) => { setRequestType(event.target.value as 'access' | 'correction' | 'deletion'); operationKeyRef.current = null; }}><option value="access">Get a copy of my information</option><option value="correction">Correct my information</option><option value="deletion">Ask to delete my information</option></select></label>
           {requestType === 'correction' ? <div className="space-y-3 rounded-lg bg-surface-container-low p-3">
             <p className="text-xs text-secondary">This submits a review request; it does not directly change the source record. The reviewer will validate the correction against the current record and policy.</p>
             <label className="block text-sm font-semibold">Correction field<select className="mt-1 block w-full rounded-lg border border-outline-variant/20 p-2" value={correctionField} disabled={!canCreateRequest || createStepUp.busy || Boolean(createStepUp.challenge)} onChange={(event) => { setCorrectionField(event.target.value as DataProtectionCorrectionField); setCorrectionValue(''); setCorrectionDocumentId(''); operationKeyRef.current = null; }}><option value="account_name">Account name</option><option value="account_phone">Account phone</option><option value="profile_name">Profile name</option><option value="document_metadata">Document title</option></select></label>
-            {correctionField === 'document_metadata' ? <label className="block text-sm font-semibold">Existing document ID<input required value={correctionDocumentId} onChange={(event) => { setCorrectionDocumentId(event.target.value); operationKeyRef.current = null; }} disabled={!canCreateRequest || createStepUp.busy || Boolean(createStepUp.challenge)} className="mt-1 block w-full rounded-lg border border-outline-variant/20 p-2 font-normal" /></label> : null}
-            <label className="block text-sm font-semibold">{correctionField === 'account_phone' ? 'Correct phone number (E.164)' : correctionField === 'document_metadata' ? 'Correct document title' : `Correct ${readable(correctionField)}`}<input required type={correctionField === 'account_phone' ? 'tel' : 'text'} inputMode={correctionField === 'account_phone' ? 'tel' : undefined} value={correctionValue} onChange={(event) => { setCorrectionValue(event.target.value); operationKeyRef.current = null; }} disabled={!canCreateRequest || createStepUp.busy || Boolean(createStepUp.challenge)} className="mt-1 block w-full rounded-lg border border-outline-variant/20 p-2 font-normal" /></label>
-            {correctionField === 'account_phone' ? <p className="text-xs text-secondary">Enter an international number beginning with +. The server validates E.164 formatting.</p> : null}
+            {correctionField === 'document_metadata' ? <label className="block text-sm font-semibold">Document reference<input required value={correctionDocumentId} onChange={(event) => { setCorrectionDocumentId(event.target.value); operationKeyRef.current = null; }} disabled={!canCreateRequest || createStepUp.busy || Boolean(createStepUp.challenge)} className="mt-1 block w-full rounded-lg border border-outline-variant/20 p-2 font-normal" /></label> : null}
+            <label className="block text-sm font-semibold">{correctionField === 'account_phone' ? 'Correct phone number' : correctionField === 'document_metadata' ? 'Correct document title' : `Correct ${readable(correctionField)}`}<input required type={correctionField === 'account_phone' ? 'tel' : 'text'} inputMode={correctionField === 'account_phone' ? 'tel' : undefined} value={correctionValue} onChange={(event) => { setCorrectionValue(event.target.value); operationKeyRef.current = null; }} disabled={!canCreateRequest || createStepUp.busy || Boolean(createStepUp.challenge)} className="mt-1 block w-full rounded-lg border border-outline-variant/20 p-2 font-normal" /></label>
+            {correctionField === 'account_phone' ? <p className="text-xs text-secondary">Enter your international phone number starting with +.</p> : null}
           </div> : <fieldset disabled={!canCreateRequest || createStepUp.busy || Boolean(createStepUp.challenge)}><legend className="text-sm font-semibold">Requested data scopes</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">{scopes.map((scope) => <label key={scope.value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selectedScopes.includes(scope.value)} onChange={(event) => { operationKeyRef.current = null; setSelectedScopes((current) => event.target.checked ? [...current, scope.value] : current.filter((item) => item !== scope.value)); }} />{scope.label}</label>)}</div></fieldset>}
-          <Button type="submit" disabled={!canCreateRequest || (requestType === 'correction' ? !(correctionField === 'document_metadata' ? correctionDocumentId.trim() && correctionValue.trim() : correctionValue.trim()) : !selectedScopes.length) || createStepUp.busy || Boolean(createStepUp.challenge)} loading={createStepUp.busy} loadingLabel="Starting secure request…">Continue with authenticator</Button>
+          <Button type="submit" disabled={!canCreateRequest || (requestType === 'correction' ? !(correctionField === 'document_metadata' ? correctionDocumentId.trim() && correctionValue.trim() : correctionValue.trim()) : !selectedScopes.length) || createStepUp.busy || Boolean(createStepUp.challenge)} loading={createStepUp.busy} loadingLabel="Starting secure request…">Continue after confirming with your authenticator app</Button>
         </form>
         {createStepUp.error ? <p role="alert" className="mt-2 text-sm text-red-700">{createStepUp.error}</p> : null}
       </div>
-      {confirmDeletion ? <ModalPortal><div role="dialog" aria-modal="true" aria-labelledby="privacy-delete-title" className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"><section className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl"><h4 id="privacy-delete-title" className="text-lg font-bold">Confirm deletion request</h4><p className="mt-2 text-sm text-secondary">This submits a request for staff review. It does not delete data immediately, and records may be preserved or held under retention and legal requirements.</p><div className="mt-4 flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setConfirmDeletion(false)}>Go back</Button><Button type="button" disabled={createStepUp.busy || Boolean(createStepUp.challenge)} onClick={() => { setConfirmDeletion(false); void beginCreate(); }}>Continue to authenticator</Button></div></section></div></ModalPortal> : null}
+      {confirmDeletion ? <ModalPortal><div role="dialog" aria-modal="true" aria-labelledby="privacy-delete-title" className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"><section className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl"><h4 id="privacy-delete-title" className="text-lg font-bold">Confirm deletion request</h4><p className="mt-2 text-sm text-secondary">This submits a request for staff review. It does not delete data immediately, and records may be preserved or held under retention and legal requirements.</p><div className="mt-4 flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setConfirmDeletion(false)}>Go back</Button><Button type="button" disabled={createStepUp.busy || Boolean(createStepUp.challenge)} onClick={() => { setConfirmDeletion(false); void beginCreate(); }}>Continue</Button></div></section></div></ModalPortal> : null}
       <StepUpDialog challenge={createStepUp.challenge} busy={createStepUp.busy} error={createStepUp.error} onCancel={createStepUp.cancel} onSubmit={async (code) => (await completeCreate(code))} />
       <StepUpDialog challenge={withdrawStepUp.challenge} busy={withdrawStepUp.busy} error={withdrawStepUp.error} onCancel={withdrawStepUp.cancel} onSubmit={async (code) => (await completeWithdraw(code))} />
       {error ? <p role="alert" className="mt-3 text-sm text-red-700">{error}</p> : null}
@@ -286,7 +291,7 @@ const ScopedDataProtectionRequests = () => {
       <div className="mt-4 space-y-2">
         {requests.map((request) => (
           <button key={request.id} type="button" className="w-full rounded-lg bg-surface-container-low p-4 text-left text-sm" onClick={() => void open(request.id)}>
-            <span className="font-bold capitalize">{request.requestType} · {readable(request.state)}</span>
+            <span className="font-bold">{requestTypeLabel(request.requestType)} · {requestStateLabel(request.state)}</span>
             <span className="mt-1 block text-xs text-secondary">Submitted {new Date(request.submittedAt).toLocaleDateString('en-NG')}</span>
           </button>
         ))}
@@ -294,51 +299,49 @@ const ScopedDataProtectionRequests = () => {
       {cursor ? <Button type="button" variant="secondary" disabled={loading} onClick={() => void load(cursor)}>{loading ? 'Loading…' : 'Load more'}</Button> : null}
       {selected ? (
         <div className="mt-5 rounded-lg border border-outline-variant/20 p-4 text-sm">
-          <p className="font-bold capitalize">{selected.requestType} · {readable(selected.state)}</p>
-          <p role="status" className="mt-2 rounded-lg bg-surface-container-low p-3 text-secondary">{stateGuidance[selected.state] ?? 'Review the server result codes and record outcomes for the current state.'}</p>
+          <p className="font-bold">{requestTypeLabel(selected.requestType)} · {requestStateLabel(selected.state)}</p>
+          <p role="status" className="mt-2 rounded-lg bg-surface-container-low p-3 text-secondary">{stateGuidance[selected.state] ?? 'Review the latest status and the results below.'}</p>
           <div className="mt-2 flex flex-wrap gap-3 text-xs text-secondary">
             <span>Submitted {new Date(selected.submittedAt).toLocaleString('en-NG')}</span>
             {selected.reviewedAt ? <span>Reviewed {new Date(selected.reviewedAt).toLocaleString('en-NG')}</span> : null}
-            <span>Version {selected.version}</span>
             <button type="button" className="font-bold text-primary" onClick={() => void open(selected.id)}>Refresh request</button>
           </div>
-          <p className="mt-2 text-secondary">Requested scopes: {selected.scopes?.map(readable).join(', ') || 'See request status'}</p>
-          {selected.correctionFields?.length ? <p className="mt-1 text-secondary">Correction fields: {selected.correctionFields.map(readable).join(', ')}</p> : null}
-          {selected.resultCodes.length ? <div className="mt-2"><p className="text-xs font-bold text-secondary">Server result codes</p><div className="mt-1 flex flex-wrap gap-1">{selected.resultCodes.map((code) => <span key={code} className="rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900">{code}</span>)}</div></div> : null}
+          <p className="mt-2 text-secondary">Information included: {selected.scopes?.map(readable).join(', ') || 'See request status'}</p>
+          {selected.correctionFields?.length ? <p className="mt-1 text-secondary">Details to correct: {selected.correctionFields.map(readable).join(', ')}</p> : null}
+          {selected.resultCodes.length ? <p className="mt-2 text-sm text-secondary">Some items need attention. See the record summary below.</p> : null}
           {selected.completedAt ? <p className="mt-2 text-secondary">Last completed {new Date(selected.completedAt).toLocaleDateString('en-NG')}; individual records may have separate outcomes.</p> : null}
           {['partially_blocked', 'waiting_for_policy', 'failed'].includes(selected.state) ? (
-            <p role="status" className="mt-2 rounded-lg bg-amber-50 p-3 text-amber-900">Some work may be pending, blocked or preserved under retention and legal-hold rules. Review the server outcomes below.</p>
+            <p role="status" className="mt-2 rounded-lg bg-amber-50 p-3 text-amber-900">Some work may be pending, blocked or preserved under retention and legal-hold rules. Review the results below.</p>
           ) : null}
           {selected.requestType === 'access' ? (
             <div className="mt-3">
               <Button type="button" variant="secondary" disabled={downloading} onClick={() => void downloadExport(selected.id)}>
                 {downloading ? 'Downloading…' : 'Download access export'}
               </Button>
-              <p className="mt-1 text-xs text-secondary">The server permits only an available, unexpired export for this profile.</p>
+              <p className="mt-1 text-xs text-secondary">You can download this file only while it is available and has not expired.</p>
             </div>
           ) : null}
-          {canWithdraw ? <div className="mt-3 rounded-lg border border-outline-variant/20 p-3"><p className="text-xs text-secondary">You can withdraw this request before it is queued or processing. The server checks the current request version.</p><Button type="button" variant="secondary" className="mt-2" disabled={withdrawStepUp.busy || Boolean(withdrawStepUp.challenge)} onClick={() => void beginWithdraw()}>Withdraw with authenticator</Button>{withdrawStepUp.error ? <p role="alert" className="mt-2 text-xs text-error">{withdrawStepUp.error}</p> : null}</div> : null}
+          {canWithdraw ? <div className="mt-3 rounded-lg border border-outline-variant/20 p-3"><p className="text-xs text-secondary">You can withdraw this request before work begins. Its latest status will be checked before it is withdrawn.</p><Button type="button" variant="secondary" className="mt-2" disabled={withdrawStepUp.busy || Boolean(withdrawStepUp.challenge)} onClick={() => void beginWithdraw()}>Withdraw after confirming with your authenticator app</Button>{withdrawStepUp.error ? <p role="alert" className="mt-2 text-xs text-error">{withdrawStepUp.error}</p> : null}</div> : null}
           <div className="mt-4 border-t border-outline-variant/20 pt-4">
             <h4 className="font-bold">Request history</h4>
             {historyError ? <p role="alert" className="mt-2 text-red-700">{historyError}</p> : null}
             {historyLoading && !history.length ? <p className="mt-2 text-secondary">Loading history…</p> : null}
-            {!historyLoading && !historyError && !history.length ? <p className="mt-2 text-secondary">No history events returned.</p> : null}
+            {!historyLoading && !historyError && !history.length ? <p className="mt-2 text-secondary">No updates are available yet.</p> : null}
             <ol className="mt-2 space-y-2">{history.map((event, index) => <li key={String(event.id ?? index)} className="rounded-lg bg-surface-container-low p-3">{serverFields(event)}</li>)}</ol>
-            {historyCursor ? <Button type="button" variant="secondary" disabled={historyLoading} onClick={() => void loadHistory(selected.id, historyCursor)}>{historyLoading ? 'Loading…' : 'Load more history'}</Button> : null}
+            {historyCursor ? <Button type="button" variant="secondary" disabled={historyLoading} onClick={() => void loadHistory(selected.id, historyCursor)}>{historyLoading ? 'Loading…' : 'Load earlier updates'}</Button> : null}
           </div>
           <div className="mt-4 border-t border-outline-variant/20 pt-4">
-            <div className="flex items-center justify-between gap-2"><h4 className="font-bold">Execution and record outcomes</h4><button type="button" className="text-xs font-bold text-primary" disabled={executionLoading} onClick={() => void loadExecution(selected.id)}>Refresh</button></div>
+            <div className="flex items-center justify-between gap-2"><h4 className="font-bold">Request progress and results</h4><button type="button" className="text-xs font-bold text-primary" disabled={executionLoading} onClick={() => void loadExecution(selected.id)}>Refresh</button></div>
             {executionError ? <p role="alert" className="mt-2 text-red-700">{executionError}</p> : null}
-            {executionLoading ? <p className="mt-2 text-secondary">Loading execution status…</p> : null}
+            {executionLoading ? <p className="mt-2 text-secondary">Loading progress…</p> : null}
             {!executionLoading && !executionError ? execution ? <div className="mt-2 space-y-3 rounded-lg bg-surface-container-low p-3">
-              <p className="font-bold capitalize">{readable(execution.state)} · Version {execution.version} · Completed {execution.completedAt ? new Date(execution.completedAt).toLocaleString('en-NG') : 'not completed'}</p>
-              {execution.job ? <div><p className="font-semibold capitalize">Job {readable(execution.job.state)} · {execution.job.attempts} attempts</p><p className="mt-1 text-xs text-secondary">{execution.job.progress.discovered} discovered · {execution.job.progress.completed} completed · {execution.job.progress.preserved} preserved · {execution.job.progress.blocked} blocked · {execution.job.progress.processing} processing</p><p className="mt-1 text-xs text-secondary">Due {execution.job.dueAt ? new Date(execution.job.dueAt).toLocaleString('en-NG') : 'not scheduled'} · Job completed {execution.job.completedAt ? new Date(execution.job.completedAt).toLocaleString('en-NG') : 'not completed'}</p>{execution.job.lastErrorCode ? <p className="mt-1 text-xs text-error">Last error: {execution.job.lastErrorCode}</p> : null}{execution.job.resultCodes.length ? <p className="mt-1 text-xs text-secondary">Job result codes: {execution.job.resultCodes.join(', ')}</p> : null}</div> : <p className="text-xs text-secondary">No execution job returned.</p>}
-              {execution.deletion ? <div><h5 className="font-bold">Deletion outcome groups</h5><p className="mt-1 text-xs text-secondary">{execution.deletion.counts.discovered} discovered · {execution.deletion.counts.completed} completed · {execution.deletion.counts.preserved} preserved · {execution.deletion.counts.blocked} blocked · {execution.deletion.counts.held} held · {execution.deletion.counts.eligible} eligible · {execution.deletion.counts.processing} processing</p><div className="mt-2 space-y-2">{execution.deletion.outcomes.map((outcome, index) => <div key={`${outcome.recordKind}:${outcome.category}:${outcome.state}:${outcome.reasonCode}:${index}`} className="rounded bg-white p-3 text-xs"><p className="font-bold capitalize">{readable(outcome.recordKind)} · {readable(outcome.category)} · {readable(outcome.state)} · {outcome.count} records</p><p className="mt-1 text-secondary">Reason: {outcome.reasonCode} · Proposed action: {readable(outcome.proposedAction)}</p></div>)}</div>{!execution.deletion.outcomes.length ? <p className="mt-2 text-xs text-secondary">No outcome groups returned yet.</p> : null}</div> : null}
-              {execution.export !== null && execution.export !== undefined ? <div><p className="font-bold">Access export</p><p className="mt-1 text-xs text-secondary">An export record was returned. The current handoff does not define its status fields, so this screen does not infer whether it is ready or downloadable.</p></div> : <p className="text-xs text-secondary">No access export record was returned.</p>}
-              {execution.resultCodes.length ? <p className="text-xs text-secondary">Result codes: {execution.resultCodes.join(', ')}</p> : null}
-            </div> : <p className="mt-2 text-secondary">No execution record returned.</p> : null}
-            <p className="mt-2 text-xs text-secondary">The server groups outcomes by record kind, category, state and reason; it does not return individual record IDs. Held and preserved counts reflect retention or legal-hold decisions only as returned.</p>
-            {executionJobState && ['queued', 'processing', 'waiting_for_policy'].includes(executionJobState) && executionPollCount.current >= 12 ? <p className="mt-2 text-xs text-amber-800">Automatic refresh stopped after 12 checks. Use Refresh to check the latest state.</p> : null}
+              <p className="font-bold">{requestStateLabel(execution.state)} · {execution.completedAt ? `Completed ${new Date(execution.completedAt).toLocaleString('en-NG')}` : 'Not completed yet'}</p>
+              {execution.job ? <div><p className="font-semibold">Progress: {requestStateLabel(execution.job.state)}</p><p className="mt-1 text-xs text-secondary">{execution.job.progress.discovered} records found · {execution.job.progress.completed} completed · {execution.job.progress.preserved} kept · {execution.job.progress.blocked} need review · {execution.job.progress.processing} in progress</p><p className="mt-1 text-xs text-secondary">Expected by {execution.job.dueAt ? new Date(execution.job.dueAt).toLocaleString('en-NG') : 'not scheduled'} · Completed {execution.job.completedAt ? new Date(execution.job.completedAt).toLocaleString('en-NG') : 'not complete'}</p></div> : <p className="text-xs text-secondary">Progress details are not available yet.</p>}
+              {execution.deletion ? <div><h5 className="font-bold">Record update summary</h5><p className="mt-1 text-xs text-secondary">{execution.deletion.counts.discovered} found · {execution.deletion.counts.completed} updated · {execution.deletion.counts.preserved} kept · {execution.deletion.counts.blocked} need review · {execution.deletion.counts.held} protected · {execution.deletion.counts.eligible} eligible · {execution.deletion.counts.processing} in progress</p><div className="mt-2 space-y-2">{execution.deletion.outcomes.map((outcome, index) => <div key={`${outcome.recordKind}:${outcome.category}:${outcome.state}:${index}`} className="rounded bg-white p-3 text-xs"><p className="font-bold capitalize">{readable(outcome.recordKind)} · {readable(outcome.category)} · {readable(outcome.state)} · {outcome.count} records</p><p className="mt-1 text-secondary">Next step: {readable(outcome.proposedAction)}</p></div>)}</div>{!execution.deletion.outcomes.length ? <p className="mt-2 text-xs text-secondary">No record updates are available yet.</p> : null}</div> : null}
+              {execution.export !== null && execution.export !== undefined ? <div><p className="font-bold">Access download</p><p className="mt-1 text-xs text-secondary">Download details are not available right now. Refresh this request or contact support.</p></div> : <p className="text-xs text-secondary">No access download is available.</p>}
+            </div> : <p className="mt-2 text-secondary">Progress details are not available yet.</p> : null}
+            <p className="mt-2 text-xs text-secondary">This summary does not list individual records. Some information may be kept for legal or record-keeping reasons.</p>
+            {executionJobState && ['queued', 'processing', 'waiting_for_policy'].includes(executionJobState) && executionPollCount.current >= 12 ? <p className="mt-2 text-xs text-amber-800">Automatic updates have paused. Refresh to check the latest progress.</p> : null}
           </div>
         </div>
       ) : null}

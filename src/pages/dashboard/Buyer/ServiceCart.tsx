@@ -13,7 +13,8 @@ import { ApiRequestError } from '../../../lib/axios';
 import { cartService } from '../../../services/cartService';
 import { profileService } from '../../../services/profileService';
 import type { CartCheckoutDetail, CartEligibilityResponse, CartItemResponse } from '../../../types';
-import { cartItemTypeLabel, formatNgn } from '../../../utils/cartFormatters';
+import { cartItemTypeLabel, checkoutStatusLabel, formatNgn } from '../../../utils/cartFormatters';
+import { apiErrorMessage } from '../../../utils/apiErrorMessage';
 import { checkoutHasReference, checkoutHasUnresolvedProviderOutcome, checkoutNeedsReconciliation, isUnknownCheckoutInitialization } from '../../../utils/cartCheckoutRecovery';
 
 interface InvalidCartItem {
@@ -144,7 +145,7 @@ const ServiceCart = () => {
       await removeItem(item.id);
       toast.success('Item removed from cart.');
     } catch (raw) {
-      toast.error(raw instanceof Error ? raw.message : 'Unable to remove cart item.');
+      toast.error(apiErrorMessage(raw, 'Could not remove this item.'));
       if (raw instanceof ApiRequestError && raw.status === 409) void refreshCart();
     }
   };
@@ -155,7 +156,7 @@ const ServiceCart = () => {
       setInvalidItems([]);
       toast.success('Cart cleared.');
     } catch (raw) {
-      toast.error(raw instanceof Error ? raw.message : 'Unable to clear cart.');
+      toast.error(apiErrorMessage(raw, 'Could not clear your cart.'));
       if (raw instanceof ApiRequestError && raw.status === 409) void refreshCart();
     }
   };
@@ -213,7 +214,7 @@ const ServiceCart = () => {
       });
       if (!started && checkoutStepUp.error) toast.error(checkoutStepUp.error);
     } catch (raw) {
-      toast.error(raw instanceof Error ? raw.message : 'Unable to initialize cart checkout.');
+      toast.error(apiErrorMessage(raw, 'Could not start checkout.'));
     } finally {
       setCheckingOut(false);
     }
@@ -229,7 +230,7 @@ const ServiceCart = () => {
       sessionStorage.setItem(checkoutUnknownKey(activeProfile?.id ?? ''), '1');
       if (activeProfile?.id && response.reference) sessionStorage.setItem(checkoutUnknownReferenceKey(activeProfile.id), response.reference);
       setRecoveryRequired(true);
-      setRecoveryError('The provider initialization result is unresolved. Do not start another checkout. Refresh checkout status or request support.');
+      setRecoveryError('We could not confirm whether payment started. Do not try again yet. Refresh the checkout status or contact support.');
       void inspectCheckouts();
       return true;
     }
@@ -243,13 +244,13 @@ const ServiceCart = () => {
     if (!redirect) {
       setRecoveryRequired(true);
       setRecoveryReviewed(false);
-      setRecoveryError('Checkout was created, but no provider URL was returned. Review checkout history before taking another action.');
+      setRecoveryError('Your checkout is ready, but we could not open the payment page. Review your checkout history before doing anything else.');
       void inspectCheckouts();
       return false;
     }
     if (!/^https:\/\//i.test(redirect)) {
       setRecoveryRequired(true);
-      setRecoveryError('The payment provider URL was invalid. Review the existing checkout before continuing.');
+      setRecoveryError('We could not open the payment page. Review your existing checkout before continuing.');
       return false;
     }
     sessionStorage.removeItem(checkoutAttemptKey(activeProfile!.id));
@@ -266,15 +267,15 @@ const ServiceCart = () => {
             <div className="mt-2"><Link className="font-bold underline" to="/dashboard/buyer/cart-checkouts">Open checkout history</Link></div>
           </div>
         ) : null}
-        {checkoutOutcomeUnknown ? <section role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-950"><h3 className="font-bold">Provider outcome unresolved</h3><p className="mt-2">The backend recorded an unknown provider initialization result. No new checkout attempt will be issued and this is not treated as a payment failure. Refresh checkout history or open a returned checkout to review its status. If it remains unresolved, contact support with the checkout reference and{checkoutRequestId ? ` request ID ${checkoutRequestId}` : ' the request ID shown by the server'}.</p><div className="mt-3 flex flex-wrap gap-3"><Button type="button" variant="secondary" disabled={checkingOut} onClick={() => void inspectCheckouts()}>Refresh checkout state</Button><Link className="font-bold underline" to="/dashboard/buyer/cart-checkouts">Open checkout history</Link></div>{checkouts.filter((checkout) => checkout.initializationState === 'outcome_unknown').map((checkout) => <Link key={checkout.checkoutId} className="mt-3 block font-bold underline" to={`/dashboard/buyer/cart-checkouts/${encodeURIComponent(checkout.checkoutId)}`}>Review checkout {checkout.checkoutId}{checkout.paymentReference ? ` · ${checkout.paymentReference}` : ''}</Link>)}</section> : null}
+        {checkoutOutcomeUnknown ? <section role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-950"><h3 className="font-bold">We are checking this payment</h3><p className="mt-2">We could not confirm whether checkout started. Do not pay again yet. Refresh your checkout history. If the status is still unclear, contact support and share the payment reference{checkoutRequestId ? ` ${checkoutRequestId}` : ''}.</p><div className="mt-3 flex flex-wrap gap-3"><Button type="button" variant="secondary" disabled={checkingOut} onClick={() => void inspectCheckouts()}>Refresh checkout status</Button><Link className="font-bold underline" to="/dashboard/buyer/cart-checkouts">Open checkout history</Link></div>{checkouts.filter((checkout) => checkout.initializationState === 'outcome_unknown').map((checkout) => <Link key={checkout.checkoutId} className="mt-3 block font-bold underline" to={`/dashboard/buyer/cart-checkouts/${encodeURIComponent(checkout.checkoutId)}`}>{checkout.paymentReference ? `Payment reference ${checkout.paymentReference}` : 'Payment status needs review'}</Link>)}</section> : null}
         {recoveryRequired && !checkoutOutcomeUnknown ? <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Previous checkout result needs review</h3><Button type="button" variant="secondary" disabled={checkingOut || checkoutStepUp.busy} onClick={() => void inspectCheckouts()}>Inspect checkout state</Button></div>
-          <p className="mt-2">The last initialization request may have created a pending checkout before the connection failed. No new payment request will be sent until you inspect the latest checkout records and explicitly authorize a recovery attempt.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Your last payment attempt needs a status check</h3><Button type="button" variant="secondary" disabled={checkingOut || checkoutStepUp.busy} onClick={() => void inspectCheckouts()}>Check latest checkout status</Button></div>
+          <p className="mt-2">Your last attempt may have started a payment before the connection was interrupted. We will not try again until you check the latest status and confirm that you want to start another attempt.</p>
           {recoveryError ? <p role="alert" className="mt-2 text-error">{recoveryError}</p> : null}
           {recoveryReviewed ? <>
-            {checkouts.length ? <div className="mt-3 space-y-2">{checkouts.slice(0, 5).map((checkout) => <div key={checkout.checkoutId} className="rounded-lg bg-white p-3"><p className="font-bold">{checkout.status.replaceAll('_', ' ')} · {formatNgn(checkout.totalAmount)}</p><p className="mt-1 text-xs text-secondary">Checkout {checkout.checkoutId}{checkout.paymentReference ? ` · Reference ${checkout.paymentReference}` : ''}</p><p className="mt-1 text-xs text-secondary">{checkout.items.map((item) => `${item.type.replaceAll('_', ' ')}: ${item.status.replaceAll('_', ' ')}`).join(' · ')}</p><Link className="mt-2 inline-block text-xs font-bold text-primary underline" to={`/dashboard/buyer/cart-checkouts/${encodeURIComponent(checkout.checkoutId)}`}>Review this checkout</Link></div>)}</div> : <p className="mt-3">No recent checkout record was returned. The backend does not guarantee exactly-once initialization; verify again before authorizing another attempt.</p>}
-            <label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={recoveryAcknowledged} onChange={(event) => setRecoveryAcknowledged(event.target.checked)} /><span>I reviewed the returned checkout state and understand another attempt may create a separate provider initialization.</span></label>
-          </> : <p className="mt-3">Checkout history must load successfully before recovery is available.</p>}
+            {checkouts.length ? <div className="mt-3 space-y-2">{checkouts.slice(0, 5).map((checkout) => <div key={checkout.checkoutId} className="rounded-lg bg-white p-3"><p className="font-bold">{checkoutStatusLabel(checkout.status)} · {formatNgn(checkout.totalAmount)}</p><p className="mt-1 text-xs text-secondary">{checkout.paymentReference ? `Payment reference ${checkout.paymentReference}` : 'Payment reference unavailable'}</p><p className="mt-1 text-xs text-secondary">{checkout.items.map((item) => `${cartItemTypeLabel(item.type)}: ${checkoutStatusLabel(item.status)}`).join(' · ')}</p><Link className="mt-2 inline-block text-xs font-bold text-primary underline" to={`/dashboard/buyer/cart-checkouts/${encodeURIComponent(checkout.checkoutId)}`}>Review this checkout</Link></div>)}</div> : <p className="mt-3">No recent checkout is available yet. Check again before trying another payment.</p>}
+            <label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={recoveryAcknowledged} onChange={(event) => setRecoveryAcknowledged(event.target.checked)} /><span>I checked the latest checkout status and understand another payment may create a separate charge.</span></label>
+          </> : <p className="mt-3">Load your checkout history before trying again.</p>}
         </section> : null}
         {invalidItems.length ? (
           <section className="rounded-xl border border-red-200 bg-red-50 p-4">
@@ -304,7 +305,7 @@ const ServiceCart = () => {
                 <article key={item.id} className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-widest text-secondary">{cartItemTypeLabel(item.itemType)}</p>
-                    <h4 className="mt-1 font-bold">{item.description || item.resourceId}</h4>
+                    <h4 className="mt-1 font-bold">{item.description || 'Item details unavailable'}</h4>
                     <p className="mt-1 text-xs text-secondary">
                       Quantity {item.quantity} - Unit {formatNgn(item.unitAmount)}
                     </p>
@@ -329,23 +330,23 @@ const ServiceCart = () => {
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-secondary">Subtotal</p>
             <p className="mt-1 text-3xl font-black">{formatNgn(cart?.subtotal ?? 0)}</p>
-            <p className="mt-1 text-xs text-secondary">The backend recalculates checkout totals and item eligibility when you authorize payment.</p>
-            {serverTotal !== null ? <p role="status" className="mt-2 text-xs font-semibold text-primary">Last server-confirmed total: {formatNgn(serverTotal)} NGN</p> : null}
+            <p className="mt-1 text-xs text-secondary">We will check the latest total and confirm each item is still available before payment.</p>
+            {serverTotal !== null ? <p role="status" className="mt-2 text-xs font-semibold text-primary">Latest confirmed total: {formatNgn(serverTotal)} NGN</p> : null}
           </div>
           <div className="flex w-full flex-col gap-3 sm:w-auto sm:min-w-80">
-            {!isAuthenticated ? <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><p>Sign in with a Buyer profile to continue to checkout. Guest checkout is not available.</p><Link className="mt-2 inline-block font-bold underline" to="/login-to-purchase" state={{ redirectTo: '/dashboard/buyer/cart' }}>Sign in as a Buyer</Link></div> : !isBuyer ? <p className="text-xs text-amber-800">Select an authorized Buyer profile to continue to checkout.</p> : <p className="text-xs text-secondary">Current profile: {activeProfile?.name} · {activeProfile?.verification?.status ?? 'verification status not returned'}; final purchase eligibility is checked by the backend.</p>}
-            {eligibilityProblems.length ? <div className="rounded-lg bg-error-container p-3 text-xs text-on-error-container"><strong>Resolve these eligibility issues:</strong><ul className="mt-1 list-disc pl-5">{eligibilityProblems.map(({ item, message }) => <li key={item.id}>{item.description || item.resourceId}: {message}</li>)}</ul></div> : null}
+            {!isAuthenticated ? <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><p>Sign in with a Buyer profile to continue to checkout. Guest checkout is not available.</p><Link className="mt-2 inline-block font-bold underline" to="/login-to-purchase" state={{ redirectTo: '/dashboard/buyer/cart' }}>Sign in as a Buyer</Link></div> : !isBuyer ? <p className="text-xs text-amber-800">Select an authorized Buyer profile to continue to checkout.</p> : <p className="text-xs text-secondary">Current profile: {activeProfile?.name} · {activeProfile?.verification?.status ?? 'verification status not provided'}; your purchase eligibility is checked before checkout.</p>}
+            {eligibilityProblems.length ? <div className="rounded-lg bg-error-container p-3 text-xs text-on-error-container"><strong>Review these items before checkout:</strong><ul className="mt-1 list-disc pl-5">{eligibilityProblems.map(({ item, message }) => <li key={item.id}>{item.description || 'Service details unavailable'}: {message}</li>)}</ul></div> : null}
             {paidTourItems.length ? <p role="alert" className="text-xs text-error">Paid/live tour purchase is not enabled in this checkout flow. Remove the affected cart item to continue.</p> : null}
             <div className="flex flex-wrap gap-3 sm:justify-end">
             <Button type="button" variant="secondary" disabled={locked || checkingOut || Boolean(checkoutStepUp.challenge) || !cart?.items.length} onClick={() => void handleClear()}>
               Clear cart
             </Button>
             <Button type="button" disabled={!isBuyer || !cart?.items.length || locked || checkoutOutcomeUnknown || checkingOut || checkoutStepUp.busy || Boolean(checkoutStepUp.challenge) || eligibilityLoading || !eligibilityComplete || Boolean(eligibilityProblems.length) || Boolean(paidTourItems.length) || (recoveryRequired && (!recoveryReviewed || !recoveryAcknowledged))} onClick={() => void handleCheckout()}>
-              {checkoutOutcomeUnknown ? 'Checkout unavailable while outcome is unresolved' : checkingOut || checkoutStepUp.busy ? 'Preparing secure checkout…' : recoveryRequired ? 'Authorize a new checkout attempt' : 'Continue to secure checkout'}
+              {checkoutOutcomeUnknown ? 'Confirm payment status first' : checkingOut || checkoutStepUp.busy ? 'Preparing secure checkout…' : recoveryRequired ? 'Start a new payment attempt' : 'Continue to secure checkout'}
             </Button>
             </div>
             {checkoutStepUp.error ? <p role="alert" className="text-xs text-error">{checkoutStepUp.error}</p> : null}
-            <p className="text-xs text-secondary">Checkout initialization uses a TOTP-bound JSON request. The backend's outcome_unknown state stays locked until current checkout/provider status or support resolves it.</p>
+            <p className="text-xs text-secondary">We are still checking this payment. Do not pay again until its status is confirmed. Refresh checkout history or contact support.</p>
           </div>
         </section>
         <Button type="button" variant="ghost" onClick={() => navigate('/properties')}>
@@ -363,7 +364,7 @@ const ServiceCart = () => {
             <p className="text-xs font-bold uppercase tracking-widest text-secondary">Service Cart</p>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-primary sm:text-4xl">Service Cart</h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-on-surface-variant">
-              Review optional service purchases. The server may initialize separate payment parts for different recipients.
+              Review optional service purchases. Your purchase may be split into separate payments for different recipients.
             </p>
           </div>
           {content}
@@ -375,7 +376,7 @@ const ServiceCart = () => {
   return (
     <BuyerPortalLayout
       pageTitle="Service Cart"
-      pageSubtitle="Review optional service purchases and their server-created payment parts."
+      pageSubtitle="Review optional service purchases and their separate payment statuses."
       topbarRight={<Link className="rounded-lg bg-surface-container-low px-4 py-2 text-sm font-bold" to="/dashboard/buyer/cart-checkouts">Checkout history</Link>}
     >
       {content}

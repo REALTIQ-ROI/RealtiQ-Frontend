@@ -114,7 +114,7 @@ const savedCanonicalValue = (fields: Record<string, unknown>, key: string): stri
     return `${String(pin.lat ?? '—')}, ${String(pin.lng ?? '—')}`;
   }
   if (Array.isArray(value)) return value.map(String).join(', ') || 'Empty array (explicit)';
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : 'Returned value';
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : 'Current value';
 };
 
 // An empty control is unanswered. Zero and false are explicit answers, never defaults.
@@ -369,7 +369,7 @@ const PropertyForm = ({
     }
 
     if (Object.entries(locationLabels).some(([level, label]) => Boolean(label?.trim()) && !locationSelection[level as LocationSuggestionLevel])) {
-      setErrors((current) => ({ ...current, locationDirectory: 'Choose each entered location from current suggestions. A typed name is not a valid location ID.' }));
+      setErrors((current) => ({ ...current, locationDirectory: 'Choose each place from the suggestions. Typing a name alone does not select it.' }));
       return;
     }
     if (mode === 'edit' && ['state', 'lga', 'area'].some((level) => Object.prototype.hasOwnProperty.call(initialCanonical ?? {}, level) && initialCanonical?.[level] !== null && initialCanonical?.[level] !== '' && !locationSelection[level as LocationSuggestionLevel])) {
@@ -424,7 +424,7 @@ const PropertyForm = ({
     const oldStandardPathKeys = ['streetAddress', 'houseNumber'];
     if (mode === 'edit' && initialCanonical?.gatedEstate !== undefined && gatedEstate !== '' && initialCanonical.gatedEstate !== (gatedEstate === 'true')) {
       const fieldsToClear = gatedEstate === 'true' ? oldStandardPathKeys : oldEstatePathKeys;
-      if (fieldsToClear.some(hasCanonicalValue)) canonicalErrors.gatedEstate = 'Changing the address path would leave saved values in the other path. No reset operation is documented for those fields.';
+      if (fieldsToClear.some(hasCanonicalValue)) canonicalErrors.gatedEstate = 'Changing the address type would leave saved details in the other address. Keep those details or restore the address before continuing.';
     }
     for (const level of ['state', 'lga', 'area'] as const) {
       const selected = resolvedLocations[level];
@@ -434,7 +434,7 @@ const PropertyForm = ({
       canonicalDraft.estateName = resolvedLocations.estate.name;
     }
     if (mode === 'edit' && loadingVehicleAccess === 'false' && hasCanonicalValue('loadingVehicleAccessType')) {
-      canonicalErrors.loadingVehicleAccess = 'The saved loading access type cannot be cleared because no reset operation is documented.';
+      canonicalErrors.loadingVehicleAccess = 'The saved loading access type cannot be cleared here. Keep it or choose another supported value.';
     }
     for (const [key, value] of Object.entries(canonicalInputs)) {
       const currentValue = initialCanonical?.[key];
@@ -445,29 +445,29 @@ const PropertyForm = ({
         String(currentValue) === value
       ) continue;
       if (value.trim() === '' && initialCanonical?.[key] !== undefined && initialCanonical[key] !== null && initialCanonical[key] !== '') {
-        canonicalErrors[key] = 'Clearing this saved value requires a documented reset operation.';
+        canonicalErrors[key] = 'This saved detail cannot be cleared here. Keep it or choose another supported value.';
         continue;
       }
       if (value.trim() === '') continue;
       const definition = canonicalFieldDefinitions.find((field) => field.key === key);
       const parsed = definition ? parseCanonicalInput(definition, value) : null;
-      if (!parsed || !parsed.ok) canonicalErrors[key] = parsed && !parsed.ok ? parsed.error : 'This canonical field is not configured for editing.';
+      if (!parsed || !parsed.ok) canonicalErrors[key] = parsed && !parsed.ok ? parsed.error : 'This detail cannot be changed here right now.';
       else canonicalDraft[key] = parsed.value;
     }
     if (accessRoadTouched) {
       const definition = canonicalFieldDefinitions.find((field) => field.key === 'accessRoadConditions');
-      if (!accessRoadConditions.length) canonicalErrors.accessRoadConditions = 'Choose at least one access road condition. Clearing the last saved condition requires a reset operation that is not documented.';
-      else if (!definition?.options || accessRoadConditions.some((item) => !definition.options?.includes(item))) canonicalErrors.accessRoadConditions = 'Choose only documented access road conditions.';
+      if (!accessRoadConditions.length) canonicalErrors.accessRoadConditions = 'Choose at least one access road condition. Keep a saved condition or choose another one before continuing.';
+      else if (!definition?.options || accessRoadConditions.some((item) => !definition.options?.includes(item))) canonicalErrors.accessRoadConditions = 'Choose an access road condition from the available choices.';
       else canonicalDraft.accessRoadConditions = [...accessRoadConditions];
     }
     if (Boolean(coordinatesLat.trim()) !== Boolean(coordinatesLng.trim())) canonicalErrors.projectPin = 'Enter both coordinates to set a map pin.';
     const hasSavedPin = hasCanonicalValue('projectPin') || Boolean(initialData?.coordinates);
     const pinResetRequested = canonicalMutationDrafts.some((draft) => draft.field === 'projectPin' && draft.operation !== 'set');
-    if (mode === 'edit' && hasSavedPin && !coordinatesLat.trim() && !coordinatesLng.trim() && !pinResetRequested) canonicalErrors.projectPin = 'The saved map pin cannot be cleared through empty coordinates. Choose an allowed unset/null operation from the canonical field editor.';
+    if (mode === 'edit' && hasSavedPin && !coordinatesLat.trim() && !coordinatesLng.trim() && !pinResetRequested) canonicalErrors.projectPin = 'Leaving both coordinates blank will not remove the saved map pin. Enter a new location or keep the current pin.';
     if (internalFloorArea.trim() !== '') {
       const definition = canonicalFieldDefinitions.find((field) => field.key === 'internalFloorArea');
       const parsed = definition ? parseCanonicalInput(definition, internalFloorArea) : null;
-      if (!parsed || !parsed.ok) canonicalErrors.internalFloorArea = parsed && !parsed.ok ? parsed.error : 'The current field dictionary does not expose internal floor area.';
+      if (!parsed || !parsed.ok) canonicalErrors.internalFloorArea = parsed && !parsed.ok ? parsed.error : 'Floor area is not available for this property type right now.';
       else canonicalDraft.internalFloorArea = parsed.value;
     }
     const baselineValue = (key: string, fallback: unknown): unknown =>
@@ -483,31 +483,31 @@ const PropertyForm = ({
     if (currency) {
       const definition = canonicalFieldDefinitions.find((field) => field.key === 'currency');
       const parsed = definition ? parseCanonicalInput(definition, currency) : null;
-      if (!parsed || !parsed.ok) canonicalErrors.currency = parsed && !parsed.ok ? parsed.error : 'Choose a currency from the current field dictionary.';
+      if (!parsed || !parsed.ok) canonicalErrors.currency = parsed && !parsed.ok ? parsed.error : 'Choose one of the available currencies.';
       else if (parsed.value !== baselineValue('currency', initialData?.currency)) canonicalDraft.currency = parsed.value;
     }
     if (!priceOnApplication && price.trim() !== '') {
       const definition = canonicalFieldDefinitions.find((field) => field.key === 'askingPrice');
       const parsed = definition ? parseCanonicalInput(definition, price) : null;
-      if (!parsed || !parsed.ok) canonicalErrors.price = parsed && !parsed.ok ? parsed.error : 'Asking price is unavailable in the current field dictionary.';
+      if (!parsed || !parsed.ok) canonicalErrors.price = parsed && !parsed.ok ? parsed.error : 'Price details are unavailable for this property right now.';
       else if (parsed.value !== baselineValue('askingPrice', initialData?.price)) canonicalDraft.askingPrice = parsed.value;
     }
     if (secondAskingPrice.trim() !== '') {
       const definition = canonicalFieldDefinitions.find((field) => field.key === 'secondAskingPrice');
       const parsed = definition ? parseCanonicalInput(definition, secondAskingPrice) : null;
-      if (!parsed || !parsed.ok) canonicalErrors.secondAskingPrice = parsed && !parsed.ok ? parsed.error : 'The optional alternate price is unavailable in the current field dictionary.';
+      if (!parsed || !parsed.ok) canonicalErrors.secondAskingPrice = parsed && !parsed.ok ? parsed.error : 'The optional second price is unavailable right now.';
       else if (mode !== 'edit' || initialCanonical?.secondAskingPrice !== parsed.value) canonicalDraft.secondAskingPrice = parsed.value;
     }
     if (priceOnApplication) canonicalDraft.priceOnApplication = true;
     else if (mode === 'edit' && initialCanonical?.priceOnApplication === true) canonicalDraft.priceOnApplication = false;
     if (paymentOptionsTouched) {
-      if (!paymentOptionField || !paymentOptionValues.length) canonicalErrors.paymentOptions = 'Payment-option choices are unavailable in the current backend dictionary.';
-      else if (paymentOptions.some((item) => !paymentOptionValues.some((option) => option.value === item))) canonicalErrors.paymentOptions = 'Choose only payment options returned by the current backend dictionary.';
-      else if (!mortgageEnabled && paymentOptions.includes('Mortgage Accepted')) canonicalErrors.paymentOptions = 'Mortgage Accepted is unavailable while the backend configuration is disabled. Clear that choice before saving.';
+      if (!paymentOptionField || !paymentOptionValues.length) canonicalErrors.paymentOptions = 'Payment options are unavailable right now. Please try again later.';
+      else if (paymentOptions.some((item) => !paymentOptionValues.some((option) => option.value === item))) canonicalErrors.paymentOptions = 'Choose payment options from the list.';
+      else if (!mortgageEnabled && paymentOptions.includes('Mortgage Accepted')) canonicalErrors.paymentOptions = 'Mortgage payments are not available yet. Remove this saved choice before saving.';
       else {
         const definition = canonicalFieldDefinitions.find((field) => field.key === 'paymentOptions');
         const parsed = definition ? parseCanonicalInput(definition, JSON.stringify(paymentOptions)) : null;
-        if (!parsed || !parsed.ok) canonicalErrors.paymentOptions = parsed && !parsed.ok ? parsed.error : 'Payment options are unavailable in the current field dictionary.';
+        if (!parsed || !parsed.ok) canonicalErrors.paymentOptions = parsed && !parsed.ok ? parsed.error : 'Payment options are unavailable right now.';
         else canonicalDraft.paymentOptions = parsed.value;
       }
     }
@@ -515,7 +515,7 @@ const PropertyForm = ({
       canonicalDraft.projectPin = { lat: Number(coordinatesLat), lng: Number(coordinatesLng) };
     }
     if (mode === 'create' && projectId) {
-      if (!canonicalUnitTypeId || !projectUnitTypes.some((unitType) => unitType.id === canonicalUnitTypeId)) canonicalErrors.canonicalUnitTypeId = unitTypesError ? 'Project unit types could not be confirmed. Retry the list request before creating this project unit.' : 'Choose a unit type returned for this project.';
+      if (!canonicalUnitTypeId || !projectUnitTypes.some((unitType) => unitType.id === canonicalUnitTypeId)) canonicalErrors.canonicalUnitTypeId = unitTypesError ? 'We couldn't load this project's unit types. Refresh the list before creating a unit.' : 'Choose one of this project’s available unit types.';
       if (!unitNumber.trim()) canonicalErrors.unitNumber = 'Enter a unique unit number for this project.';
       else canonicalDraft.unitIdentifier = unitNumber.trim();
     }
@@ -526,7 +526,7 @@ const PropertyForm = ({
     const canonicalFields = serializeCanonicalChanges(initialCanonical, canonicalDraft);
     let canonicalFieldMutations: CreatePropertyPayload['canonicalFieldMutations'] = [];
     if (canonicalMutationDrafts.length) {
-      if (!dictionary) { setErrors({ canonicalFields: 'Canonical field policy is unavailable. Refresh and retry.' }); return; }
+      if (!dictionary) { setErrors({ canonicalFields: 'Property detail choices are unavailable. Refresh the form and try again.' }); return; }
       const serialized = serializeCanonicalMutationDrafts(canonicalMutationDrafts, canonicalFieldDefinitions, 'property');
       if (Object.keys(serialized.errors).length) { setErrors(serialized.errors); return; }
       if (mode === 'edit') canonicalFieldMutations = serialized.mutations;
@@ -535,14 +535,14 @@ const PropertyForm = ({
     if (mode === 'edit' && priceOnApplication && (Object.prototype.hasOwnProperty.call(initialCanonical ?? {}, 'askingPrice') || typeof initialData?.price === 'number')) {
       const askingPriceField = dictionary ? reconcileCanonicalFieldRegistry(dictionary).find((field) => field.key === 'askingPrice') : undefined;
       if (!askingPriceField || !canonicalMutationAllowed(askingPriceField, 'property', 'unset')) {
-        setErrors({ askingPrice: 'The current field contract does not allow the existing asking price to be cleared. Price on application cannot be saved until the backend exposes that operation.' });
+        setErrors({ askingPrice: 'We could not save this listing as Price on Application because the current asking price could not be cleared. Remove the saved amount or contact support.' });
         return;
       }
       canonicalFieldMutations = [...canonicalFieldMutations, { field: 'askingPrice', operation: 'unset' }];
     }
     const duplicateCanonicalField = canonicalFieldMutations.find((mutation) => Object.prototype.hasOwnProperty.call(canonicalFields, mutation.field));
     if (duplicateCanonicalField) {
-      setErrors({ canonicalFields: `${duplicateCanonicalField.field} is already changed in the main form. Remove its duplicate entry from Additional canonical property fields.` });
+      setErrors({ canonicalFields: `${duplicateCanonicalField.field} is already changed above. Remove the duplicate entry from Additional property details.` });
       return;
     }
 
@@ -610,10 +610,10 @@ const PropertyForm = ({
       return;
     }
     if (mode === 'create' && dictionaryLoading) { setErrors({ dictionary: 'Wait for the current property vocabulary to load before creating a listing.' }); return; }
-    if (submittingForReview && !category) canonicalErrors.category = 'Choose a current property category from the field dictionary.';
-    if (category && !categoryOptions.some((option) => option.value === category)) canonicalErrors.category = 'Choose a category from the current backend dictionary.';
-    if (submittingForReview && !propertyType) canonicalErrors.propertyType = 'Choose a property type in the selected category from the current backend dictionary.';
-    if (propertyType && !propertyTypeOptions.some((option) => option.value === propertyType)) canonicalErrors.propertyType = 'Choose a property type in the selected category from the current backend dictionary.';
+    if (submittingForReview && !category) canonicalErrors.category = 'Choose an available property category.';
+    if (category && !categoryOptions.some((option) => option.value === category)) canonicalErrors.category = 'Choose a category from the available options.';
+    if (submittingForReview && !propertyType) canonicalErrors.propertyType = 'Choose a property type from the selected category.';
+    if (propertyType && !propertyTypeOptions.some((option) => option.value === propertyType)) canonicalErrors.propertyType = 'Choose a property type from the selected category.';
     if (submittingForReview && dictionary && dictionary.fields.some((field) => field.key === 'buildStage' && field.requiredness === 'required') && !completionStage) canonicalErrors.buildStage = 'Choose a build stage.';
     if (!priceOnApplication && price.trim() !== '' && (!Number.isInteger(Number(price)) || !Number.isFinite(Number(price)))) canonicalErrors.price = 'Asking price must be a whole-number amount.';
     if (Object.keys(canonicalErrors).length) { setErrors(canonicalErrors); return; }
@@ -737,8 +737,8 @@ const PropertyForm = ({
 
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="space-y-8" style={{ fontFamily: 'Inter, sans-serif' }}>
-      {dictionaryLoading ? <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">Loading the current property vocabulary and field rules…</p> : null}
-      {dictionaryError ? <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Current property vocabulary is unavailable. New category, type and option selections are disabled. <button type="button" className="font-bold underline" onClick={refreshDictionary}>Retry vocabulary</button></div> : null}
+      {dictionaryLoading ? <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">Loading available property choices…</p> : null}
+      {dictionaryError ? <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">We couldn’t load the available property choices. New category, type and option selections are unavailable right now. <button type="button" className="font-bold underline" onClick={refreshDictionary}>Try again</button></div> : null}
       <div className="bg-white rounded-2xl p-6 space-y-5 border border-outline-variant/10">
         <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>
           Property Details
@@ -869,7 +869,7 @@ const PropertyForm = ({
               step="any"
               className={inputClass}
             />
-            <p className="mt-1 text-xs text-secondary">Areas use square metres. Enter a value greater than 0; no unit conversion is performed.</p>
+            <p className="mt-1 text-xs text-secondary">Enter area in square metres (m²) and use a value greater than zero.</p>
             {errors.internalFloorArea && <p className={errorClass}>{errors.internalFloorArea}</p>}
           </div>
 
@@ -912,7 +912,7 @@ const PropertyForm = ({
           {mode === 'edit' && (
             <div>
               <label className={labelClass}>Current listing status</label>
-              <p className="mt-1 rounded-lg bg-surface-container-low px-4 py-3 text-sm capitalize">{initialData?.status ?? 'Not returned'}</p>
+              <p className="mt-1 rounded-lg bg-surface-container-low px-4 py-3 text-sm capitalize">{initialData?.status ?? 'not provided'}</p>
               <p className="mt-1 text-xs text-secondary">Sale and publication state change through their authorized workflows.</p>
             </div>
           )}
@@ -933,8 +933,8 @@ const PropertyForm = ({
 
       <div className="bg-white rounded-2xl p-6 space-y-5 border border-outline-variant/10">
         <div>
-          <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>Canonical address</h2>
-          <p className="mt-1 text-xs text-secondary">An unanswered field stays unset. False and zero remain explicit values. Existing values are sent only when changed.</p>
+          <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>Property address</h2>
+          <p className="mt-1 text-xs text-secondary">Leave details blank when you do not know them. “No” and “0” are saved as different answers. Only changed details will be updated.</p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <LocationCascadeFields
@@ -1005,27 +1005,27 @@ const PropertyForm = ({
           </fieldset>
         </div>
         {gatedEstate === 'true' && (!estateName.trim() || !estateAccessStreet.trim() || !estateHouseUnitNumber.trim()) ?
-          <p className="text-xs text-amber-800">The estate address is incomplete for publication. The server decides draft acceptance and readiness.</p> : null}
+          <p className="text-xs text-amber-800">Add the full estate address before submitting this listing for review.</p> : null}
         {gatedEstate === 'false' && (!streetAddress.trim() || !houseNumber.trim()) ?
-          <p className="text-xs text-amber-800">The street address is incomplete for publication. The server decides draft acceptance and readiness.</p> : null}
+          <p className="text-xs text-amber-800">Add the full street address before submitting this listing for review.</p> : null}
         <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
           {incompleteCanonicalIntake.length
-            ? `Visible canonical intake fields still to complete: ${incompleteCanonicalIntake.join(', ')}. Draft acceptance and publication readiness remain server-authoritative.`
-            : 'The visible canonical intake fields are populated. The server remains authoritative for draft acceptance and publication readiness.'}
+            ? `Listing details still to complete: ${incompleteCanonicalIntake.join(', ')}. We’ll check whether the listing is ready to submit.`
+            : 'The visible listing details are filled in. We’ll check whether the draft is ready to submit.'}
         </p>
         {mode === 'edit' ? <details className="rounded-lg bg-surface-container-low p-3 text-xs text-secondary">
-          <summary className="cursor-pointer font-bold">Saved property values and source</summary>
+          <summary className="cursor-pointer font-bold">Saved property details</summary>
           {initialCanonical ? <>
-            <p className="mt-2">Raw values, effective values and their sources are shown separately when returned by the owner response.</p>
-            <dl className="mt-3 grid gap-2 sm:grid-cols-2">{Object.entries(initialData.effectiveCanonicalFields ?? {}).map(([key, value]) => <div key={`effective:${key}`}><dt className="font-semibold">{key} · effective</dt><dd>{savedCanonicalValue({ [key]: value }, key)} · source {initialData.canonicalFieldProvenance?.[key]?.sourceLevel ?? 'not returned'} ({initialData.canonicalFieldProvenance?.[key]?.state ?? 'not returned'})</dd></div>)}</dl>
+            <p className="mt-2">Saved details and the values currently used are shown separately.</p>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-2">{Object.entries(initialData.effectiveCanonicalFields ?? {}).map(([key, value]) => <div key={`effective:${key}`}><dt className="font-semibold">{dictionary?.fields.find((field) => field.key === key)?.label ?? key.replace(/([a-z])([A-Z])/g, '$1 $2')} · currently used</dt><dd>{savedCanonicalValue({ [key]: value }, key)}</dd></div>)}</dl>
             <dl className="mt-3 grid gap-2 sm:grid-cols-2">{savedCanonicalFields.map(([key, label]) => <div key={key}><dt className="font-semibold">{label}</dt><dd>{savedCanonicalValue(initialCanonical, key)}</dd></div>)}</dl>
-          </> : <p className="mt-2">The owner response did not return canonical fields or effective provenance. Existing values are left unchanged unless you enter an explicit value.</p>}
+          </> : <p className="mt-2">Some saved details could not be loaded. Existing values will stay unchanged unless you edit them here.</p>}
         </details> : null}
       </div>
 
       <CanonicalFieldMutationsEditor
         target="property"
-        title="Additional canonical property fields"
+        title="Additional property details"
         value={canonicalMutationDrafts}
         onChange={setCanonicalMutationDrafts}
         canonicalFields={initialCanonical}
@@ -1053,7 +1053,7 @@ const PropertyForm = ({
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div>
-            <label htmlFor="canonical-listing-kind" className={labelClass}>Canonical listing kind</label>
+            <label htmlFor="canonical-listing-kind" className={labelClass}>Listing kind</label>
             <select id="canonical-listing-kind" value={listingKind} onChange={(event) => setListingKind(event.target.value)} className={inputClass}>
               <option value="">Not specified</option>{listingKindOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
@@ -1263,10 +1263,10 @@ const PropertyForm = ({
 
       <fieldset className="rounded-2xl border border-outline-variant/10 bg-white p-6" aria-describedby={errors.paymentOptions ? 'payment-options-error' : undefined}>
         <legend className="px-1 text-base font-black text-on-surface">Published payment options</legend>
-        <p className="mt-1 text-xs text-secondary">Options and accepted request values come from the current backend field dictionary.</p>
+        <p className="mt-1 text-xs text-secondary">Choose from the options shown. Available choices may depend on the property type.</p>
         {paymentOptions.includes('Mortgage Accepted') && !mortgageEnabled ? <label className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><input type="checkbox" checked onChange={() => { setPaymentOptionsTouched(true); setPaymentOptions((current) => current.filter((item) => item !== 'Mortgage Accepted')); }} /><span>Mortgage Accepted is no longer available. Clear this saved option before saving changes.</span></label> : null}
-        {!paymentOptionValues.length ? <p role="status" className="mt-3 text-sm text-secondary">Payment options are unavailable until the field dictionary provides current choices.</p> : <div className="mt-3 grid gap-2 sm:grid-cols-2">{paymentOptionValues.filter((option) => option.value !== 'Mortgage Accepted' || mortgageEnabled).map((option) => <label key={option.value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentOptions.includes(option.value)} onChange={(event) => { setPaymentOptionsTouched(true); setPaymentOptions((current) => event.target.checked ? [...current, option.value] : current.filter((item) => item !== option.value)); }} />{option.label}</label>)}</div>}
-        {!mortgageEnabled ? <p className="mt-2 text-xs text-secondary">Mortgage Accepted is hidden while the backend configuration reports it disabled.</p> : null}
+        {!paymentOptionValues.length ? <p role="status" className="mt-3 text-sm text-secondary">Payment options are unavailable right now. Please try again later.</p> : <div className="mt-3 grid gap-2 sm:grid-cols-2">{paymentOptionValues.filter((option) => option.value !== 'Mortgage Accepted' || mortgageEnabled).map((option) => <label key={option.value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentOptions.includes(option.value)} onChange={(event) => { setPaymentOptionsTouched(true); setPaymentOptions((current) => event.target.checked ? [...current, option.value] : current.filter((item) => item !== option.value)); }} />{option.label}</label>)}</div>}
+        {!mortgageEnabled ? <p className="mt-2 text-xs text-secondary">Mortgage payments are not available yet.</p> : null}
         {errors.paymentOptions ? <p id="payment-options-error" role="alert" className={errorClass}>{errors.paymentOptions}</p> : null}
       </fieldset>
 
@@ -1275,9 +1275,9 @@ const PropertyForm = ({
           Amenities
         </h2>
 
-        {!dictionary ? <p role="status" className="text-sm text-secondary">{dictionaryLoading ? 'Loading the current amenity list…' : 'The amenity list is unavailable; no free-text substitute will be submitted.'}</p> : null}
-        {dictionary && !amenityGroups.length ? <p role="status" className="text-sm text-secondary">The backend has not returned an amenity catalogue.</p> : null}
-        {amenities.filter((item) => !amenityGroups.some((group) => group.entries.some((entry) => entry.key === item || entry.value === item))).map((stale) => <p key={`stale:${stale}`} role="status" className="text-xs text-amber-800">Previously selected amenity “{stale}” is not in the current dictionary. Choose current options before changing it.</p>)}
+        {!dictionary ? <p role="status" className="text-sm text-secondary">{dictionaryLoading ? 'Loading amenity choices…' : 'Amenity choices are unavailable right now. Please try again later.'}</p> : null}
+        {dictionary && !amenityGroups.length ? <p role="status" className="text-sm text-secondary">Amenities are unavailable right now. Please try again later.</p> : null}
+        {amenities.filter((item) => !amenityGroups.some((group) => group.entries.some((entry) => entry.key === item || entry.value === item))).map((stale) => <p key={`stale:${stale}`} role="status" className="text-xs text-amber-800">Previously selected amenity “{stale}” is no longer available. Choose from the current options before changing it.</p>)}
         {amenityGroups.map((group) => <fieldset key={group.label} className="rounded-lg border border-outline-variant/20 p-3">
           <legend className="px-1 text-xs font-bold">{group.label}</legend>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{group.entries.map((amenity) => <label key={amenity.key ?? amenity.value} className="flex items-start gap-2 text-sm">
@@ -1308,14 +1308,14 @@ const PropertyForm = ({
             <button
               type="button"
               disabled
-              title="This multipart route has no documented byte-bound step-up protocol"
+              title="This upload option is not available right now. Contact support for help."
               onClick={() => setTitleDocumentRows((current) => [...current, createTitleDocumentRow()])}
               className="rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary disabled:cursor-not-allowed disabled:opacity-50"
             >
               Add document
             </button>
           </div>
-          <p className="text-xs text-amber-800">Title-file staging requires step-up before the backend buffers the file, but the handoff does not document a byte-bound protocol for this route. You can save ordinary listing details now.</p>
+          <p className="text-xs text-amber-800">Title document uploads are temporarily unavailable. You can continue saving the rest of your listing details.</p>
           {titleDocumentRows.length === 0 ? (
             <p className="rounded-xl border border-dashed border-outline-variant/20 p-5 text-sm text-secondary">
               Title documents are optional. You can add or resubmit them later from the property vault.
@@ -1373,7 +1373,7 @@ const PropertyForm = ({
                     <option value="paid_view_once">Paid — one view</option>
                     <option value="paid_view_multiple">Paid — multiple views</option>
                   </select>
-                  {row.mode !== 'private' ? <p className="mt-2 text-xs text-secondary">The server controls the current document-view price.</p> : null}
+                  {row.mode !== 'private' ? <p className="mt-2 text-xs text-secondary">The current price to view this document is shown here.</p> : null}
                 </div>
                 <div>
                   <label className={labelClass}>Restricted file</label>
@@ -1399,7 +1399,7 @@ const PropertyForm = ({
             </div>
           ))}
           {errors.titleDocuments ? <p className={errorClass}>{errors.titleDocuments}</p> : null}
-          <p className="text-xs text-secondary">Accepted: PDF, JPEG, PNG, and WebP, up to 50 MB. A rejected document is resubmitted as a new version; verified history is retained.</p>
+          <p className="text-xs text-secondary">Accepted: PDF, JPEG, PNG, and WebP, up to 50 MB. If a document is rejected, upload an updated copy. Earlier approved copies remain in your history.</p>
         </div>
       ) : null}
 
@@ -1411,7 +1411,7 @@ const PropertyForm = ({
           <button type="submit" value="submit_for_review" disabled={saving} className="w-full rounded-xl py-4 text-sm font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60" style={{ background: 'linear-gradient(135deg, #000000 0%, #111c2d 100%)' }}>
             {saving ? 'Submitting…' : mode === 'edit' ? 'Submit changes for review' : 'Submit for review'}
           </button>
-          <p className="text-xs text-secondary sm:col-span-2">Drafts remain private. Submitting sends this listing to the server’s review workflow; it does not publish the listing directly.</p>
+          <p className="text-xs text-secondary sm:col-span-2">Drafts remain private. Submitting sends this listing for review. It will not appear publicly until it is approved.</p>
         </div>
       ) : (
         <button

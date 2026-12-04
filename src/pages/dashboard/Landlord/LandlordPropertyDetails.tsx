@@ -122,7 +122,7 @@ const LandlordPropertyDetails = () => {
             </div>
             <div>
               <p className="text-5xl font-black text-slate-900 tracking-tighter">{property?.views ?? 0}</p>
-              <p className="text-slate-400 text-sm mt-2">From the live property API</p>
+              <p className="text-slate-400 text-sm mt-2">Live property details</p>
             </div>
           </div>
           <div className="bg-white p-8 rounded-xl flex flex-col justify-between">

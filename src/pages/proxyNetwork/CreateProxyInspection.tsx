@@ -119,7 +119,7 @@ const CreateProxyInspection = () => {
             <dl className="grid gap-4 rounded-xl bg-surface-container-low p-5 sm:grid-cols-2">
               <div>
                 <dt className="text-xs font-bold text-secondary">Property</dt>
-                <dd className="font-bold">{selectedProperty?.title || propertyId}</dd>
+                <dd className="font-bold">{selectedProperty?.title || 'Property details unavailable'}</dd>
               </div>
               <div>
                 <dt className="text-xs font-bold text-secondary">Selected Inspection Partner</dt>

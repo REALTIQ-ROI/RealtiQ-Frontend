@@ -28,12 +28,12 @@ const LocationMap = ({ coordinates: { lat, lng }, title, className = '' }: Props
     }
     const provider = mapConfigState.config.provider;
     if (!hasCredential(provider)) {
-      setError(`${mapConfigState.config.supportedProviders.find((item) => item.id === provider)?.label ?? provider} is selected, but its browser SDK credential is not configured.`);
+      setError('The map is unavailable right now. You can still use the listing details.');
       return undefined;
     }
     if (provider === 'mapbox') {
       try {
-        if (!configureMapbox()) { setError('Mapbox is selected, but its browser SDK credential is not configured.'); return undefined; }
+        if (!configureMapbox()) { setError('Mapbox is selected, but the map is unavailable right now.'); return undefined; }
         const map = new mapboxgl.Map({ container, style: MAPBOX_STYLE, center: [lng, lat], zoom: 14 });
         dispose = () => map.remove();
         map.addControl(new mapboxgl.NavigationControl(), 'top-right');

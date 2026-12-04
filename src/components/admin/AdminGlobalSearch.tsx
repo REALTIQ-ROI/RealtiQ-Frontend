@@ -334,7 +334,7 @@ const AdminGlobalSearch = () => {
             >
               {!normalized ? (
                 <p className="p-4 text-sm text-secondary">
-                  Search names, emails, phone numbers, public or provider
+                  Search names, emails, phone numbers, public or payment
                   references, titles, locations, and statuses.
                 </p>
               ) : queryLength(normalized) < 2 ? (

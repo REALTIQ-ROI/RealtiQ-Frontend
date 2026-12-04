@@ -6,15 +6,18 @@ export const formatNgn = (value: number) =>
 export const cartItemTypeLabel = (type: CartItemType) => {
   const labels: Record<CartItemType, string> = {
     title_document_view: 'Title document view',
-    proxy_inspection_escrow: 'Proxy inspection escrow',
-    property_market_analytics: 'Property market analytics',
+    proxy_inspection_escrow: 'Proxy inspection',
+    property_market_analytics: 'Property market report',
     paid_virtual_tour: 'Paid virtual tour',
   };
   return labels[type];
 };
 
-export const checkoutStatusLabel = (status: CartCheckoutStatus | AllocationStatus | string) =>
-  status.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+export const checkoutStatusLabel = (status: CartCheckoutStatus | AllocationStatus | string) => ({
+  pending: 'Waiting for payment', payment_initialized: 'Payment started', partially_paid: 'Part-paid', reconciliation_required: 'Payment status being checked',
+  paid: 'Paid', allocation_processing: 'Services being activated', completed: 'Complete', partially_failed: 'Some services need attention',
+  failed: 'Not completed', expired: 'Expired', refunded: 'Refunded', partially_refunded: 'Partly refunded', allocated: 'Active', processing: 'In progress',
+}[status] ?? 'Status unavailable');
 
 export const checkoutStatusClasses = (status: CartCheckoutStatus | AllocationStatus | string) => {
   if (['completed', 'allocated', 'paid'].includes(status)) return 'bg-emerald-100 text-emerald-700';

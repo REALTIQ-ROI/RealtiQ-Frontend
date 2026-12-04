@@ -55,7 +55,7 @@ export const parseAdminAccessProjection = (value: unknown): AdminAccessProjectio
     typeof access.canManageStaff !== 'boolean' ||
     !assignableDepartments
   ) {
-    throw new Error('The admin access response is missing required server-issued access fields.');
+    throw new Error('Your staff access details are incomplete. Sign in again or contact support.');
   }
   return access as unknown as AdminAccessProjection;
 };

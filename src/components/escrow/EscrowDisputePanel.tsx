@@ -157,10 +157,10 @@ const EscrowDisputePanel = ({
               />
             </label>
           </div>
-          <p className="text-xs text-secondary">Use an existing safe document reference. This form does not upload arbitrary files.</p>
+          <p className="text-xs text-secondary">Enter the reference of an existing document. You cannot upload a file here.</p>
           {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
           <button type="submit" disabled={pending || stepUp.busy || Boolean(stepUp.challenge)} className="rounded-lg bg-red-700 px-4 py-3 font-bold text-white disabled:opacity-50">
-            {pending || stepUp.busy ? 'Confirming dispute...' : 'Submit dispute with authenticator'}
+            {pending || stepUp.busy ? 'Confirming dispute...' : 'Submit dispute after confirming with your authenticator app'}
           </button>
         </form>
       ) : null}

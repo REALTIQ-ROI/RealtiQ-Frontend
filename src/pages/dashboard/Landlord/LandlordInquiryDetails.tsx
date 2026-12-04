@@ -106,7 +106,7 @@ const LandlordInquiryDetailsContent = () => {
                 {selectedProperties.length > 1 ? <section className="mb-6 rounded-xl border border-outline-variant/15 p-5">
                   <h3 className="font-bold">Selected units · {selectedProperties.length}</h3>
                   <ul className="mt-3 divide-y divide-outline-variant/15">{selectedProperties.map((selected, index) => <li key={selected.id ?? selected._id ?? `${selected.title}-${index}`} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><span className="font-semibold">{selected.title || 'Unit'}</span><span className="text-secondary">{[selected.publicReference, selected.location, selected.status].filter(Boolean).join(' · ') || 'Current status unavailable'}</span></li>)}</ul>
-                  <p className="mt-3 text-xs text-secondary">This is one enquiry covering the selected units. Current availability is shown as returned by the server.</p>
+                  <p className="mt-3 text-xs text-secondary">This is one enquiry covering the selected units. Current availability is shown here.</p>
                 </section> : null}
 
                 <div className="bg-surface-container-low p-6 rounded-xl">

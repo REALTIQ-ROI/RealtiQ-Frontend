@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { tourService } from '../../services/tourService';
 import { inspectVideoSdkSignature, loadZoomVideoSdk, type ZoomParticipant, type ZoomVideoClient, type ZoomVideoSdk, type ZoomVideoStream } from '../../services/zoomVideoSdk';
+import { ApiRequestError } from '../../lib/axios';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 
 type SessionState = 'loading' | 'waiting' | 'connected' | 'reconnecting' | 'failed' | 'ended';
 type ConnectionPayload = { state?: string; reason?: string };
@@ -16,11 +18,15 @@ interface LiveGuidedVideoSessionProps {
 }
 
 const readableRole = (role: string | number) => typeof role === 'number' ? (role === 1 ? 'Host' : 'Participant') : role.replaceAll('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase());
-const errorMessage = (raw: unknown, fallback: string) => raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : fallback;
-const looksLikePermissionError = (raw: unknown) => /permission|forbidden|notallowed|not allowed|denied|camera|microphone|audio input/i.test(errorMessage(raw, ''));
+class UserFacingError extends Error {}
+const rawErrorMessage = (raw: unknown) => raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : '';
+const errorMessage = (raw: unknown, fallback: string) => raw instanceof UserFacingError
+  ? raw.message
+  : raw instanceof ApiRequestError ? apiErrorMessage(raw, fallback) : fallback;
+const looksLikePermissionError = (raw: unknown) => /permission|forbidden|notallowed|not allowed|denied|camera|microphone|audio input/i.test(rawErrorMessage(raw));
 const looksLikeExpiredToken = (raw: unknown, expiresAt?: number) => {
   if (expiresAt !== undefined && expiresAt <= Date.now() / 1000 + 10) return true;
-  return /token.{0,20}expir|expir.{0,20}token|invalid.{0,20}(signature|token)|verify jwt|session_fetch_info_error/i.test(errorMessage(raw, ''));
+  return /token.{0,20}expir|expir.{0,20}token|invalid.{0,20}(signature|token)|verify jwt|session_fetch_info_error/i.test(rawErrorMessage(raw));
 };
 
 export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved, onClose }: LiveGuidedVideoSessionProps) {
@@ -106,7 +112,7 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
     try {
       const element = await stream.attachVideo(userId, sdk.VideoQuality.Video_720P);
       if (!(element instanceof HTMLElement)) {
-        setNotice('Zoom could not render this camera stream. The session audio and controls remain available.');
+        setNotice('Your camera picture is not showing. You can still hear the tour and use its controls.');
         return;
       }
       if (videoPlayerContainer.current !== container || stateRef.current === 'reconnecting' || stateRef.current === 'waiting' || stateRef.current === 'ended') {
@@ -159,11 +165,11 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
   }, []);
 
   const requestFreshToken = useCallback(async () => {
-    if (!currentProfileMatches()) throw new Error('Your selected profile changed. Refresh this page before joining the live tour.');
+    if (!currentProfileMatches()) throw new UserFacingError('Your selected profile changed. Refresh this page before joining the live tour.');
     const response = await tourService.getVideoSessionToken(tourId, profileId);
-    if (!currentProfileMatches()) throw new Error('Your selected profile changed while access was being prepared. Request access again from the current profile.');
+    if (!currentProfileMatches()) throw new UserFacingError('Your selected profile changed while access was being prepared. Request access again from the current profile.');
     if (!response.sdkKey?.trim() || !response.signature?.trim() || !response.sessionName?.trim() || !response.userName?.trim()) {
-      throw new Error('The backend returned incomplete live-video access details. Refresh the tour status or contact support.');
+      throw new UserFacingError('We could not load what is needed to join this live tour. Refresh the tour or contact support.');
     }
     // The web join method consumes the signed token; its app_key claim must match this returned SDK key.
     const signatureInfo = inspectVideoSdkSignature(response.signature, response.sdkKey);
@@ -188,7 +194,7 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
           setNotice('You are in the waiting room. The seller or assigned partner will admit you.');
         } else if (!admissionVerified.current) {
           setState('loading');
-          setNotice('Confirming the server-configured admission controls…');
+          setNotice('Checking your access to the live tour…');
         } else {
           setState('connected');
           setNotice(payload.reason === 'on hold' ? 'You have been admitted to the live tour.' : '');
@@ -197,20 +203,20 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
       } else if (payload.state === 'Reconnecting') {
         setState(client.isUserOnHold() ? 'waiting' : 'reconnecting');
         if (client.isUserOnHold()) void pauseLocalMedia();
-        setNotice(payload.reason === 'on hold' ? 'You have been admitted and are reconnecting into the tour…' : 'The Video SDK is reconnecting. It will retry automatically.');
+        setNotice(payload.reason === 'on hold' ? 'You have been admitted. Rejoining the live tour…' : 'Your video connection is reconnecting. Keep this window open.');
         setVideoPlayerContainer(null);
         void Promise.all([...videoElements.current.keys()].map((userId) => detachVideo(userId)));
       } else if (payload.state === 'Closed') {
         setState('ended');
         void pauseLocalMedia();
         void Promise.all([...videoElements.current.keys()].map((userId) => detachVideo(userId)));
-        setError(payload.reason === 'ended by host' ? 'The seller or assigned partner ended this live tour.' : 'This live-video session has ended.');
+        setError(payload.reason === 'ended by host' ? 'The seller or assigned partner ended this live tour.' : 'This live tour has ended.');
         setVideoPlayerContainer(null);
       } else if (payload.state === 'Fail') {
         setState('failed');
         void pauseLocalMedia();
         void Promise.all([...videoElements.current.keys()].map((userId) => detachVideo(userId)));
-        setError('The Video SDK could not reconnect. Requesting a fresh token and reconnecting may restore the session.');
+        setError('Your video connection could not be restored. Leave the tour and rejoin to try again.');
       }
     });
 
@@ -242,20 +248,20 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
 
     on('device-permission-change', (raw) => {
       const payload = raw as PermissionPayload;
-      if (payload.state === 'denied') setPermissionMessage(`Allow ${payload.name === 'camera' ? 'camera' : 'microphone'} access in your browser settings, then try again.`);
+      if (payload.state === 'denied') setPermissionMessage(`Allow your browser to use the ${payload.name === 'camera' ? 'camera' : 'microphone'}, then try again.`);
       else if (payload.state === 'granted') setPermissionMessage('');
     });
 
     on('active-media-failed', (raw) => {
       const payload = raw as { code?: number; message?: string; type?: string };
       if ([103, 203].includes(payload.code ?? -1)) {
-        setPermissionMessage(payload.message || 'Allow camera or microphone access in your browser settings, then try again.');
+        setPermissionMessage('Allow your browser to use the camera or microphone, then try again.');
       } else if (payload.message) {
-        setNotice(payload.message);
+        setNotice('A camera or microphone issue interrupted the video. You can continue the tour without it.');
       }
     });
 
-    on('auto-play-audio-failed', () => setNotice('Click Enable microphone or another session control to let your browser start audio playback.'));
+    on('auto-play-audio-failed', () => setNotice('Use a tour control to let your browser start audio playback.'));
   }, [attachVideo, detachVideo, pauseLocalMedia, refreshSessionLists, setVideoPlayerContainer]);
 
   const beginJoin = useCallback(async () => {
@@ -265,32 +271,32 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
     setState('loading');
     setError('');
     setPermissionMessage('');
-    setNotice('Loading the secure Video SDK session…');
+    setNotice('Preparing your live tour…');
     setDisplayRole('');
     setCameraOn(false);
     setAudioOn(false);
     setMicrophoneMuted(true);
 
     try {
-      if (!currentProfileMatches()) throw new Error('Select the profile that is authorized for this viewing, then try again.');
-      if (tourApproved === false) throw new Error('The seller must approve this booking before either participant can join.');
+      if (!currentProfileMatches()) throw new UserFacingError('Select the profile that is allowed to join this viewing, then try again.');
+      if (tourApproved === false) throw new UserFacingError('The seller must approve this booking before either person can join.');
       const currentSession = await tourService.getVideoSession(tourId, profileId);
       if (attempt !== requestVersion.current) return;
       if (currentSession.state === 'ended') {
         setState('ended');
-        setError('This live-video session has ended. Return to the tour card or partner job to review its current status.');
+        setError('This live tour has ended. Return to the tour page for its latest details.');
         setNotice('');
         return;
       }
       if (currentSession.joinAvailable !== true) {
-        throw new Error(currentSession.lastErrorCode
-          ? `The backend has not made this live-video session available to join: ${currentSession.lastErrorCode.replaceAll('_', ' ').toLowerCase()}.`
-          : 'The backend has not made this live-video session available to join. Refresh the tour or partner-job status and try again.');
+        throw new UserFacingError(currentSession.lastErrorCode
+          ? `This video tour is not ready to join right now. Refresh the tour or contact support.`
+          : 'This video tour is not ready to join right now. Refresh the tour and try again.');
       }
       const sdk = await loadZoomVideoSdk();
       if (attempt !== requestVersion.current) return;
       const support = sdk.checkSystemRequirements();
-      if (!support.audio || !support.video) throw new Error('This browser does not support the required audio and video features. Try a current version of Chrome, Edge, Firefox or Safari.');
+      if (!support.audio || !support.video) throw new UserFacingError('This browser cannot start the camera and microphone needed for the live tour. Try a current version of Chrome, Edge, Firefox or Safari.');
       sdkRef.current = sdk;
 
       const client = sdk.createClient();
@@ -306,7 +312,7 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
         if (attempt !== requestVersion.current) return;
         if (latestToken.expiresAt !== undefined && latestToken.expiresAt <= Date.now() / 1000 + 10) {
           if (tokenAttempt === 0) continue;
-          throw new Error('The live-video token expired before the session could start. Try joining again for a fresh token.');
+          throw new UserFacingError('Your access to the live tour expired before it could start. Please try joining again.');
         }
         try {
           await client.join(latestToken.sessionName, latestToken.signature, latestToken.userName);
@@ -316,7 +322,7 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
           throw raw;
         }
       }
-      if (!joined || !latestToken) throw new Error('The live-video session could not be joined. Request fresh access and try again.');
+      if (!joined || !latestToken) throw new UserFacingError('We could not join the live tour. Please try again.');
       if (attempt !== requestVersion.current) return;
 
       const stream = client.getMediaStream();
@@ -334,10 +340,10 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
           await client.enableHold(true);
         } catch {
           closing.current = true;
-          try { await client.leave(); } catch { /* The backend hold configuration may have already closed the session. */ }
+          try { await client.leave(); } catch { /* The waiting room may have closed the session. */ }
           closing.current = false;
           setState('failed');
-          setError('Admission hold is not configured for this session. The backend must issue the host token with Zoom hold support before buyers can join.');
+          setError('This video call is not ready to admit guests. Please try again later or contact support.');
           return;
         }
       } else if (!client.isHost() && !client.isManager() && !client.isHoldEnabled()) {
@@ -345,7 +351,7 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
         try { await client.leave(); } catch { /* A missing waiting room must not leave a buyer connected. */ }
         closing.current = false;
         setState('failed');
-        setError('This session is missing buyer admission hold. You were disconnected for privacy; ask the seller or assigned partner to refresh the live-tour setup.');
+        setError('The waiting room is not ready for this live tour. You were disconnected to protect your privacy. Ask the seller or assigned partner to refresh the tour.');
         return;
       }
 
@@ -417,7 +423,7 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
       if (cameraOn) { await stream.stopVideo(); cameraStarted.current = false; setCameraOn(false); }
       else { await stream.startVideo(); cameraStarted.current = true; setCameraOn(true); setPermissionMessage(''); }
     } catch (raw) {
-      if (looksLikePermissionError(raw)) setPermissionMessage(errorMessage(raw, 'Allow camera access in your browser settings, then try again.'));
+      if (looksLikePermissionError(raw)) setPermissionMessage('Allow your browser to use the camera, then try again.');
       else setError(errorMessage(raw, 'The camera could not be started. Check that it is not in use by another app.'));
     } finally { setMediaBusy(false); }
   };
@@ -437,7 +443,7 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
       setMicrophoneMuted(stream.isAudioMuted());
       setPermissionMessage('');
     } catch (raw) {
-      if (looksLikePermissionError(raw)) setPermissionMessage(errorMessage(raw, 'Allow microphone access in your browser settings, then try again.'));
+      if (looksLikePermissionError(raw)) setPermissionMessage('Allow your browser to use the microphone, then try again.');
       else setError(errorMessage(raw, 'The microphone could not be started. Check your browser audio settings and try again.'));
     } finally { setMediaBusy(false); }
   };
@@ -460,9 +466,9 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
   const roleLabel = actualRole === 'host' ? 'Host' : actualRole === 'manager' ? 'Manager' : 'Participant';
   const statusLabel: Record<SessionState, string> = {
     loading: 'Joining live guided tour…',
-    waiting: 'Waiting for admission',
-    connected: 'Connected',
-    reconnecting: 'Reconnecting to the live tour…',
+    waiting: 'Waiting to join',
+    connected: 'You are in the tour',
+    reconnecting: 'Rejoining the live tour…',
     failed: 'Could not join the live tour',
     ended: 'Live tour ended',
   };
@@ -473,18 +479,17 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-secondary">RealtiQ · live guided tour</p>
           <h2 className="mt-1 text-xl font-black">{statusLabel[state]}</h2>
-          <p className="mt-1 text-xs text-secondary">Tour {tourId}</p>
         </div>
         <button type="button" aria-label="Leave live guided tour" className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={() => void leaveSession()}>Leave</button>
       </header>
 
       <div className="mt-4 space-y-3">
-        {displayRole ? <p className="text-xs text-secondary">Backend role hint: {displayRole} · Zoom session role: {roleLabel}</p> : null}
+        {displayRole ? <p className="text-xs text-secondary">You are joining as a {roleLabel.toLowerCase()}.</p> : null}
         {state === 'loading' ? <p role="status" className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">{notice || 'Preparing the secure session…'}</p> : null}
-        {waiting ? <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-5"><p className="font-bold">Please wait for admission</p><p className="mt-1 text-sm">Your camera and microphone remain off while you wait. The seller or assigned partner will admit you.</p></div> : null}
-        {state === 'reconnecting' ? <p role="status" className="rounded-lg bg-surface-container-low p-4 text-sm">{notice || 'The Video SDK is reconnecting automatically. Keep this window open.'}</p> : null}
+        {waiting ? <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-5"><p className="font-bold">Please wait to be let in</p><p className="mt-1 text-sm">Your camera and microphone remain off while you wait. The seller or assigned partner will let you join.</p></div> : null}
+        {state === 'reconnecting' ? <p role="status" className="rounded-lg bg-surface-container-low p-4 text-sm">{notice || 'Your video connection is reconnecting. Keep this window open.'}</p> : null}
         {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{error}</p> : null}
-        {permissionMessage ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950"><strong>Device permission needed.</strong> {permissionMessage}</p> : null}
+        {permissionMessage ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950"><strong>Camera or microphone access needed.</strong> {permissionMessage}</p> : null}
         {notice && inSession ? <p role="status" className="text-sm text-secondary">{notice}</p> : null}
 
         {inSession ? <>
@@ -495,7 +500,7 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
             </div>
             <aside className="space-y-4 rounded-xl border p-4">
               <div><h3 className="font-bold">Participants · {participants.length}</h3><ul className="mt-2 space-y-2 text-sm">{participants.map((participant) => <li key={participant.userId} className="flex justify-between gap-2"><span>{participant.displayName || 'Participant'}</span><span className="text-xs text-secondary">{participant.bVideoOn ? 'Camera on' : 'Camera off'}</span></li>)}</ul>{!participants.length ? <p className="mt-2 text-sm text-secondary">Waiting for another participant to join.</p> : null}</div>
-              {(actualRole === 'host' || actualRole === 'manager') ? <div className="border-t pt-3"><h3 className="font-bold">Waiting for admission · {onHoldUsers.length}</h3>{!holdEnabled ? <p role="alert" className="mt-2 text-xs text-error">Admission hold is off for this session.</p> : null}{onHoldUsers.length ? <ul className="mt-2 space-y-2">{onHoldUsers.map((participant) => <li key={participant.userId} className="flex items-center justify-between gap-2 text-sm"><span>{participant.displayName || 'Buyer'}</span><button type="button" disabled={admittingId !== null} onClick={() => void admit(participant.userId)} className="rounded bg-primary px-2 py-1 text-xs font-bold text-on-primary disabled:opacity-50">{admittingId === participant.userId ? 'Admitting…' : 'Admit'}</button></li>)}</ul> : <p className="mt-2 text-sm text-secondary">No participants are waiting.</p>}</div> : null}
+              {(actualRole === 'host' || actualRole === 'manager') ? <div className="border-t pt-3"><h3 className="font-bold">Waiting room · {onHoldUsers.length}</h3>{!holdEnabled ? <p role="alert" className="mt-2 text-xs text-error">The waiting room is not enabled for this call.</p> : null}{onHoldUsers.length ? <ul className="mt-2 space-y-2">{onHoldUsers.map((participant) => <li key={participant.userId} className="flex items-center justify-between gap-2 text-sm"><span>{participant.displayName || 'Buyer'}</span><button type="button" disabled={admittingId !== null} onClick={() => void admit(participant.userId)} className="rounded bg-primary px-2 py-1 text-xs font-bold text-on-primary disabled:opacity-50">{admittingId === participant.userId ? 'Letting in…' : 'Let in'}</button></li>)}</ul> : <p className="mt-2 text-sm text-secondary">No participants are waiting.</p>}</div> : null}
             </aside>
           </div>
 
@@ -506,8 +511,8 @@ export default function LiveGuidedVideoSession({ tourId, profileId, tourApproved
           </div>
         </> : null}
 
-        {state === 'failed' ? <div className="flex flex-wrap gap-2"><button type="button" disabled={reconnectBusy} onClick={() => void reconnect()} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-on-primary disabled:opacity-50">{reconnectBusy ? 'Reconnecting…' : 'Reconnect with fresh access'}</button></div> : null}
-        {state === 'ended' ? <p role="status" className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">This session is closed. Return to the tour card or partner job to review its current status.</p> : null}
+        {state === 'failed' ? <div className="flex flex-wrap gap-2"><button type="button" disabled={reconnectBusy} onClick={() => void reconnect()} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-on-primary disabled:opacity-50">{reconnectBusy ? 'Rejoining…' : 'Rejoin the live tour'}</button></div> : null}
+        {state === 'ended' ? <p role="status" className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">This live tour has ended. Return to the tour page for its latest details.</p> : null}
       </div>
     </section>
   </div>;

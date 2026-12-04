@@ -113,7 +113,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (dictionaryLoading) { toast.error('Wait for the current property vocabulary to load before saving this project.'); return; }
-    if (!dictionary || !projectTypeOptions.some((item) => item.value === projectType)) { toast.error('Choose a current project type returned by the backend dictionary.'); return; }
+    if (!dictionary || !projectTypeOptions.some((item) => item.value === projectType)) { toast.error('Choose a project type from the available options.'); return; }
     if (!name.trim()) {
       toast.error('Project name is required.');
       return;
@@ -133,7 +133,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
     }
     const pinResetRequested = canonicalMutationDrafts.some((draft) => draft.field === 'projectPin' && draft.operation !== 'set');
     if (isEdit && (hasCanonicalField('projectPin') || Boolean(initialData?.coordinates)) && !lat.trim() && !lng.trim() && !pinResetRequested) {
-      toast.error('The saved map pin cannot be cleared through an empty coordinate input. Choose an allowed unset/null operation from the canonical field editor.');
+      toast.error('To remove a saved map pin, choose the available clear option in advanced field editing. Leaving the coordinates blank will not remove it.');
       return;
     }
     const canonicalDraft: Record<string, unknown> = {};
@@ -146,7 +146,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
       ...(gatedEstate === 'false' ? [['streetAddress', canonicalStreetAddress] as [string, string]] : []),
     ];
     if (isEdit && clearableTextControls.some(([key, value]) => hasSavedCanonicalValue(key) && !value.trim())) {
-      canonicalErrors.push('A saved canonical value was cleared. Omission means no mutation and no reset operation is documented for these fields; restore the value before saving.');
+      canonicalErrors.push('This saved value can’t be cleared here. Restore it before saving.');
     }
     const enumInputs: Array<[string, string]> = [['developmentStructure', developmentStructure], ['unitDisplayMode', unitDisplayMode], ['buildStage', buildStage], ['servicedStatus', servicedStatus], ['transactionFeePayer', transactionFeePayer]];
     for (const [key, value] of enumInputs) {
@@ -160,18 +160,18 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
     if ((description.trim() || preserveEmptyValues) && (!isEdit || hasCanonicalField('projectDescription') || description.trim() !== (initialData?.description ?? ''))) canonicalDraft.projectDescription = description.trim();
     const unresolvedLocationText = Object.entries(locationLabels).some(([level, label]) => Boolean(label?.trim()) && !locationSelection[level as LocationSuggestionLevel]);
     if (unresolvedLocationText) {
-      toast.error('Choose each location from the current suggestions. Typed names are labels, not valid location IDs.');
+      toast.error('Choose each place from the suggestions. Typing a name alone does not select it.');
       return;
     }
     let resolvedLocations: LocationCascadeSelection;
     try {
       resolvedLocations = await resolveCurrentLocationCascade(locationSelection);
     } catch (raw: unknown) {
-      toast.error(raw instanceof Error ? raw.message : 'The current location directory could not confirm this selection.');
+      toast.error(raw instanceof Error ? raw.message : 'We couldn’t confirm this location. Choose it again from the available options.');
       return;
     }
     if (gatedEstate === 'true' && !resolvedLocations.estate) {
-      toast.error('Choose a current gated estate from the location directory.');
+      toast.error('Choose one of the available gated estates.');
       return;
     }
     for (const level of ['state', 'lga', 'area'] as const) {
@@ -184,29 +184,29 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
       const definition = dictionary ? reconcileCanonicalFieldRegistry(dictionary).find((field) => field.key === 'gatedEstate') : undefined;
       const parsed = definition ? parseCanonicalInput(definition, gatedEstate) : null;
       if (parsed?.ok) canonicalDraft.gatedEstate = parsed.value;
-      else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Gated-estate field is not available in the current dictionary.');
+      else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Gated-estate details are unavailable right now. Refresh the form and try again.');
     }
     if (paymentOptionsTouched) {
-      if (!paymentOptions.length) canonicalErrors.push('Choose at least one payment option. Clearing the saved options requires a reset operation that is not documented.');
-      else if (!mortgageEnabled && paymentOptions.includes('Mortgage Accepted')) canonicalErrors.push('Mortgage Accepted is unavailable while backend configuration is disabled. Clear that saved option before saving.');
-      else if (!paymentOptions.includes('Instalment Plan') && (hasSavedCanonicalValue('maximumInstallmentMonths') || hasSavedCanonicalValue('initialDepositPercent'))) canonicalErrors.push('Saved instalment terms cannot be cleared when removing Instalment Plan because no reset operation is documented.');
-      else if (paymentOptions.some((item) => !paymentOptionValues.some((option) => option.value === item))) canonicalErrors.push('A selected payment option is not in the current canonical dictionary.');
+      if (!paymentOptions.length) canonicalErrors.push('Choose at least one payment option. Saved options can’t be cleared from this form.');
+      else if (!mortgageEnabled && paymentOptions.includes('Mortgage Accepted')) canonicalErrors.push('Mortgage payments are not available yet. Remove this saved option before saving.');
+      else if (!paymentOptions.includes('Instalment Plan') && (hasSavedCanonicalValue('maximumInstallmentMonths') || hasSavedCanonicalValue('initialDepositPercent'))) canonicalErrors.push('Saved instalment terms can’t be cleared from this form. Keep the current terms or contact support.');
+      else if (paymentOptions.some((item) => !paymentOptionValues.some((option) => option.value === item))) canonicalErrors.push('This payment option is no longer available. Choose one of the current options before saving.');
       else canonicalDraft.paymentOptions = [...paymentOptions];
     }
     if (paymentOptions.includes('Instalment Plan')) {
-      if (hasSavedCanonicalValue('maximumInstallmentMonths') && !maximumInstallmentMonths.trim()) canonicalErrors.push('The saved maximum instalment term cannot be cleared because no reset operation is documented.');
-      if (hasSavedCanonicalValue('initialDepositPercent') && !initialDepositPercent.trim()) canonicalErrors.push('The saved initial deposit cannot be cleared because no reset operation is documented.');
+      if (hasSavedCanonicalValue('maximumInstallmentMonths') && !maximumInstallmentMonths.trim()) canonicalErrors.push('The saved maximum instalment term can’t be cleared from this form. Keep the current value or contact support.');
+      if (hasSavedCanonicalValue('initialDepositPercent') && !initialDepositPercent.trim()) canonicalErrors.push('The saved initial deposit can’t be cleared from this form. Keep the current value or contact support.');
       if (maximumInstallmentMonths.trim()) {
         const definition = dictionary ? reconcileCanonicalFieldRegistry(dictionary).find((field) => field.key === 'maximumInstallmentMonths') : undefined;
         const parsed = definition ? parseCanonicalInput(definition, maximumInstallmentMonths) : null;
         if (parsed?.ok) canonicalDraft.maximumInstallmentMonths = parsed.value;
-        else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Maximum installment months is not available in the current dictionary.');
+        else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Maximum instalment length is unavailable right now. Refresh the form and try again.');
       }
       if (initialDepositPercent.trim()) {
         const definition = dictionary ? reconcileCanonicalFieldRegistry(dictionary).find((field) => field.key === 'initialDepositPercent') : undefined;
         const parsed = definition ? parseCanonicalInput(definition, initialDepositPercent) : null;
         if (parsed?.ok) canonicalDraft.initialDepositPercent = parsed.value;
-        else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Initial deposit field is not available in the current dictionary.');
+        else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Initial deposit is not available right now.');
       }
     }
     for (const [key, raw] of [['privateShowingsByAppointment', privateShowingsByAppointment], ['liveVideoTourAvailable', liveVideoTourAvailable]] as const) {
@@ -214,30 +214,30 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
       const definition = dictionary ? reconcileCanonicalFieldRegistry(dictionary).find((field) => field.key === key) : undefined;
       const parsed = definition ? parseCanonicalInput(definition, raw) : null;
       if (parsed?.ok) canonicalDraft[key] = parsed.value;
-      else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : `${key} is not available in the current dictionary.`);
+      else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : `${key} is not available right now.`);
     }
     if (isEdit && gatedEstate !== '' && (canonical.gatedEstate === undefined || canonical.gatedEstate !== (gatedEstate === 'true'))) {
       const fieldsToClear = gatedEstate === 'true' ? ['streetAddress'] : ['estateName'];
-      if (fieldsToClear.some((key) => Object.prototype.hasOwnProperty.call(canonical, key) && canonical[key] !== null && canonical[key] !== '')) canonicalErrors.push('Changing the address path would leave saved values in the other path. No reset operation is documented for those fields.');
+      if (fieldsToClear.some((key) => Object.prototype.hasOwnProperty.call(canonical, key) && canonical[key] !== null && canonical[key] !== '')) canonicalErrors.push('Changing the address type would leave saved details in the other address. Keep those details or restore the address before continuing.');
     }
     const initialCoordinates = initialData?.coordinates;
     if (coordinates && (!isEdit || hasCanonicalField('projectPin') || coordinates.lat !== initialCoordinates?.lat || coordinates.lng !== initialCoordinates?.lng)) canonicalDraft.projectPin = coordinates;
     if (accessRoadTouched) {
-      if (!accessRoadConditions.length) canonicalErrors.push('Choose at least one access road condition. Clearing the last saved condition requires a reset operation that is not documented.');
-      else if (accessRoadConditions.some((item) => !accessRoadOptions.some((option) => option.value === item))) canonicalErrors.push('Choose only current dictionary access road conditions.');
+      if (!accessRoadConditions.length) canonicalErrors.push('Choose at least one access road condition. Keep a saved condition or choose another one before continuing.');
+      else if (accessRoadConditions.some((item) => !accessRoadOptions.some((option) => option.value === item))) canonicalErrors.push('Choose an access road condition from the available choices.');
       else canonicalDraft.accessRoadConditions = [...accessRoadConditions];
     }
     if (launchDate && (!isEdit || hasCanonicalField('launchDate') || launchDate !== (initialData?.launchDate?.slice(0, 10) ?? ''))) {
       const definition = dictionary ? reconcileCanonicalFieldRegistry(dictionary).find((field) => field.key === 'launchDate') : undefined;
       const parsed = definition ? parseCanonicalInput(definition, launchDate) : null;
       if (parsed?.ok) canonicalDraft.launchDate = parsed.value;
-      else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Launch-date field is not available in the current dictionary.');
+      else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Launch date is not available right now.');
     }
     if (approximateUnitCount.trim()) {
       const definition = dictionary ? reconcileCanonicalFieldRegistry(dictionary).find((field) => field.key === 'approximateUnitCount') : undefined;
       const parsed = definition ? parseCanonicalInput(definition, approximateUnitCount) : null;
       if (parsed?.ok) canonicalDraft.approximateUnitCount = parsed.value;
-      else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Approximate unit count is not available in the current dictionary.');
+      else canonicalErrors.push(parsed && !parsed.ok ? parsed.error : 'Approximate unit count is not available right now.');
     }
     if (facilitiesTouched) {
       const facilityOptions = dictionaryVocabularyOptions(dictionary, 'amenities', dictionary.fields.find((field) => field.key === 'estateFacilities'));
@@ -254,7 +254,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
     const canonicalFields = serializeCanonicalChanges(canonical, canonicalDraft);
     let canonicalFieldMutations: CreateProjectRequest['canonicalFieldMutations'] = [];
     if (canonicalMutationDrafts.length) {
-      if (!dictionary) { toast.error('Canonical field policy is unavailable. Refresh it before saving these fields.'); return; }
+      if (!dictionary) { toast.error('Property detail choices are unavailable. Refresh the form before saving these changes.'); return; }
       const serialized = serializeCanonicalMutationDrafts(canonicalMutationDrafts, reconcileCanonicalFieldRegistry(dictionary), 'project');
       if (Object.keys(serialized.errors).length) { toast.error(Object.values(serialized.errors).join(' ')); return; }
       if (isEdit) canonicalFieldMutations = serialized.mutations;
@@ -265,7 +265,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
     }
     const duplicateCanonicalField = canonicalFieldMutations.find((mutation) => Object.prototype.hasOwnProperty.call(canonicalFields, mutation.field));
     if (duplicateCanonicalField) {
-      toast.error(`${duplicateCanonicalField.field} is already changed in the main form. Remove its duplicate entry from Additional canonical project fields.`);
+      toast.error(`${duplicateCanonicalField.field} is already changed above. Remove the duplicate entry from Additional project details.`);
       return;
     }
     setSaving(true);
@@ -293,7 +293,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="space-y-6">
-      {Object.keys(serverErrors).length ? <div role="alert" className="rounded-lg bg-error-container p-4 text-sm text-on-error-container"><p className="font-bold">The server needs these project fields corrected:</p><ul className="mt-2 list-disc space-y-1 pl-5">{Object.entries(serverErrors).map(([field, message]) => <li key={field}><span className="font-semibold">{field.replaceAll('_', ' ')}:</span> {message}</li>)}</ul></div> : null}
+      {Object.keys(serverErrors).length ? <div role="alert" className="rounded-lg bg-error-container p-4 text-sm text-on-error-container"><p className="font-bold">Please correct these project details:</p><ul className="mt-2 list-disc space-y-1 pl-5">{Object.entries(serverErrors).map(([field, message]) => <li key={field}><span className="font-semibold">{field.replaceAll('_', ' ')}:</span> {message}</li>)}</ul></div> : null}
       {dictionaryLoading ? <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm">Loading current property vocabulary…</p> : null}
       {dictionaryError ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Current property vocabulary is unavailable. The form will not substitute local options. <button type="button" className="font-bold underline" onClick={() => void refreshDictionary()}>Retry</button></p> : null}
       <fieldset className="space-y-6">
@@ -325,7 +325,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
 
       <CanonicalFieldMutationsEditor
         target="project"
-        title="Additional canonical project fields"
+        title="Additional project details"
         value={canonicalMutationDrafts}
         onChange={setCanonicalMutationDrafts}
         canonicalFields={canonical}
@@ -365,8 +365,8 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
       </section>
 
       <section className="rounded-xl border border-outline-variant/10 bg-white p-6">
-        <h2 className="text-xl font-black">Canonical project intake</h2>
-        <p className="mt-1 text-sm text-secondary">These fields use the project canonical dictionary. Drafts can be saved while intake is incomplete; the server decides publication readiness.</p>
+        <h2 className="text-xl font-black">Project details</h2>
+        <p className="mt-1 text-sm text-secondary">Choose from the available project options below. You can save a draft before it is complete; all requirements must be met before publication.</p>
         <div className="mt-5 grid gap-4 md:grid-cols-2">
           <div>
             <label htmlFor="project-development-structure" className={labelClass}>Development structure</label>
@@ -401,7 +401,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
             </select>
           </div>
           {gatedEstate === 'false' ? <div>
-            <label htmlFor="project-canonical-street-address" className={labelClass}>Canonical street address</label>
+            <label htmlFor="project-canonical-street-address" className={labelClass}>Street address</label>
             <input id="project-canonical-street-address" value={canonicalStreetAddress} onChange={(event) => { setCanonicalStreetAddress(event.target.value); if (!isEdit || !hasCanonicalField('streetAddress')) setAddress(event.target.value); }} className={inputClass} />
           </div> : null}
           <div>
@@ -421,10 +421,10 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
             <div className="grid gap-2 sm:grid-cols-2">
               {paymentOptionValues.filter((item) => item.value !== 'Mortgage Accepted' || mortgageEnabled || savedMortgageOption).map((item) => {
                 const gated = item.value === 'Mortgage Accepted' && !mortgageEnabled;
-                return <label key={item.value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentOptions.includes(item.value)} disabled={gated && !paymentOptions.includes(item.value)} onChange={(event) => { setPaymentOptionsTouched(true); setPaymentOptions((current) => event.target.checked ? [...current, item.value] : current.filter((value) => value !== item.value)); }} />{item.label}{gated ? <span className="text-xs text-secondary">(not available while backend configuration is disabled; clear this saved choice to continue)</span> : null}</label>;
+                return <label key={item.value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentOptions.includes(item.value)} disabled={gated && !paymentOptions.includes(item.value)} onChange={(event) => { setPaymentOptionsTouched(true); setPaymentOptions((current) => event.target.checked ? [...current, item.value] : current.filter((value) => value !== item.value)); }} />{item.label}{gated ? <span className="text-xs text-secondary">(not available yet; remove this saved choice to continue)</span> : null}</label>;
               })}
             </div>
-            {!mortgageEnabled ? <p className="mt-2 text-xs text-secondary">Mortgage Accepted is unavailable while backend configuration is disabled. It will not be added to a submitted payment-options value.</p> : null}
+            {!mortgageEnabled ? <p className="mt-2 text-xs text-secondary">Mortgage payments are not available yet. This option will not be saved.</p> : null}
           </fieldset>
           {paymentOptions.includes('Instalment Plan') ? <>
             <div>
@@ -441,7 +441,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
             <select id="project-transaction-fee-payer" value={transactionFeePayer} onChange={(event) => setTransactionFeePayer(event.target.value)} className={inputClass} disabled={!dictionary || transactionFeePayerOptions.length === 0}>
               <option value="">Not specified</option>{transactionFeePayer && !transactionFeePayerOptions.some((option) => option.value === transactionFeePayer) ? <option value={transactionFeePayer}>Unavailable option: {transactionFeePayer}</option> : null}{transactionFeePayerOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
-            <p className="mt-1 text-xs text-secondary">Required for publication; the server decides readiness.</p>
+            <p className="mt-1 text-xs text-secondary">Required before publication.</p>
           </div>
           <div>
             <label htmlFor="project-private-showings" className={labelClass}>Private showings by appointment</label>
@@ -452,14 +452,14 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
             <select id="project-live-video-tour" value={liveVideoTourAvailable} onChange={(event) => setLiveVideoTourAvailable(event.target.value)} className={inputClass}><option value="">Not specified</option><option value="true">Yes</option><option value="false">No</option></select>
           </div>
         </div>
-        {incompleteCanonicalIntake.length ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Draft intake fields still to complete: {incompleteCanonicalIntake.join(', ')}. Server publication readiness remains authoritative.</p> : <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900">The visible required project intake fields are populated. The server still decides publication readiness.</p>}
-        <p role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Annual service charge is a canonical `money_or_none` value; the handoff does not define its exact request representation, and explicit None differs from unanswered. This form preserves drafts and does not send that field.</p>
+        {incompleteCanonicalIntake.length ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Project details still to complete: {incompleteCanonicalIntake.join(', ')}. We’ll check whether your project is ready to publish.</p> : <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900">The details shown here are complete. We’ll check for any remaining requirements before publication.</p>}
+        <p role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Annual service charge cannot be entered in this form yet. You can save the rest of your project details.</p>
       </section>
 
       <section className="rounded-xl border border-outline-variant/10 bg-white p-6">
         <h2 className="text-xl font-black">Estate facilities and media</h2>
-        <p className="mt-1 text-sm text-secondary">Choose facilities from the current dictionary and mark each as Delivered or Planned. Planned facilities are not displayed as delivered.</p>
-        {dictionary && !amenityGroups.length ? <p role="status" className="mt-3 text-sm text-secondary">The backend has not returned an amenity catalogue.</p> : null}
+        <p className="mt-1 text-sm text-secondary">Choose from the available facilities and mark each as Delivered or Planned. Planned facilities are not shown as delivered.</p>
+        {dictionary && !amenityGroups.length ? <p role="status" className="mt-3 text-sm text-secondary">Amenities are unavailable right now. Please try again later.</p> : null}
         <div className="mt-5 space-y-5">
           {amenityGroups.map((group) => <fieldset key={group.label} className="rounded-lg border border-outline-variant/20 p-4">
             <legend className="px-2 text-sm font-bold">{group.label}</legend>

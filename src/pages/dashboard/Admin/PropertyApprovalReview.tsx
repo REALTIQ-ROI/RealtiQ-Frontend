@@ -120,7 +120,7 @@ const PropertyApprovalReview = () => {
       setOutcomeUnknown(false);
       if (!stillPending) {
         setPendingDecision(null);
-        toast.info(`The listing is no longer pending approval. Current status: ${freshDetail.property.approvalStatus ?? 'updated by the server'}.`);
+        toast.info(`The listing is no longer pending approval. Current status: ${freshDetail.property.approvalStatus ?? 'updated'}.`);
       }
       return true;
     } catch {
@@ -361,13 +361,13 @@ const PropertyApprovalReview = () => {
                   </Button>
                 </div>
                 {!selectedIsPending ? <p role="status" className="mt-3 text-sm text-secondary">This listing is no longer in the pending approval queue. Current approval status: {selectedProperty.approvalStatus ?? 'not supplied'}.</p> : null}
-                {pendingDecision ? <p className="mt-3 text-xs text-secondary">Confirmed decision: {pendingDecision.decision}{pendingDecision.decision === 'reject' ? ` — ${pendingDecision.rejectionReason}` : ''}. The decision is locked while its authenticator challenge is active.</p> : null}
+                {pendingDecision ? <p className="mt-3 text-xs text-secondary">Confirmed decision: {pendingDecision.decision}{pendingDecision.decision === 'reject' ? ` — ${pendingDecision.rejectionReason}` : ''}. The decision is locked while its authenticator confirmation is in progress.</p> : null}
                 {statusRefreshBusy ? <p role="status" className="mt-3 text-sm text-secondary">Refreshing the listing approval state before allowing another submission…</p> : null}
                 {statusRefreshError ? <div className="mt-3 space-y-2"><p role="alert" className="text-sm text-error">{statusRefreshError}</p><Button type="button" variant="secondary" disabled={statusRefreshBusy} onClick={() => void refreshApprovalState(selectedId)}>Refresh approval status</Button></div> : null}
                 {stepUp.error && !stepUp.challenge ? <p role="alert" className="mt-3 text-sm text-error">{stepUp.error}</p> : null}
                 {stepUp.errorCode === 'AUTH_FACTOR_REQUIRED' ? <p className="mt-2 text-sm text-secondary">The decision remains unsent. <Link className="font-bold text-primary underline" to="/dashboard/admin/settings#authenticator-enrollment" target="_blank" rel="noreferrer">Set up an authenticator in Account Security</Link>, then return here to request a fresh challenge.</p> : null}
-                {pendingDecision && !stepUp.challenge && !stepUp.busy && !outcomeUnknown && !statusRefreshBusy ? <Button type="button" className="mt-3" disabled={reviewing} onClick={() => void requestFreshChallenge()}>Request a fresh authenticator challenge</Button> : null}
-                {outcomeUnknown && !statusRefreshBusy && !statusRefreshError ? <p role="alert" className="mt-3 text-sm text-error">The server did not confirm the decision. The listing status is being checked; no second approval request has been sent.</p> : null}
+                {pendingDecision && !stepUp.challenge && !stepUp.busy && !outcomeUnknown && !statusRefreshBusy ? <Button type="button" className="mt-3" disabled={reviewing} onClick={() => void requestFreshChallenge()}>Request a fresh authenticator confirmation</Button> : null}
+                {outcomeUnknown && !statusRefreshBusy && !statusRefreshError ? <p role="alert" className="mt-3 text-sm text-error">We couldn’t confirm whether the decision was saved. The listing status is being checked. Please wait before trying again.</p> : null}
               </div>
             </div>
           ) : null}

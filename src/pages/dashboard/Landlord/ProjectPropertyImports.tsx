@@ -18,8 +18,17 @@ import { formatDate, labelize } from '../../../utils/projectFormatters';
 import { buildProjectImportMapping, IGNORE_IMPORT_COLUMN, parseCsvHeader, type ImportColumnMappingDraft } from '../../../utils/projectImportMapping';
 import { isVerifiedOwner } from '../../../utils/landlordPropertyAccess';
 import { fieldVocabularyOptions } from '../../../utils/propertyVocabulary';
+import { plainLanguageText } from '../../../utils/apiErrorMessage';
 
 const statusOptions: Array<ImportRowStatus | 'all'> = ['all', 'valid', 'invalid', 'removed', 'imported', 'failed'];
+const uploadStatusLabel = (status: string) => ({
+  queued: 'Waiting to start', processing: 'Preparing spreadsheet', importing: 'Adding properties', ready: 'Ready to review',
+  partial: 'Some properties added', partially_completed: 'Some properties added', completed: 'Complete', failed: 'Could not be completed',
+  cancelled: 'Cancelled', expired: 'Expired', valid: 'Ready', invalid: 'Needs attention', removed: 'Removed', imported: 'Added to project',
+}[status] ?? 'Status unavailable');
+const uploadSummaryLabel = (key: string) => ({
+  validRows: 'Ready rows', invalidRows: 'Rows needing attention', importedRows: 'Properties added', removedRows: 'Rows removed', failedRows: 'Rows to try again',
+}[key] ?? labelize(key));
 const rowStatusClasses: Record<ImportRowStatus, string> = {
   valid: 'bg-emerald-50 text-emerald-700',
   invalid: 'bg-red-50 text-red-700',
@@ -109,7 +118,7 @@ const ProjectPropertyImports = () => {
       if (importId) setSession(await projectService.getProjectPropertyImport(id, importId, { page: 1, limit: IMPORT_ROW_PAGE_SIZE }));
       setRowPage(1);
     } catch (raw) {
-      setError(raw instanceof Error ? raw.message : 'Unable to load project imports.');
+      setError(raw instanceof Error ? raw.message : 'Unable to load spreadsheet uploads.');
     } finally {
       setLoading(false);
     }
@@ -144,7 +153,7 @@ const ProjectPropertyImports = () => {
         setProgressError('');
         if (!activeImportStates.has(latest.status)) return;
       } catch (raw) {
-        if (active) setProgressError(raw instanceof Error ? raw.message : 'Unable to refresh import progress.');
+        if (active) setProgressError(raw instanceof Error ? raw.message : 'Unable to refresh upload progress.');
       }
       if (active) timer = window.setTimeout(() => void poll(), 5000);
     };
@@ -174,7 +183,7 @@ const ProjectPropertyImports = () => {
   const upload = async (file: File) => {
     if (uploading) return;
     if (!canAddProperty) {
-      toast.error('Complete owner verification before starting a property import.');
+      toast.error('Complete owner verification before uploading a property spreadsheet.');
       return;
     }
     setSelectedFile(file);
@@ -196,14 +205,14 @@ const ProjectPropertyImports = () => {
       setMappingError('');
       setUploadOutcomeUnknown(false);
       setUploadHistoryChecked(false);
-      toast.success('Import file staged. Review the returned preview before submitting.');
+      toast.success('Your file is ready. Review the preview before submitting.');
       await loadImportHistory(1);
       navigate(`/dashboard/landlord/projects/${id}/imports/${next.importSessionId}`, { replace: true });
     } catch (raw) {
       if (ambiguousRequest(raw)) {
         setUploadOutcomeUnknown(true);
         setUploadHistoryChecked(false);
-        toast.error('The server response did not confirm whether this file was staged. Check import history before deciding whether to upload again.');
+        toast.error('We couldn’t confirm whether this file was added. Check upload history before uploading again.');
       } else {
         toast.error(raw instanceof Error ? raw.message : 'Unable to upload spreadsheet.');
       }
@@ -218,14 +227,14 @@ const ProjectPropertyImports = () => {
     setMappingError('');
     let body: ReturnType<typeof buildProjectImportMapping>;
     try { body = buildProjectImportMapping(mappingDrafts, editableFields); }
-    catch (raw) { setMappingError(raw instanceof Error ? raw.message : 'Check each source-column mapping.'); return; }
+    catch (raw) { setMappingError(raw instanceof Error ? raw.message : 'Check the spreadsheet columns and property details.'); return; }
     setPendingAction('mapping');
     try {
       const updated = await projectService.mapProjectPropertyImportColumns(id, sessionId(session), body);
       replaceSession(updated);
-      toast.success('Column mapping saved and rows revalidated by the server.');
+      toast.success('Spreadsheet columns saved. Rows have been checked again.');
     } catch (raw) {
-      const message = raw instanceof Error ? raw.message : 'Unable to save import mapping.';
+      const message = raw instanceof Error ? raw.message : 'Unable to save the spreadsheet column choices.';
       setMappingError(message);
     } finally { setPendingAction(''); }
   };
@@ -234,9 +243,9 @@ const ProjectPropertyImports = () => {
     try {
       await loadImportHistory(1);
       setUploadHistoryChecked(true);
-      toast.success('Import history refreshed. Inspect it before deciding whether to stage this file again.');
+      toast.success('Upload history is refreshed. Check it before sending the spreadsheet again.');
     } catch (raw) {
-      toast.error(raw instanceof Error ? raw.message : 'Unable to check import history.');
+      toast.error(raw instanceof Error ? raw.message : 'Unable to check upload history.');
     }
   };
 
@@ -266,7 +275,7 @@ const ProjectPropertyImports = () => {
       setPollReset((value) => value + 1);
       return true;
     } catch (raw) {
-      setProgressError(raw instanceof Error ? raw.message : 'Unable to refresh import progress.');
+      setProgressError(raw instanceof Error ? raw.message : 'Unable to refresh upload progress.');
       return false;
     }
   };
@@ -274,13 +283,13 @@ const ProjectPropertyImports = () => {
   const beginProtectedImportAction = async (action: 'confirm' | 'retry') => {
     if (!session || pendingAction) return;
     if (!canAddProperty) {
-      toast.error('Complete owner verification before importing properties.');
+      toast.error('Complete owner verification before adding properties from a spreadsheet.');
       return;
     }
     const currentImportId = sessionId(session);
     const body: Record<string, never> = {};
     const suffix = action === 'confirm' ? 'confirm' : 'retry-failed';
-    const label = action === 'confirm' ? 'Submit this validated project import' : 'Retry eligible failed rows in this project import';
+    const label = action === 'confirm' ? 'Add properties from this spreadsheet' : 'Try rows that need attention again';
     setProtectedImportAction(action);
     setPendingAction(action);
     const started = await importStepUp.begin({
@@ -305,7 +314,7 @@ const ProjectPropertyImports = () => {
     if (!started) {
       setProtectedImportAction(null);
       setPendingAction('');
-      toast.error(importStepUp.error ?? 'Unable to start the secure import action.');
+      toast.error(importStepUp.error ?? 'Unable to continue securely. Please try again.');
     }
   };
 
@@ -326,7 +335,7 @@ const ProjectPropertyImports = () => {
     protectedOutcomeUnknownRef.current = null;
     setProtectedOutcomeUnknown(null);
     setProtectedOutcomeChecked(false);
-    toast.success(`The import request was accepted. Current state: ${labelize(result.value.status)}; review row outcomes before treating it as complete.`);
+    toast.success(`Spreadsheet upload started. ${uploadStatusLabel(result.value.status)}. Review the rows below to see which properties were added.`);
     void loadImportHistory(1).catch(() => undefined);
     return true;
   };
@@ -375,7 +384,7 @@ const ProjectPropertyImports = () => {
       replaceSession(action === 'remove'
         ? await projectService.removeProjectPropertyImportRow(id, sessionId(session), row.rowNumber)
         : await projectService.restoreProjectPropertyImportRow(id, sessionId(session), row.rowNumber));
-      toast.success(action === 'remove' ? `Row ${row.rowNumber} removed from import.` : `Row ${row.rowNumber} restored and revalidated.`);
+      toast.success(action === 'remove' ? `Spreadsheet row ${row.rowNumber} removed.` : `Spreadsheet row ${row.rowNumber} restored and checked again.`);
     } catch (raw) {
       toast.error(raw instanceof Error ? raw.message : `Unable to ${action} row.`);
     } finally {
@@ -389,36 +398,36 @@ const ProjectPropertyImports = () => {
     try {
       replaceSession(await projectService.cancelProjectPropertyImport(id, sessionId(session)));
       setCancelReviewOpen(false);
-      toast.success('Cancellation requested. Any rows already committed remain in the project.');
+      toast.success('Cancellation requested. Any properties already added will remain in the project.');
     } catch (raw) {
-      toast.error(raw instanceof Error ? raw.message : 'Unable to cancel import.');
+      toast.error(raw instanceof Error ? raw.message : 'Unable to cancel this upload.');
     } finally {
       setPendingAction('');
     }
   };
 
   return (
-    <LandlordPortalLayout active="projects" title="Bulk Upload Properties">
+    <LandlordPortalLayout active="projects" title="Upload multiple properties">
       <main className="space-y-8 p-8 lg:p-12">
         <Link to={`/dashboard/landlord/projects/${id}`} className="text-sm font-bold text-primary hover:underline">Back to project</Link>
-        {loading ? <LoadingState label="Loading import workspace..." /> : null}
+        {loading ? <LoadingState label="Loading spreadsheet uploads..." /> : null}
         {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
         {!loading && !error ? (
           <>
             <header className="rounded-xl bg-white p-6">
               <p className="text-xs font-bold uppercase tracking-widest text-secondary">{project?.name ?? 'Project'}</p>
-              <h1 className="mt-2 text-4xl font-black tracking-tight">Bulk upload properties</h1>
-              <p className="mt-3 max-w-3xl text-sm text-secondary">Upload CSV/XLSX text data for this project only. No Properties are created until you confirm a valid preview.</p>
-              {!canAddProperty ? <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Only verified owner accounts can add properties. New imports, confirmations and failed-row retries are unavailable until verification is complete. You can still review existing import sessions. <Link className="font-bold underline" to="/dashboard/landlord/settings/verification">Complete owner verification</Link></p> : null}
+              <h1 className="mt-2 text-4xl font-black tracking-tight">Upload multiple properties</h1>
+              <p className="mt-3 max-w-3xl text-sm text-secondary">Upload a spreadsheet (CSV or Excel) for this project. No properties are added until you review and confirm the preview.</p>
+              {!canAddProperty ? <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Only verified owners can add properties. You can’t start an upload, confirm it, or retry rows with errors until verification is complete. You can still review earlier uploads. <Link className="font-bold underline" to="/dashboard/landlord/settings/verification">Complete owner verification</Link></p> : null}
               <div className="mt-5 flex flex-wrap gap-3">
                 <label className="flex items-center gap-2 text-sm font-semibold">Template format
                   <select aria-label="Template format" value={templateFormat} onChange={(event) => setTemplateFormat(event.target.value as 'csv' | 'xlsx')} className="rounded-lg bg-surface-container-low px-3 py-2">
                     <option value="csv">CSV</option><option value="xlsx">Excel (.xlsx)</option>
                   </select>
                 </label>
-                <Button type="button" loading={templateLoading} loadingLabel="Downloading..." onClick={() => void downloadTemplate()}>Download {templateFormat.toUpperCase()} Template</Button>
+                <Button type="button" loading={templateLoading} loadingLabel="Downloading..." onClick={() => void downloadTemplate()}>Download {templateFormat === 'csv' ? 'CSV' : 'Excel'} template</Button>
                 <label className={`inline-flex items-center justify-center rounded-lg px-6 py-3 text-sm font-semibold transition-all ${canAddProperty ? 'cursor-pointer bg-primary text-on-primary hover:opacity-90' : 'cursor-not-allowed bg-slate-200 text-slate-500'}`}>
-                  {!canAddProperty ? 'Complete verification to upload' : uploading ? 'Uploading...' : 'Select CSV/XLSX'}
+                  {!canAddProperty ? 'Complete verification to upload' : uploading ? 'Uploading...' : 'Select spreadsheet'}
                   <input type="file" accept=".csv,.xlsx" className="sr-only" disabled={!canAddProperty || uploading || uploadOutcomeUnknown} onChange={(event) => {
                     const file = event.currentTarget.files?.[0];
                     event.currentTarget.value = '';
@@ -428,10 +437,10 @@ const ProjectPropertyImports = () => {
               </div>
               {selectedFile ? <p className="mt-3 text-xs text-secondary">Selected file: {selectedFile.name}{schema ? ` · Limit ${schema.limits.maxFileMB} MB` : ''}</p> : null}
               {uploadOutcomeUnknown ? <div role="alert" className="mt-4 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">
-                <p>Do not upload it again until you inspect the refreshed import history.</p>
+                <p>We couldn’t confirm whether the spreadsheet was received. Check upload history before sending it again.</p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <Button type="button" variant="secondary" onClick={() => void checkImportHistoryAfterUpload()}>Check import history</Button>
-                  {uploadHistoryChecked && selectedFile ? <Button type="button" disabled={!canAddProperty || uploading} loading={uploading} loadingLabel="Staging..." onClick={() => void upload(selectedFile)}>I reviewed history — stage this file again</Button> : null}
+                  <Button type="button" variant="secondary" onClick={() => void checkImportHistoryAfterUpload()}>Check upload history</Button>
+                  {uploadHistoryChecked && selectedFile ? <Button type="button" disabled={!canAddProperty || uploading} loading={uploading} loadingLabel="Preparing upload..." onClick={() => void upload(selectedFile)}>I checked history — send this spreadsheet again</Button> : null}
                 </div>
               </div> : null}
             </header>
@@ -439,42 +448,42 @@ const ProjectPropertyImports = () => {
             <section className="grid gap-6 lg:grid-cols-[1fr_0.55fr]">
               <div className="rounded-xl bg-white p-6">
                 <h2 className="text-xl font-black">Template requirements</h2>
-                <p className="mt-2 text-sm text-secondary">Required fields for this project: {schema?.requiredFields.join(', ') || 'See the current server template and schema'}. {schema ? `Multi-value delimiter: ${schema.delimiter}.` : ''}</p>
-                {dictionaryLoading ? <p role="status" className="mt-3 text-sm text-secondary">Checking the current importable field dictionary…</p> : null}
-                {dictionaryError ? <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Current field metadata is unavailable, so column mapping and row edits are limited to no confirmed canonical fields. <button type="button" className="font-bold underline" onClick={() => void refreshDictionary()}>Retry field metadata</button></p> : null}
-                {unsupportedSchemaFields.length ? <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">The server schema includes fields not marked importable in the current field dictionary; they are withheld from mapping and editing until the contracts align: {unsupportedSchemaFields.join(', ')}.</p> : null}
+                <p className="mt-2 text-sm text-secondary">Required spreadsheet columns: {schema?.requiredFields.join(', ') || 'Download the latest spreadsheet template to see all required columns'}. {schema ? `Separate multiple values with ${schema.delimiter}.` : ''}</p>
+                {dictionaryLoading ? <p role="status" className="mt-3 text-sm text-secondary">Checking which spreadsheet columns this project accepts…</p> : null}
+                {dictionaryError ? <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">We can’t confirm which spreadsheet columns this project accepts right now, so column changes and row edits are limited. <button type="button" className="font-bold underline" onClick={() => void refreshDictionary()}>Try again</button></p> : null}
+                {unsupportedSchemaFields.length ? <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some columns in this file are not available for this project yet. Remove or remap these columns before continuing: {unsupportedSchemaFields.map(fieldLabel).join(', ')}.</p> : null}
                 {schema ? (
                   <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-lg bg-surface-container-low p-4"><p className="text-xs font-bold uppercase text-secondary">Max rows</p><p className="font-black">{schema.limits.maxRows}</p></div>
-                    <div className="rounded-lg bg-surface-container-low p-4"><p className="text-xs font-bold uppercase text-secondary">Max file</p><p className="font-black">{schema.limits.maxFileMB} MB</p></div>
-                    <div className="rounded-lg bg-surface-container-low p-4"><p className="text-xs font-bold uppercase text-secondary">Expires</p><p className="font-black">{schema.limits.expiryHours} hrs</p></div>
+                    <div className="rounded-lg bg-surface-container-low p-4"><p className="text-xs font-bold uppercase text-secondary">Maximum rows</p><p className="font-black">{schema.limits.maxRows}</p></div>
+                    <div className="rounded-lg bg-surface-container-low p-4"><p className="text-xs font-bold uppercase text-secondary">Maximum file size</p><p className="font-black">{schema.limits.maxFileMB} MB</p></div>
+                    <div className="rounded-lg bg-surface-container-low p-4"><p className="text-xs font-bold uppercase text-secondary">Upload expires after</p><p className="font-black">{schema.limits.expiryHours} hrs</p></div>
                   </div>
                 ) : null}
                 <div className="mt-5 overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead><tr className="border-b"><th className="py-2">Column</th><th className="py-2">Allowed values</th></tr></thead>
                     <tbody>{schemaFields.map((field) => (
-                      <tr key={field.name} className="border-b border-outline-variant/10"><td className="py-2 font-bold">{fieldLabel(field.name)}{field.required ? ' *' : ''}</td><td className="py-2 text-secondary">{field.allowedValues?.map((value) => allowedValueLabel(field.name, value)).join(', ') || 'Enter the value using the current field contract.'}</td></tr>
+                      <tr key={field.name} className="border-b border-outline-variant/10"><td className="py-2 font-bold">{fieldLabel(field.name)}{field.required ? ' *' : ''}</td><td className="py-2 text-secondary">{field.allowedValues?.map((value) => allowedValueLabel(field.name, value)).join(', ') || 'Enter a value accepted for this property detail.'}</td></tr>
                     ))}</tbody>
                   </table>
                 </div>
-                {schema?.unsupportedFields.length ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">These source fields are not eligible for this project import and are not mapped: {schema.unsupportedFields.join(', ')}.</p> : null}
-                <p className="mt-3 rounded-lg bg-surface-container-low p-3 text-xs text-secondary">The backend validates every source-column mapping against the current project schema. Imported rows remain unpublished until a separate publication action.</p>
+                {schema?.unsupportedFields.length ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">These columns can’t be added to this project. Remove them or choose matching columns: {schema.unsupportedFields.join(', ')}.</p> : null}
+                <p className="mt-3 rounded-lg bg-surface-container-low p-3 text-xs text-secondary">Check that each spreadsheet column matches the current project details. Imported rows stay unpublished until you choose to publish them.</p>
               </div>
               <aside className="rounded-xl bg-white p-6">
-                <h2 className="text-xl font-black">Import history</h2>
+                <h2 className="text-xl font-black">Spreadsheet upload history</h2>
                 <div className="mt-4 space-y-3">
                   {imports.length ? imports.map((item) => (
                     <Link key={item._id} to={`/dashboard/landlord/projects/${id}/imports/${item._id}`} className="block rounded-lg bg-surface-container-low p-4 hover:bg-surface-container-high">
-                      <p className="font-bold">{item.originalFileName || item._id}</p>
-                      <p className="mt-1 text-xs text-secondary">{labelize(item.status)} - {item.importedRows}/{item.totalRows} imported - {formatDate(item.uploadedAt)}</p>
+                      <p className="font-bold">{item.originalFileName || 'Property spreadsheet'}</p>
+                      <p className="mt-1 text-xs text-secondary">{uploadStatusLabel(item.status)} · {item.importedRows}/{item.totalRows} properties added · {formatDate(item.uploadedAt)}</p>
                     </Link>
-                  )) : <p className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">No import sessions yet.</p>}
+                  )) : <p className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">No uploads yet.</p>}
                 </div>
-                {importsTotal > IMPORT_HISTORY_PAGE_SIZE ? <nav aria-label="Import history pages" className="mt-4 flex items-center justify-between gap-3 text-sm">
-                  <Button type="button" variant="secondary" disabled={importsPage <= 1} onClick={() => void loadImportHistory(importsPage - 1)}>Previous history</Button>
-                  <span>Page {importsPage} of {Math.max(1, Math.ceil(importsTotal / IMPORT_HISTORY_PAGE_SIZE))} · {importsTotal} imports</span>
-                  <Button type="button" variant="secondary" disabled={importsPage >= Math.ceil(importsTotal / IMPORT_HISTORY_PAGE_SIZE)} onClick={() => void loadImportHistory(importsPage + 1)}>Next history</Button>
+                {importsTotal > IMPORT_HISTORY_PAGE_SIZE ? <nav aria-label="Spreadsheet upload history pages" className="mt-4 flex items-center justify-between gap-3 text-sm">
+                  <Button type="button" variant="secondary" disabled={importsPage <= 1} onClick={() => void loadImportHistory(importsPage - 1)}>Previous</Button>
+                  <span>Page {importsPage} of {Math.max(1, Math.ceil(importsTotal / IMPORT_HISTORY_PAGE_SIZE))} · {importsTotal} uploads</span>
+                  <Button type="button" variant="secondary" disabled={importsPage >= Math.ceil(importsTotal / IMPORT_HISTORY_PAGE_SIZE)} onClick={() => void loadImportHistory(importsPage + 1)}>Next</Button>
                 </nav> : null}
               </aside>
             </section>
@@ -483,58 +492,58 @@ const ProjectPropertyImports = () => {
               <section className="rounded-xl bg-white p-6">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-widest text-secondary">{session.originalFileName} - {labelize(session.status)}</p>
-                    <h2 className="mt-2 text-2xl font-black">Preview rows</h2>
-                    <p className="mt-2 text-sm text-amber-800">Imported properties start as pending review and will not include media or title documents.</p>
+                    <p className="text-xs font-bold uppercase tracking-widest text-secondary">{session.originalFileName} · {uploadStatusLabel(session.status)}</p>
+                    <h2 className="mt-2 text-2xl font-black">Review spreadsheet rows</h2>
+                    <p className="mt-2 text-sm text-amber-800">Properties added from this spreadsheet start as waiting for review. Photos and title documents are not included.</p>
                     {session.uploadedAt || session.completedAt ? <p className="mt-2 text-xs text-secondary">{session.uploadedAt ? `Uploaded ${formatDate(session.uploadedAt)}` : ''}{session.completedAt ? ` · Completed ${formatDate(session.completedAt)}` : ''}</p> : null}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" variant="secondary" disabled={!importId || pendingAction !== ''} onClick={() => void refreshSession()}>Refresh status</Button>
-                    {canConfirm ? <Button type="button" loading={pendingAction === 'confirm' || (protectedImportAction === 'confirm' && importStepUp.busy)} loadingLabel="Confirming..." disabled={!canAddProperty || Boolean(pendingAction || protectedOutcomeUnknown)} onClick={() => void beginProtectedImportAction('confirm')}>Import Properties</Button> : null}
-                    {canRetry ? <Button type="button" variant="secondary" loading={pendingAction === 'retry' || (protectedImportAction === 'retry' && importStepUp.busy)} loadingLabel="Retrying..." disabled={!canAddProperty || Boolean(pendingAction || protectedOutcomeUnknown)} onClick={() => void beginProtectedImportAction('retry')}>Retry eligible failed rows</Button> : null}
-                    {canCancel ? <Button type="button" variant="ghost" disabled={Boolean(pendingAction)} onClick={() => setCancelReviewOpen(true)}>Cancel import</Button> : null}
+                    {canConfirm ? <Button type="button" loading={pendingAction === 'confirm' || (protectedImportAction === 'confirm' && importStepUp.busy)} loadingLabel="Adding properties..." disabled={!canAddProperty || Boolean(pendingAction || protectedOutcomeUnknown)} onClick={() => void beginProtectedImportAction('confirm')}>Add properties</Button> : null}
+                    {canRetry ? <Button type="button" variant="secondary" loading={pendingAction === 'retry' || (protectedImportAction === 'retry' && importStepUp.busy)} loadingLabel="Trying again..." disabled={!canAddProperty || Boolean(pendingAction || protectedOutcomeUnknown)} onClick={() => void beginProtectedImportAction('retry')}>Try rows that need attention again</Button> : null}
+                    {canCancel ? <Button type="button" variant="ghost" disabled={Boolean(pendingAction)} onClick={() => setCancelReviewOpen(true)}>Cancel upload</Button> : null}
                   </div>
                 </div>
-                {activeImportStates.has(session.status) ? <p role="status" className="mt-3 text-sm text-secondary">This import is {labelize(session.status)}. Progress refreshes automatically; committed rows remain even if cancellation is requested.</p> : null}
-                <section className="mt-5 rounded-lg border border-outline-variant/20 bg-surface-container-low p-4" aria-label="Column mapping">
-                  <h3 className="font-bold">Map source columns</h3>
-                  <p className="mt-1 text-xs text-secondary">Column numbers start at 1. The server accepts only eligible canonical fields, prevents duplicate source/target mappings and revalidates the staged rows. For CSV, headers are shown from the selected file; for XLSX or a reopened session, use the column order in your source sheet.</p>
+                {activeImportStates.has(session.status) ? <p role="status" className="mt-3 text-sm text-secondary">{uploadStatusLabel(session.status)}. Progress updates automatically. Properties already added will remain if you cancel.</p> : null}
+                <section className="mt-5 rounded-lg border border-outline-variant/20 bg-surface-container-low p-4" aria-label="Spreadsheet column choices">
+                  <h3 className="font-bold">Match spreadsheet columns</h3>
+                  <p className="mt-1 text-xs text-secondary">Column numbering starts at 1. Match each spreadsheet column to a property detail; use each detail only once. We show column names for CSV files. For Excel files or a saved upload, use the column order in your spreadsheet.</p>
                   {sourceColumns.length ? <ol className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-secondary">{sourceColumns.map((header, index) => <li key={`${index}:${header}`}>{index + 1}: {header || '(blank header)'}</li>)}</ol> : null}
                   <form onSubmit={(event) => void mapColumns(event)} className="mt-3 space-y-2">
                     {mappingDrafts.map((draft, index) => <div key={index} className="grid gap-2 sm:grid-cols-[minmax(90px,0.3fr)_1fr_auto]">
                       <label className="text-xs font-semibold">Column number<input type="number" min="1" step="1" value={draft.columnNumber} onChange={(event) => setMappingDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, columnNumber: event.target.value } : item))} className="mt-1 w-full rounded border bg-white px-3 py-2" /></label>
-                      <label className="text-xs font-semibold">Canonical target<select value={draft.field} onChange={(event) => setMappingDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, field: event.target.value } : item))} className="mt-1 w-full rounded border bg-white px-3 py-2"><option value="">Choose a field</option>{schemaFields.map((field) => <option key={field.name} value={field.name}>{fieldLabel(field.name)}{field.required ? ' *' : ''}</option>)}<option value={IGNORE_IMPORT_COLUMN}>Ignore this source column</option></select></label>
+                      <label className="text-xs font-semibold">Property field<select value={draft.field} onChange={(event) => setMappingDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, field: event.target.value } : item))} className="mt-1 w-full rounded border bg-white px-3 py-2"><option value="">Choose a field</option>{schemaFields.map((field) => <option key={field.name} value={field.name}>{fieldLabel(field.name)}{field.required ? ' *' : ''}</option>)}<option value={IGNORE_IMPORT_COLUMN}>Skip this spreadsheet column</option></select></label>
                       <Button type="button" variant="ghost" disabled={mappingDrafts.length < 2 || Boolean(pendingAction)} onClick={() => setMappingDrafts((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove</Button>
                     </div>)}
-                    <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={Boolean(pendingAction) || !schemaFields.length} onClick={() => setMappingDrafts((current) => [...current, { columnNumber: '', field: '' }])}>Add mapping</Button><Button type="submit" loading={pendingAction === 'mapping'} loadingLabel="Validating mapping…" disabled={Boolean(pendingAction) || !schemaFields.length}>Save mapping</Button></div>
+                    <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={Boolean(pendingAction) || !schemaFields.length} onClick={() => setMappingDrafts((current) => [...current, { columnNumber: '', field: '' }])}>Add column choice</Button><Button type="submit" loading={pendingAction === 'mapping'} loadingLabel="Checking column choices…" disabled={Boolean(pendingAction) || !schemaFields.length}>Save column choices</Button></div>
                     {mappingError ? <p role="alert" className="text-sm text-error">{mappingError}</p> : null}
                   </form>
                 </section>
-                {session.status === 'partial' || session.status === 'partially_completed' ? <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some rows were imported and others need review. Check each row result before retrying.</p> : null}
-                {progressError ? <p role="alert" className="mt-3 text-sm text-red-700">Progress refresh failed: {progressError}</p> : null}
-                {pollingPaused && activeImportStates.has(session.status) ? <p role="status" className="mt-3 text-sm text-amber-800">Automatic refresh paused after five minutes. Use Refresh status to continue checking this durable import.</p> : null}
+                {session.status === 'partial' || session.status === 'partially_completed' ? <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some properties were added and some rows need your attention. Review each row before trying again.</p> : null}
+                {progressError ? <p role="alert" className="mt-3 text-sm text-red-700">We couldn’t refresh upload progress: {progressError}</p> : null}
+                {pollingPaused && activeImportStates.has(session.status) ? <p role="status" className="mt-3 text-sm text-amber-800">Automatic updates paused after five minutes. Refresh to check this upload again.</p> : null}
                 {importStepUp.error && !importStepUp.challenge ? <p role="alert" className="mt-3 text-sm text-error">{importStepUp.error}</p> : null}
                 {protectedOutcomeUnknown ? <div role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
-                  <p>The {protectedOutcomeUnknown === 'confirm' ? 'import submission' : 'failed-row retry'} response was ambiguous. No automatic retry was sent. Refresh the import state before deciding what to do next.</p>
+                  <p>We couldn’t confirm whether {protectedOutcomeUnknown === 'confirm' ? 'this upload finished' : 'the rows with errors were tried again'}. Check the upload status before continuing. We have not started it again.</p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <Button type="button" variant="secondary" onClick={() => void refreshSession().then((ok) => setProtectedOutcomeChecked(ok))}>Check current import state</Button>
-                    {protectedOutcomeChecked && (protectedOutcomeUnknown === 'confirm' ? canConfirm : canRetry) ? <Button type="button" onClick={() => void reviewAndRestartProtectedAction()}>I reviewed the state — start a new secure attempt</Button> : null}
+                    <Button type="button" variant="secondary" onClick={() => void refreshSession().then((ok) => setProtectedOutcomeChecked(ok))}>Refresh upload status</Button>
+                    {protectedOutcomeChecked && (protectedOutcomeUnknown === 'confirm' ? canConfirm : canRetry) ? <Button type="button" onClick={() => void reviewAndRestartProtectedAction()}>Continue after checking</Button> : null}
                   </div>
                 </div> : null}
 
                 <div className="mt-5 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                  {Object.entries(session.summary).map(([key, value]) => (
-                    <div key={key} className="rounded-lg bg-surface-container-low p-4"><p className="text-[10px] font-bold uppercase tracking-widest text-secondary">{labelize(key)}</p><p className="mt-1 text-2xl font-black">{value}</p></div>
+                {Object.entries(session.summary).map(([key, value]) => (
+                    <div key={key} className="rounded-lg bg-surface-container-low p-4"><p className="text-[10px] font-bold uppercase tracking-widest text-secondary">{uploadSummaryLabel(key)}</p><p className="mt-1 text-2xl font-black">{value}</p></div>
                   ))}
                 </div>
 
-                {session.summary.invalidRows > 0 ? <p className="mt-4 rounded-lg bg-red-50 p-4 text-sm font-bold text-red-800">Fix or remove invalid active rows before confirming import.</p> : null}
-                {session.status === 'completed' ? <p className="mt-4 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800">Post-import checklist: add media, upload title documents, review imported listings, then submit them for approval.</p> : null}
+                {session.summary.invalidRows > 0 ? <p className="mt-4 rounded-lg bg-red-50 p-4 text-sm font-bold text-red-800">Fix or remove rows with errors before confirming the upload.</p> : null}
+                {session.status === 'completed' ? <p className="mt-4 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800">Next, add photos and title documents, review the properties, then send them for approval.</p> : null}
 
                 <div className="mt-5 flex flex-col gap-3 sm:flex-row">
                   <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, unit, block, phase" className="rounded-lg bg-surface-container-low px-4 py-3 text-sm outline-none sm:min-w-80" />
                   <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as ImportRowStatus | 'all')} className="rounded-lg bg-surface-container-low px-4 py-3 text-sm outline-none">
-                    {statusOptions.map((status) => <option key={status} value={status}>{status === 'all' ? 'All statuses' : labelize(status)}</option>)}
+                    {statusOptions.map((status) => <option key={status} value={status}>{status === 'all' ? 'All rows' : uploadStatusLabel(status)}</option>)}
                   </select>
                 </div>
 
@@ -547,7 +556,7 @@ const ProjectPropertyImports = () => {
                       {filteredRows.map((row) => (
                         <tr key={row.rowNumber}>
                           <td className="p-3 font-bold">{row.rowNumber}</td>
-                          <td className="p-3"><span className={`rounded-full px-3 py-1 text-xs font-bold ${rowStatusClasses[row.status]}`}>{labelize(row.status)}</span></td>
+                          <td className="p-3"><span className={`rounded-full px-3 py-1 text-xs font-bold ${rowStatusClasses[row.status]}`}>{uploadStatusLabel(row.status)}</span></td>
                           <td className="p-3">{rowDataValue(row, 'title') || 'Untitled'}</td>
                           <td className="p-3 text-secondary">{[rowDataValue(row, 'unitNumber'), rowDataValue(row, 'block'), rowDataValue(row, 'phase')].filter(Boolean).join(' - ') || 'N/A'}</td>
                           <td className="p-3">{rowDataDisplayValue(row, 'price')}</td>
@@ -568,7 +577,7 @@ const ProjectPropertyImports = () => {
                             <td colSpan={7} className="bg-surface-container-lowest p-4">
                               {[...row.errors, ...row.warnings].length ? [...row.errors, ...row.warnings].map((message, index) => (
                                 <p key={`${message.field}-${message.code}-${index}`} className={row.errors.includes(message) ? 'text-sm text-red-800' : 'text-sm text-amber-800'}>
-                                  Row {row.rowNumber}{message.field ? ` - ${message.field}` : ''}{message.code ? ` (${message.code})` : ''}: {message.message}
+                                  Row {row.rowNumber}{message.field ? ` · ${message.field.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('.', ' ')}` : ''}: {plainLanguageText(message.message)}
                                 </p>
                               )) : <p className="text-sm text-secondary">No row messages.</p>}
                               {row.failureReason ? <p className="mt-2 text-sm text-red-800">Failure: {row.failureReason}</p> : null}
@@ -594,7 +603,7 @@ const ProjectPropertyImports = () => {
           <ModalPortal><div className="fixed inset-0 z-[2000] overflow-y-auto bg-black/50 p-4">
             <form onSubmit={(event) => void submitEdit(event)} className="mx-auto my-8 max-w-5xl rounded-xl bg-white p-6 shadow-xl">
               <div className="flex items-start justify-between gap-4">
-                <div><h2 className="text-2xl font-black">Edit row {editingRow.rowNumber}</h2><p className="text-sm text-secondary">Fields come from this project's server schema. Save revalidates the row.</p></div>
+                <div><h2 className="text-2xl font-black">Edit row {editingRow.rowNumber}</h2><p className="text-sm text-secondary">Edit the fields available for this project. Saving checks the row again.</p></div>
                 <button type="button" className="rounded-full p-2 hover:bg-surface-container-low" onClick={() => setEditingRow(null)}><span className="material-symbols-outlined">close</span></button>
               </div>
               <div className="mt-6 grid gap-4 md:grid-cols-3">
@@ -603,7 +612,7 @@ const ProjectPropertyImports = () => {
                     {field}
                     {schemaFields.find((item) => item.name === field)?.allowedValues?.length ? (
                       <select required={Boolean(schemaFields.find((item) => item.name === field)?.required)} value={editValues[field] ?? ''} onChange={(event) => setEditValues((current) => ({ ...current, [field]: event.target.value }))} className="mt-2 w-full rounded-lg bg-surface-container-low px-4 py-3 text-sm normal-case outline-none">
-                        <option value="">Choose a server-allowed value</option>{schemaFields.find((item) => item.name === field)?.allowedValues?.map((value) => <option key={value} value={value}>{allowedValueLabel(field, value)}</option>)}
+                        <option value="">Choose an available value</option>{schemaFields.find((item) => item.name === field)?.allowedValues?.map((value) => <option key={value} value={value}>{allowedValueLabel(field, value)}</option>)}
                       </select>
                     ) : field === 'description' || field === 'paymentPlanDescription' || field === 'riskDisclosure' ? (
                       <textarea value={editValues[field] ?? ''} rows={3} onChange={(event) => setEditValues((current) => ({ ...current, [field]: event.target.value }))} className="mt-2 w-full rounded-lg bg-surface-container-low px-4 py-3 text-sm normal-case outline-none disabled:opacity-60" />
@@ -620,7 +629,7 @@ const ProjectPropertyImports = () => {
             </form>
           </div></ModalPortal>
         ) : null}
-        {cancelReviewOpen && session ? <ModalPortal><div className="fixed inset-0 z-[1900] flex items-center justify-center bg-black/50 p-4"><section role="dialog" aria-modal="true" aria-labelledby="import-cancel-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h2 id="import-cancel-title" className="text-xl font-black">Request import cancellation?</h2><p className="mt-3 text-sm text-secondary">Cancellation is cooperative. Rows already committed will remain in the project and will be reported in the import results.</p><div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" disabled={Boolean(pendingAction)} onClick={() => setCancelReviewOpen(false)}>Keep importing</Button><Button type="button" variant="ghost" loading={pendingAction === 'cancel'} loadingLabel="Cancelling..." disabled={Boolean(pendingAction)} onClick={() => void cancel()}>Request cancellation</Button></div></section></div></ModalPortal> : null}
+        {cancelReviewOpen && session ? <ModalPortal><div className="fixed inset-0 z-[1900] flex items-center justify-center bg-black/50 p-4"><section role="dialog" aria-modal="true" aria-labelledby="import-cancel-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h2 id="import-cancel-title" className="text-xl font-black">Request upload cancellation?</h2><p className="mt-3 text-sm text-secondary">Some properties may already have been added and will remain in the project. The results will show which ones.</p><div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" disabled={Boolean(pendingAction)} onClick={() => setCancelReviewOpen(false)}>Keep uploading</Button><Button type="button" variant="ghost" loading={pendingAction === 'cancel'} loadingLabel="Cancelling..." disabled={Boolean(pendingAction)} onClick={() => void cancel()}>Request cancellation</Button></div></section></div></ModalPortal> : null}
       </main>
       <StepUpDialog challenge={importStepUp.challenge} busy={importStepUp.busy} error={importStepUp.error} onCancel={cancelProtectedImportAction} onSubmit={completeProtectedImportAction} />
     </LandlordPortalLayout>

@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import Button from '../ui/Button';
 import type { RegistryDocumentMatchResult } from '../../types';
-import { isAllowedTitleMatchFile, shortenHash } from '../../utils/titleVerification';
+import { isAllowedTitleMatchFile } from '../../utils/titleVerification';
 
 interface DocumentMatchUploadProps {
   onVerify: (file: File) => Promise<RegistryDocumentMatchResult>;
@@ -15,7 +15,9 @@ const formatSize = (bytes: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-const DocumentMatchUpload = ({ onVerify, registeredHash }: DocumentMatchUploadProps) => {
+const fileTypeLabel = (file: File) => file.type === 'application/pdf' ? 'PDF' : file.type === 'image/jpeg' ? 'JPEG image' : file.type === 'image/png' ? 'PNG image' : file.type === 'image/webp' ? 'WebP image' : 'File';
+
+const DocumentMatchUpload = ({ onVerify }: DocumentMatchUploadProps) => {
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<RegistryDocumentMatchResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -61,14 +63,11 @@ const DocumentMatchUpload = ({ onVerify, registeredHash }: DocumentMatchUploadPr
     }
   };
 
-  const uploadedHash = result?.uploadedDocumentHash ?? result?.documentHash;
-  const registered = result?.registeredDocumentHash ?? registeredHash;
-
   return (
     <section className="rounded-xl border border-outline-variant/10 bg-white p-5">
       <div className="mb-4">
-        <h2 className="text-lg font-bold">Document Match Check</h2>
-        <p className="mt-1 text-sm text-secondary">Compare one file against the SHA-256 hash RealtIQ recorded for this title verification.</p>
+        <h2 className="text-lg font-bold">Check a title document</h2>
+        <p className="mt-1 text-sm text-secondary">Check whether a file matches the title document recorded for this review.</p>
       </div>
       <form className="space-y-4" onSubmit={(event) => void submit(event)}>
         <label className="block rounded-xl border border-dashed border-outline-variant/40 bg-surface-container-lowest p-5 text-sm">
@@ -83,7 +82,7 @@ const DocumentMatchUpload = ({ onVerify, registeredHash }: DocumentMatchUploadPr
         </label>
         {file ? (
           <div className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">
-            <strong className="text-on-surface">{file.name}</strong> · {file.type || 'Unknown type'} · {formatSize(file.size)}
+            <strong className="text-on-surface">{file.name}</strong> · {fileTypeLabel(file)} · {formatSize(file.size)}
           </div>
         ) : null}
         {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
@@ -94,16 +93,7 @@ const DocumentMatchUpload = ({ onVerify, registeredHash }: DocumentMatchUploadPr
       {result ? (
         <div className={`mt-5 rounded-xl border p-4 ${result.matches ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-900'}`}>
           <p className="font-bold">{result.matches ? 'File matches the reviewed title document.' : 'File does not match the reviewed title document.'}</p>
-          <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
-            <div>
-              <dt className="font-bold uppercase tracking-widest opacity-70">Uploaded hash</dt>
-              <dd className="mt-1 break-all font-mono">{shortenHash(uploadedHash, 18)}</dd>
-            </div>
-            <div>
-              <dt className="font-bold uppercase tracking-widest opacity-70">Registered hash</dt>
-              <dd className="mt-1 break-all font-mono">{shortenHash(registered, 18)}</dd>
-            </div>
-          </dl>
+          <p className="mt-2 text-sm">The file has been compared with the recorded title document.</p>
         </div>
       ) : null}
     </section>

@@ -27,7 +27,7 @@ const navLinks = [
   { to: '/dashboard/admin/manage-inquiries', label: 'Inquiries', icon: 'mail', capability: 'support.read' },
   { to: '/dashboard/admin/message-moderation', label: 'Message Moderation', icon: 'shield', capability: 'moderation.manage' },
   { to: '/dashboard/admin/notifications/digest', label: 'Digest', icon: 'campaign', capability: 'marketing.manage' },
-  { to: '/dashboard/admin/notification-deliveries', label: 'Delivery Reconciliation', icon: 'outbox', capability: 'notification_delivery.read' },
+  { to: '/dashboard/admin/notification-deliveries', label: 'Message Delivery Status', icon: 'outbox', capability: 'notification_delivery.read' },
   { to: '/admin/proxy-inspectors', label: 'Inspection Partners', icon: 'engineering', capability: ['network.read', 'search.proxy_inspector.read'] },
   { to: '/admin/proxy-inspections', label: 'Inspection Partner Jobs', icon: 'fact_check', capability: 'network.read' },
   { to: '/dashboard/admin/virtual-tours', label: 'Virtual Tours', icon: 'view_in_ar', capability: 'virtual_tours.manage' },

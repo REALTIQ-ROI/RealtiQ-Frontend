@@ -89,8 +89,6 @@ const AdminInquiryDetailsContent = () => {
               <p><strong>Location:</strong> {property?.location ?? selectedProperties[0]?.location ?? 'Location unavailable'}</p>
               <p><strong>Inquiry Type:</strong> {inquiry.inquiryType}</p>
               <p><strong>Created:</strong> {formatDate(inquiry.createdAt)}</p>
-              <p><strong>Owner ID:</strong> {inquiry.ownerId}</p>
-              <p><strong>User ID:</strong> {inquiry.userId ?? 'Visitor inquiry'}</p>
             </div>
 
             {selectedProperties.length > 1 ? <section className="rounded-xl border border-outline-variant/15 p-5"><h3 className="font-bold">Selected units · {selectedProperties.length}</h3><ul className="mt-3 divide-y divide-outline-variant/15">{selectedProperties.map((selected, index) => <li key={selected.id ?? selected._id ?? `${selected.title}-${index}`} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span className="font-semibold">{selected.title}</span><span className="text-secondary">{[selected.publicReference, selected.location, selected.status].filter(Boolean).join(' · ') || 'Current status unavailable'}</span></li>)}</ul></section> : null}

@@ -112,7 +112,7 @@ const AdminPaymentDetails = () => {
       inputLabel: 'Reason (optional)',
       inputAttributes: { maxlength: '1000' },
       showCancelButton: true,
-      confirmButtonText: 'Review with authenticator',
+      confirmButtonText: 'Review after confirming with your authenticator app',
       confirmButtonColor: '#9f1239',
       inputValidator: (value) => value.length > 1000 ? 'The reason must be 1,000 characters or fewer.' : undefined,
     });
@@ -189,7 +189,7 @@ const AdminPaymentDetails = () => {
             </button>
           </div>
         </div>
-        <p className="mb-6 text-sm text-secondary">Payment cancellation is available only for a pending attempt, requires the current Finance staff profile and a bound authenticator challenge, and does not issue a refund.</p>
+        <p className="mb-6 text-sm text-secondary">Payment cancellation is available only for a pending attempt, requires the current Finance staff profile and a confirmation with your authenticator app, and does not issue a refund.</p>
         {cancelError && !cancelStepUp.challenge ? <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-900"><span>{cancelError}</span><button type="button" className="font-bold underline" onClick={() => void refreshPayment()}>Reload current payment</button></div> : null}
 
         {/* Status banner */}
@@ -231,8 +231,8 @@ const AdminPaymentDetails = () => {
                 {[
                   { label: 'Payment Reference', value: payment.reference, mono: true },
                   { label: 'Amount', value: formatPaymentMajor(payment.amount, payment.currency) },
-                  { label: 'Currency', value: payment.currency ?? 'Not returned' },
-                  { label: 'Purpose', value: payment.purpose ?? 'Not returned' },
+                  { label: 'Currency', value: payment.currency ?? 'not provided' },
+                  { label: 'Purpose', value: payment.purpose ?? 'not provided' },
                   { label: 'Status', value: payment.status.toUpperCase() },
                   { label: 'Transaction Date', value: formatDate(payment.createdAt) },
                 ].map((row) => (

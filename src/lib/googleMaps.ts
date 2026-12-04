@@ -64,7 +64,7 @@ export const loadGoogleMapsSdk = (): Promise<GoogleMapsApi> => {
   if (sdkPromise) return sdkPromise;
   const loadedMaps = browser.google?.maps;
   if (isGoogleMapsReady(loadedMaps)) return Promise.resolve(loadedMaps);
-  if (!googleMapsApiKey) return Promise.reject(new Error('Google Maps is not configured for this deployment.'));
+  if (!googleMapsApiKey) return Promise.reject(new Error('Google Maps is not available on this website right now.'));
 
   sdkPromise = new Promise<GoogleMapsApi>((resolve, reject) => {
     let script = document.getElementById('realtiq-google-maps-sdk') as HTMLScriptElement | null;

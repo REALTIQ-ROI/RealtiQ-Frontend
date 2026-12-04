@@ -110,7 +110,7 @@ const AddProperty = () => {
           </section>
         ) : activeProfile ? (
           <>
-            <p className="mb-5 rounded-lg bg-surface-container-low p-4 text-sm text-secondary">{isProjectUnit ? 'This unit is saved as unpublished inventory. Manage unit readiness and publication from its project.' : 'Save an incomplete private draft at any time, or submit a completed listing for staff review. The server remains authoritative for profile eligibility, readiness and publication.'}</p>
+            <p className="mb-5 rounded-lg bg-surface-container-low p-4 text-sm text-secondary">{isProjectUnit ? 'This unit is saved as unpublished inventory. Manage unit readiness and publication from its project.' : 'Save an incomplete private draft at any time, or submit a completed listing for staff review. Your profile must be eligible and the listing must be ready before it can be published.'}</p>
             {stepUp.error && !stepUp.challenge ? <p role="alert" className="mb-4 rounded-lg bg-error-container p-4 text-sm text-on-error-container">{stepUp.error}</p> : null}
             <PropertyForm onSubmit={handleSubmit} submitLabel={isProjectUnit ? 'Save unit' : 'Save draft'} allowSubmitForReview={!isProjectUnit} isLoading={stepUp.busy || Boolean(stepUp.challenge)} />
           </>

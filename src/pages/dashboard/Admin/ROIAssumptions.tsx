@@ -70,7 +70,7 @@ const AdminROIAssumptions = () => {
         </div>
         {loading && !data && <LoadingState label="Loading ROI assumptions..." />}
         {error && <div role="alert" className="rounded-lg bg-red-50 text-error p-4 text-sm">{error}</div>}
-        {saved && <p role="status" className="rounded-lg bg-green-50 text-green-800 p-4">ROI assumptions saved. The server-confirmed values are now shown.</p>}
+        {saved && <p role="status" className="rounded-lg bg-green-50 text-green-800 p-4">ROI assumptions saved. The latest values are shown.</p>}
         {data && <>
           <div className="rounded-xl bg-surface-container-low p-4 space-y-2 text-sm" aria-live="polite">
             <p>{loading ? 'Refreshing; showing the previous response. ' : ''}Market data response refreshed: {data.marketDataRefreshedAt ? <time dateTime={data.marketDataRefreshedAt}>{data.marketDataRefreshedAt}</time> : 'Not supplied'}</p>

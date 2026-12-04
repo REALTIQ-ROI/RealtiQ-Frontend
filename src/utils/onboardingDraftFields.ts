@@ -84,7 +84,7 @@ export const onboardingDraftFields = (
 const pathTokens = (path: string): Array<string | number> => {
   const tokens = [...path.matchAll(/([^.[\]]+)|\[(\d+)\]/g)].map((match) => match[1] ?? Number(match[2]));
   if (!tokens.length || tokens.some((token) => typeof token === 'string' && ['__proto__', 'prototype', 'constructor'].includes(token))) {
-    throw new Error('The server returned an unsupported profile field path. Refresh the draft before editing.');
+    throw new Error('Some profile details could not be loaded. Refresh the page before editing.');
   }
   return tokens;
 };

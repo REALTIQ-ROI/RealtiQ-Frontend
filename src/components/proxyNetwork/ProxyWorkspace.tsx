@@ -108,7 +108,7 @@ const FieldBadge = ({ required = false }: { required?: boolean }) => (
 const BuyerPricingBreakdown = ({ pricing }: { pricing: NormalizedProxyPricing }) => (
   <div className="mt-4 rounded-xl bg-surface-container-low p-4">
     <div className="flex items-center justify-between gap-3">
-      <h3 className="font-black">Server-reported buyer pricing</h3>
+      <h3 className="font-black">Buyer price</h3>
     </div>
     <dl className="mt-3 grid gap-3 sm:grid-cols-3">
       <div>
@@ -116,7 +116,7 @@ const BuyerPricingBreakdown = ({ pricing }: { pricing: NormalizedProxyPricing })
         <dd className="font-black">{formatNgn(pricing.agreedPrice)}</dd>
       </div>
       <div>
-        <dt className="text-xs font-bold text-secondary">Buyer fee ({percentLabel(pricing.buyerFeePercentage)})<FeeInfo label="This value is returned by the backend. This screen cannot confirm an approved partner-fee policy." /></dt>
+        <dt className="text-xs font-bold text-secondary">Buyer fee ({percentLabel(pricing.buyerFeePercentage)})<FeeInfo label="This is the current amount shown for your review. The final amount will be confirmed before payment." /></dt>
         <dd className="font-black">{formatNgn(pricing.buyerFeeAmount)}</dd>
       </div>
       <div>
@@ -125,7 +125,7 @@ const BuyerPricingBreakdown = ({ pricing }: { pricing: NormalizedProxyPricing })
       </div>
     </dl>
     <p className="mt-3 text-xs text-secondary" role="note">
-      These amounts are returned by the backend and are not a confirmation that an approved, versioned partner-fee policy or provider activation is in place. The payment provider and backend determine the amount bound to checkout.
+      The final amount and payment availability will be shown before checkout. Review the amount before you pay.
     </p>
   </div>
 );
@@ -133,7 +133,7 @@ const BuyerPricingBreakdown = ({ pricing }: { pricing: NormalizedProxyPricing })
 const InspectorPricingBreakdown = ({ pricing }: { pricing: NormalizedProxyPricing }) => (
   <div className="mt-4 rounded-xl bg-surface-container-low p-4">
     <div className="flex items-center justify-between gap-3">
-      <h3 className="font-black">Server-reported Inspection Partner payout</h3>
+      <h3 className="font-black">Inspection Partner payout</h3>
     </div>
     <dl className="mt-3 grid gap-3 sm:grid-cols-3">
       <div>
@@ -141,7 +141,7 @@ const InspectorPricingBreakdown = ({ pricing }: { pricing: NormalizedProxyPricin
         <dd className="font-black">{formatNgn(pricing.agreedPrice)}</dd>
       </div>
       <div>
-        <dt className="text-xs font-bold text-secondary">Inspection Partner commission ({percentLabel(pricing.inspectorCommissionPercentage)})<FeeInfo label="This value is returned by the backend. This screen cannot confirm an approved partner-fee policy." /></dt>
+        <dt className="text-xs font-bold text-secondary">Inspection Partner commission ({percentLabel(pricing.inspectorCommissionPercentage)})<FeeInfo label="This is the current amount shown for your review. The final amount will be confirmed before payment." /></dt>
         <dd className="font-black">{formatNgn(pricing.inspectorCommissionAmount)}</dd>
       </div>
       <div>
@@ -150,7 +150,7 @@ const InspectorPricingBreakdown = ({ pricing }: { pricing: NormalizedProxyPricin
       </div>
     </dl>
     <p className="mt-3 text-xs text-secondary" role="note">
-      These amounts are returned by the backend and are not a confirmation that an approved, versioned partner-fee policy or provider activation is in place.
+      The final amount and payment availability will be shown before checkout. Review the amount before you pay.
     </p>
   </div>
 );
@@ -162,7 +162,7 @@ const AdminPricingBreakdown = ({ pricing }: { pricing: NormalizedProxyPricing })
     <div><dt className="text-xs text-secondary">Buyer total paid</dt><dd className="font-bold">{formatNgn(pricing.buyerTotalAmount)}</dd></div>
     <div><dt className="text-xs text-secondary">Inspection Partner commission ({percentLabel(pricing.inspectorCommissionPercentage)})</dt><dd className="font-bold">{formatNgn(pricing.inspectorCommissionAmount)}</dd></div>
     <div><dt className="text-xs text-secondary">Inspection Partner payout</dt><dd className="font-bold">{formatNgn(pricing.inspectorPayoutAmount)}</dd></div>
-    <div><dt className="text-xs text-secondary">Server-reported platform revenue</dt><dd className="font-bold">{formatNgn(pricing.totalPlatformRevenue)}</dd></div>
+    <div><dt className="text-xs text-secondary">Platform earnings</dt><dd className="font-bold">{formatNgn(pricing.totalPlatformRevenue)}</dd></div>
   </dl>
 );
 
@@ -1510,7 +1510,7 @@ const ProxyWorkspace = ({
           setInitializedPayment(result);
           sessionStorage.setItem("realtiq.proxyPaymentContext", JSON.stringify({ reference: result.reference, requestId }));
           toast.success(result.redirectUrl
-            ? "Checkout is ready. Review the server-reported amount before continuing to the provider."
+            ? "Checkout is ready. Review the amount before continuing to payment."
             : result.message || "Checkout was recorded. Check its status before taking another payment action.");
         },
       },
@@ -1523,10 +1523,10 @@ const ProxyWorkspace = ({
       const result = await proxyNetworkService.verifyPayment(reference);
       await reload();
       const message = result.verified && result.payment.status === "paid"
-        ? "The provider reports this payment as paid. The inspection workspace must still confirm escrow funding."
+        ? "The payment service reports that payment is complete. The inspection team must still confirm that funds are in escrow."
         : result.verified
-          ? `Payment is not confirmed as paid (server status: ${formatLabel(result.payment.status)}). No new checkout was started.`
-          : "The provider has not confirmed payment. The result is unresolved, not a confirmation of failure. No new checkout was started.";
+          ? `Payment is not confirmed as paid (${formatLabel(result.payment.status)}). No new checkout was started.`
+          : "We could not confirm this payment. This does not mean it failed, and no new payment was started.";
       setInitializedPayment((current) => current ? { ...current, message } : { reference, message });
       toast.info(message);
     } catch (raw) {
@@ -1642,12 +1642,12 @@ const ProxyWorkspace = ({
         </p>
         {role === "buyer" ? (
           <p role="note" className="mt-4 rounded-lg bg-surface-container-low p-3 text-sm text-secondary">
-            Payment amounts are determined by the backend. The approved, versioned partner-fee policy and provider activation are not confirmed by this screen; no client-side fee estimate is used.
+            The final payment amount is confirmed before checkout. Review it before you pay.
           </p>
         ) : null}
         {role === "proxy_inspector" ? (
           <p role="note" className="mt-4 rounded-lg bg-surface-container-low p-3 text-sm text-secondary">
-            Any payout and commission amounts are server-reported. The approved, versioned partner-fee policy and provider activation are not confirmed by this screen.
+            Payout and commission amounts are shown as approved for this service. This screen does not confirm when funds will be transferred.
           </p>
         ) : null}
       </section>
@@ -1803,8 +1803,8 @@ const ProxyWorkspace = ({
                     }
                   >
                     {initializedPricing?.buyerTotalAmount == null
-                      ? "Continue to payment provider"
-                      : `Continue to provider checkout (${formatNgn(initializedPricing.buyerTotalAmount)})`}
+                    ? "Continue to payment"
+                    : `Continue to payment (${formatNgn(initializedPricing.buyerTotalAmount)})`}
                   </button>
                 ) : (
                   <button
@@ -1813,7 +1813,7 @@ const ProxyWorkspace = ({
                     className="mt-4 rounded-lg bg-surface-container-high px-4 py-3 text-sm font-bold disabled:opacity-50"
                     onClick={() => void refreshPaymentStatus(initializedPayment.reference)}
                   >
-                    {isPending("refreshStatus") ? "Checking provider status..." : "Check payment status"}
+                    {isPending("refreshStatus") ? "Checking payment status..." : "Check payment status"}
                   </button>
                 )}
               </div>
@@ -1828,7 +1828,7 @@ const ProxyWorkspace = ({
             {detail.serviceEscrow.status === "release_processing"
               ? "Payout processing"
               : "Refund processing"}{" "}
-            — awaiting provider webhook confirmation.
+            — waiting for payment confirmation.
           </p>
         ) : null}
       </section>
@@ -2009,7 +2009,7 @@ const ProxyWorkspace = ({
       ) : null}
       {role === "proxy_inspector" && !payoutVerified ? (
         <p className="rounded-xl bg-amber-50 p-4 text-sm">
-          No verified payout account is configured. This does not block work, but it can delay payout.{" "}
+          Your payout account has not been verified yet. You can continue working, but this may delay your payout.{" "}
           <Link
             className="font-bold underline"
             to="/proxy-inspector/payout-account"

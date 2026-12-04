@@ -186,7 +186,7 @@ export const documentService = {
   },
 
   async getAuthorizedViewerContent(endpoint: string): Promise<ProjectSurveyViewerContent> {
-    if (typeof endpoint !== 'string' || !endpoint.trim()) throw new Error('The server did not return an authorized document viewer route.');
+    if (typeof endpoint !== 'string' || !endpoint.trim()) throw new Error('This document cannot be opened with your current access.');
     const url = new URL(endpoint, window.location.origin);
     const apiOrigin = new URL(api.defaults?.baseURL ?? '/api', window.location.origin).origin;
     if (![window.location.origin, apiOrigin].includes(url.origin) || url.search || url.hash || !/^\/(?:api\/)?title-document-viewer\/[^/]+\/content$/.test(url.pathname)) throw new Error('The document viewer returned an unsupported protected route.');

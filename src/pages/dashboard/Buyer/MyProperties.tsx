@@ -129,13 +129,13 @@ const MyProperties = () => {
         </div>
       </section>
 
-      {loading ? <LoadingState label="Loading server-confirmed ownership records..." /> : null}
+      {loading ? <LoadingState label="Loading your confirmed property records..." /> : null}
       {error ? <ErrorState message={error} onRetry={() => void refreshOwnerships()} /> : null}
 
       {!loading && !error && otherOwnerships.length ? (
         <section className="mb-10 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="ownership-status-title">
           <h2 id="ownership-status-title" className="text-xl font-black">Purchase and allocation records</h2>
-          <p className="mt-1 text-sm text-secondary">These records have not been returned with the server status “owned”, so they are not included in your confirmed property portfolio.</p>
+          <p className="mt-1 text-sm text-secondary">These properties are not yet confirmed as owned, so they are not included in your portfolio.</p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             {otherOwnerships.map((ownership, index) => {
               const associatedProperty = ownership.property ?? ownership.propertyId;
@@ -146,7 +146,7 @@ const MyProperties = () => {
               return (
                 <article key={recordId} className="rounded-xl bg-white p-4">
                   <h3 className="font-bold">{propertyLabel}</h3>
-                  <p className="mt-2 text-sm text-secondary">Ownership status: {ownership.status || "Not returned"}</p>
+                  <p className="mt-2 text-sm text-secondary">Ownership status: {ownership.status || "not provided"}</p>
                   {ownership.payment?.status ? <p className="text-sm text-secondary">Payment status: {ownership.payment.status}</p> : null}
                   {ownership.escrow?.status ? <p className="text-sm text-secondary">Escrow status: {ownership.escrow.status}</p> : null}
                   <div className="mt-3 flex flex-wrap gap-3 text-sm font-bold">
@@ -281,7 +281,7 @@ const MyProperties = () => {
                   <p className="font-bold text-primary">
                       {myProperties.length
                       ? "No properties in this map view"
-                        : "No server-confirmed owned properties found"}
+                        : "No confirmed owned properties yet"}
                   </p>
                   <p className="text-sm mt-1">
                     {myProperties.length

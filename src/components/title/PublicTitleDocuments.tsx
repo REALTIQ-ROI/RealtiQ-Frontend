@@ -91,10 +91,10 @@ const PublicTitleDocuments = ({
         if (!active) return;
         onDocumentsLoaded?.([]);
         if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
-          setLoadError('Title-document metadata is not available for this listing.');
+          setLoadError('Title document details are not available for this listing.');
           return;
         }
-        setLoadError('Title-document metadata could not be loaded. Property details are still available.');
+        setLoadError('Title document details could not be loaded. Property details are still available.');
         toast.error(error instanceof Error ? error.message : 'Unable to load title documents.');
       })
       .finally(() => {
@@ -112,7 +112,7 @@ const PublicTitleDocuments = ({
       const currentStatus = await titleDocumentService.accessStatus(document.id);
       setStatuses((current) => ({ ...current, [document.id]: currentStatus }));
       const isPaid = ['paid_view_once', 'paid_view_multiple'].includes(document.accessMode);
-      if (!currentStatus.hasAccess || (isPaid && currentStatus.purchaseState !== 'active')) throw new Error('The server has not confirmed current access for this document.');
+      if (!currentStatus.hasAccess || (isPaid && currentStatus.purchaseState !== 'active')) throw new Error('We could not confirm that this profile can open the document yet.');
       const session = await titleDocumentService.openViewer(document.id);
       navigate('/protected-title-viewer', {
         state: { session, documentId: document.id, propertyId, mode: currentStatus.mode },
@@ -144,7 +144,7 @@ const PublicTitleDocuments = ({
       if (gated && paymentActionId) setCheckoutUnavailable((current) => ({ ...current, [paymentActionId]: true }));
       if (!gated && paymentActionId) setCheckoutNeedsReview((current) => ({ ...current, [paymentActionId]: true }));
       const recoverableCode = ['DOCUMENT_CHECKOUT_PENDING', 'DOCUMENT_CHECKOUT_LEGACY_RECOVERY_REQUIRED', 'PAYMENT_PROVIDER_UNAVAILABLE', 'PAYMENT_PROVIDER_RESPONSE_INVALID'].includes(result.code ?? '');
-      toast.error(gated ? 'Title-document checkout is currently unavailable. Contact support; do not repeat the payment request.' : recoverableCode ? 'The existing checkout needs a status check or reconciliation. Do not start another payment.' : result.error ?? 'The payment request could not be confirmed.');
+      toast.error(gated ? 'Document checkout is unavailable right now. Contact support and do not try again yet.' : recoverableCode ? 'We could not confirm the current checkout. Check its status before trying again.' : result.error ?? 'The payment could not be confirmed.');
       if (paymentActionId) await refreshStatus(paymentActionId);
       setPaymentActionId(null);
       return false;
@@ -155,13 +155,13 @@ const PublicTitleDocuments = ({
     const response = result.value;
     if (response.hasAccess && response.purchaseState === 'active') {
       await refreshStatus(documentId);
-      toast.success('The server confirms that this Buyer profile already has document access.');
+      toast.success('This Buyer profile already has access to the document.');
       return true;
     }
     if (response.purchaseState === 'checkout_ready' && response.nextAction === 'redirect_to_provider' && response.redirectUrl && response.reference && Number.isFinite(response.amountMinor) && response.currency) {
       try {
         const redirect = new URL(response.redirectUrl);
-        if (redirect.protocol !== 'https:') throw new Error('Checkout did not return a secure provider address.');
+        if (redirect.protocol !== 'https:') throw new Error('The payment page address is not secure. Contact support before continuing.');
         titleDocumentService.persistPendingPayment(documentId, propertyId, response.reference, activeProfile?.id);
         setCheckoutUnavailable((current) => ({ ...current, [documentId]: false }));
         setCheckoutNeedsReview((current) => ({ ...current, [documentId]: false }));
@@ -174,7 +174,7 @@ const PublicTitleDocuments = ({
       }
     }
     await refreshStatus(documentId);
-    toast.info('No new checkout was started. Refresh the server access status before taking another payment action.');
+    toast.info('No new checkout was started. Refresh the access status before trying another payment.');
     return true;
   };
 
@@ -182,7 +182,7 @@ const PublicTitleDocuments = ({
     if (!checkoutIntent) return;
     try {
       const url = new URL(checkoutIntent.redirectUrl);
-      if (url.protocol !== 'https:') throw new Error('The server returned an invalid secure checkout address.');
+      if (url.protocol !== 'https:') throw new Error('We could not safely open the checkout link. Please refresh or contact support.');
       window.location.assign(url.href);
     } catch (raw) { toast.error(raw instanceof Error ? raw.message : 'The checkout cannot be opened. Refresh access status before retrying.'); }
   };
@@ -204,7 +204,7 @@ const PublicTitleDocuments = ({
 
   if (loading) return <p className="text-sm text-secondary">Loading verified title documents...</p>;
   if (loadError) return <p role="status" className="text-sm text-secondary">{loadError}</p>;
-  if (documents.length === 0) return <p className="text-sm text-secondary">No buyer-viewable title-document metadata is available.</p>;
+  if (documents.length === 0) return <p className="text-sm text-secondary">No title documents are available to view yet.</p>;
 
   return (
     <div className="grid gap-4">
@@ -228,7 +228,7 @@ const PublicTitleDocuments = ({
         const canRequest = available && document.accessMode === 'on_request' && status?.canRequest === true && activeProfile?.kind === 'buyer';
         return (
           <Card key={document.id} className="p-5">
-            {checkoutIntent?.documentId === document.id ? <div role="status" className="mb-4 rounded-lg border border-primary/30 bg-primary/5 p-4"><p className="font-bold">Secure checkout is ready</p><p className="mt-1 text-sm">Amount: <strong>{new Intl.NumberFormat('en-NG', { style: 'currency', currency: checkoutIntent.currency }).format(checkoutIntent.amountMinor / 100)}</strong>{checkoutIntent.expiresAt ? ` · Expires ${new Date(checkoutIntent.expiresAt).toLocaleString()}` : ''}</p><p className="mt-1 text-xs text-secondary">Access remains locked until the server confirms the payment and document version.</p><Button className="mt-3" type="button" onClick={continueCheckout}>Continue to secure checkout</Button></div> : null}
+            {checkoutIntent?.documentId === document.id ? <div role="status" className="mb-4 rounded-lg border border-primary/30 bg-primary/5 p-4"><p className="font-bold">Secure checkout is ready</p><p className="mt-1 text-sm">Amount: <strong>{new Intl.NumberFormat('en-NG', { style: 'currency', currency: checkoutIntent.currency }).format(checkoutIntent.amountMinor / 100)}</strong>{checkoutIntent.expiresAt ? ` · Expires ${new Date(checkoutIntent.expiresAt).toLocaleString()}` : ''}</p><p className="mt-1 text-xs text-secondary">You can open the document once payment is confirmed and the current document is available.</p><Button className="mt-3" type="button" onClick={continueCheckout}>Continue to secure checkout</Button></div> : null}
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-secondary">{documentTypeLabel(document.documentType)}</p>
@@ -268,7 +268,7 @@ const PublicTitleDocuments = ({
                   {paymentStepUp.busy || paymentActionId === document.id ? 'Confirming…' : consumed ? 'Purchase another view' : `Pay ${formatNaira(status.price ?? document.price)} to view`}
                 </Button>
               ) : null}
-              {canResumeCheckout ? <Button type="button" variant="secondary" disabled={busyId === document.id} onClick={() => { try { const url = new URL(status!.checkout!.checkoutUrl!); if (url.protocol !== 'https:') throw new Error('The server returned an invalid secure checkout link.'); window.location.assign(url.href); } catch (raw) { toast.error(raw instanceof Error ? raw.message : 'The existing checkout cannot be opened.'); } }}>Continue existing checkout</Button> : null}
+              {canResumeCheckout ? <Button type="button" variant="secondary" disabled={busyId === document.id} onClick={() => { try { const url = new URL(status!.checkout!.checkoutUrl!); if (url.protocol !== 'https:') throw new Error('We could not safely open the checkout link. Please refresh or contact support.'); window.location.assign(url.href); } catch (raw) { toast.error(raw instanceof Error ? raw.message : 'The existing checkout cannot be opened.'); } }}>Continue existing checkout</Button> : null}
               {paymentRequired && activeProfile?.kind === 'buyer' && uncertainPurchase && !canResumeCheckout ? <Button type="button" variant="secondary" disabled={busyId === document.id} onClick={() => { setBusyId(document.id); void refreshStatus(document.id).finally(() => setBusyId(null)); }}>Check existing payment status</Button> : null}
               {needsStatusReview && !uncertainPurchase && !canResumeCheckout ? <Button type="button" variant="secondary" disabled={busyId === document.id} onClick={() => { setBusyId(document.id); void refreshStatus(document.id).then((next) => { if (next && ['not_started', 'failed'].includes(next.purchaseState ?? '')) { setCheckoutNeedsReview((current) => ({ ...current, [document.id]: false })); setCheckoutUnavailable((current) => ({ ...current, [document.id]: false })); } }).finally(() => setBusyId(null)); }}>Check existing payment status</Button> : null}
               {canRequest ? <Button type="button" variant="secondary" disabled={requestingId === document.id} onClick={() => void requestAccess(document)}>{requestingId === document.id ? 'Requesting…' : 'Request access'}</Button> : null}
@@ -279,9 +279,9 @@ const PublicTitleDocuments = ({
                 <span className="text-xs text-secondary">Sign in with a buyer profile to request secure document access.</span>
               ) : null}
               {status?.pricingState === 'unavailable' ? <span role="status" className="text-xs text-secondary">Secure payment is currently unavailable.</span> : null}
-              {status?.purchaseState === 'reconciliation_required' ? <span role="status" className="text-xs text-secondary">Payment needs reconciliation. Check this same status or contact support; do not start another checkout.</span> : null}
+              {status?.purchaseState === 'reconciliation_required' ? <span role="status" className="text-xs text-secondary">We are still checking this payment. Do not start another checkout. Refresh this status or contact support.</span> : null}
               {checkoutUnavailable[document.id] ? <span role="status" className="text-xs text-secondary">Checkout is unavailable for this document right now. Contact support before trying again.</span> : null}
-              {needsStatusReview ? <span role="status" className="text-xs text-secondary">A previous request may have reached the server. Check this same status before another checkout attempt.</span> : null}
+              {needsStatusReview ? <span role="status" className="text-xs text-secondary">Your previous request may still be processing. Check its status before trying another checkout.</span> : null}
               {document.accessMode === 'on_request' && !status?.canRequest && !status?.requestState ? <span className="text-xs text-secondary">Access requests are unavailable for the current profile.</span> : null}
               {status?.message ? <p className="w-full text-sm text-secondary">{status.message}</p> : null}
             </div>

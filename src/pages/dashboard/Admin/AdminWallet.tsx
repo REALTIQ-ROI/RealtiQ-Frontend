@@ -160,7 +160,7 @@ const AdminWallet = () => {
                 <input aria-label="Date from" type="date" value={searchParams.get('from') ?? ''} onChange={(event) => updateFilter('from', event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm" />
                 <input aria-label="Date to" type="date" value={searchParams.get('to') ?? ''} onChange={(event) => updateFilter('to', event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm" />
                 <input aria-label="Property filter" placeholder="Property ID" value={searchParams.get('property') ?? ''} onChange={(event) => updateFilter('property', event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm" />
-                <input aria-label="User filter" placeholder="User ID" value={searchParams.get('user') ?? ''} onChange={(event) => updateFilter('user', event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm" />
+                <input aria-label="Account filter" placeholder="Account reference" value={searchParams.get('user') ?? ''} onChange={(event) => updateFilter('user', event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm" />
                 <input aria-label="Exact payment reference" placeholder="Exact payment reference" value={reference} onChange={(event) => setReference(event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm" />
                 <select aria-label="Payment status" value={selectedPaymentStatus} onChange={(event) => updateFilter('paymentStatus', event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm">
                   <option value="">All payment states</option>
@@ -170,7 +170,7 @@ const AdminWallet = () => {
                   <option value="canceled">Canceled</option>
                 </select>
                 <input aria-label="Inspection Partner filter" placeholder="Inspection Partner ID" value={searchParams.get('inspector') ?? ''} onChange={(event) => updateFilter('inspector', event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm" />
-                <input aria-label="Inspection request filter" placeholder="Inspection request ID" value={searchParams.get('inspectionRequest') ?? ''} onChange={(event) => updateFilter('inspectionRequest', event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm" />
+                <input aria-label="Inspection request filter" placeholder="Inspection reference" value={searchParams.get('inspectionRequest') ?? ''} onChange={(event) => updateFilter('inspectionRequest', event.target.value)} className="rounded-lg bg-surface-container-low px-3 py-3 text-sm" />
               </div>
               <div className="mt-5 overflow-x-auto">
                 <table className="w-full min-w-[1050px] text-left text-sm">

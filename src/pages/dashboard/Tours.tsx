@@ -24,6 +24,13 @@ const statusClasses: Record<TourStatus, string> = {
   cancelled: 'bg-slate-100 text-slate-800',
 };
 const toLabel = (value: string) => value.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+const videoSessionStatus = (state: string) => ({
+  queued: 'Your tour is being prepared',
+  processing: 'Your tour is being prepared',
+  ready: 'Your tour is ready to join',
+  reconciliation_required: 'The tour status is being checked',
+  ended: 'This tour has ended',
+}[state] ?? 'Tour status is unavailable');
 const formatDate = (value?: string) => value ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : 'Not scheduled';
 
 const LiveGuidedTourActions = ({ tour, canManage }: { tour: Tour; canManage: boolean }) => {
@@ -70,25 +77,25 @@ const LiveGuidedTourActions = ({ tour, canManage }: { tour: Tour; canManage: boo
       label: 'Confirm the existing Zoom meeting for this viewing',
       execute: (challengeId, exactBody) => tourService.reconcileVideoSession(tour.id, exactBody, challengeId),
     });
-    if (!started) toast.error(stepUp.error ?? 'Authenticator confirmation could not start.');
+    if (!started) toast.error(stepUp.error ?? 'We couldn't start the authenticator check. Please try again.');
   };
 
   const completeStepUp = async (code: string): Promise<boolean> => {
     const result = await stepUp.complete(code);
-    if (!result.ok) { setError(result.error ?? 'The meeting reconciliation was not confirmed.'); return false; }
-    setSession(result.value); setMeetingId(''); toast.success('The existing meeting was confirmed by the server.'); return true;
+    if (!result.ok) { setError(result.error ?? 'We couldn’t confirm that the existing meeting was connected. Refresh this viewing before trying again.'); return false; }
+    setSession(result.value); setMeetingId(''); toast.success('The existing meeting is now linked to this tour.'); return true;
   };
 
   if (loading) return <p role="status" className="text-xs text-secondary">Checking live-video setup…</p>;
   return <div className="space-y-2 rounded-lg bg-surface-container-low p-3">
     <p className="text-sm font-semibold">Live guided video</p>
     {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
-    {session ? <p role="status" className="text-sm text-secondary">Video status: {toLabel(session.state)}{session.lastErrorCode ? ` · ${toLabel(session.lastErrorCode)}` : ''}{session.readiness ? ` · Readiness: ${toLabel(session.readiness.state)}${session.readiness.reasonCode ? ` (${toLabel(session.readiness.reasonCode)})` : ''}` : ''}</p> : null}
-    {session && ['queued', 'processing'].includes(session.state) ? <p className="text-xs text-secondary">The live-video session is being prepared. This page checks the server again automatically.</p> : null}
+    {session ? <p role="status" className="text-sm text-secondary">{videoSessionStatus(session.state)}{session.state === 'reconciliation_required' ? '. Refresh this tour before making another change.' : ''}</p> : null}
+    {session && ['queued', 'processing'].includes(session.state) ? <p className="text-xs text-secondary">Your live video is being prepared. We’ll check again automatically.</p> : null}
     {session?.state === 'ended' ? <p role="status" className="text-xs text-secondary">This live-video session has ended.</p> : null}
     {session?.joinAvailable === true && tour.status === 'approved' ? <Button type="button" disabled={!profileId} onClick={openVideoSession}>Join live guided tour</Button> : null}
-    {session && session.joinAvailable !== true && !['queued', 'processing', 'ended', 'reconciliation_required'].includes(session.state) ? <p role="status" className="text-xs text-secondary">The backend has not made this live-video session available to join yet. Refresh the session status before joining.</p> : null}
-    {session?.state === 'reconciliation_required' && canManage ? <div className="space-y-2"><p className="text-xs text-secondary">If Zoom created the meeting but the result was unclear, enter the actual meeting ID after finding the meeting with this REALTIQ tour reference. Do not guess or create another meeting.</p><label className="block text-xs font-semibold">Existing Zoom meeting ID<input inputMode="numeric" value={meetingId} onChange={(event) => setMeetingId(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2" /></label><Button type="button" variant="secondary" disabled={!meetingId.trim() || stepUp.busy} onClick={() => void beginReconcile()}>Reconcile existing meeting</Button></div> : null}
+    {session && session.joinAvailable !== true && !['queued', 'processing', 'ended', 'reconciliation_required'].includes(session.state) ? <p role="status" className="text-xs text-secondary">This video tour is not ready to join yet. Refresh its status before joining.</p> : null}
+    {session?.state === 'reconciliation_required' && canManage ? <div className="space-y-2"><p className="text-xs text-secondary">A Zoom meeting may already have been created. Look it up using this REALTIQ viewing reference, then enter its meeting number below. Do not create another meeting.</p><label className="block text-xs font-semibold">Existing Zoom meeting number<input inputMode="numeric" value={meetingId} onChange={(event) => setMeetingId(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2" /></label><Button type="button" variant="secondary" disabled={!meetingId.trim() || stepUp.busy} onClick={() => void beginReconcile()}>Check existing meeting</Button></div> : null}
     {session?.state === 'ready' && tour.status !== 'approved' ? <p className="text-xs text-secondary">The seller must approve this booking before either participant can join.</p> : null}
     <Button type="button" variant="secondary" disabled={stepUp.busy} onClick={() => void refresh()}>Refresh video status</Button>
     <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={stepUp.cancel} onSubmit={completeStepUp} />
@@ -128,7 +135,7 @@ const Tours = () => {
       setTours((current) => current.map((item) => item.id === updated.id ? updated : item));
       toast.success(`Viewing updated: ${toLabel(updated.status)}.`);
     } catch (raw) {
-      if (raw instanceof ApiRequestError && raw.status === 409) { toast.error('This viewing changed on the server. The latest list is loaded; review it before updating again.'); await load(); }
+      if (raw instanceof ApiRequestError && raw.status === 409) { toast.error('This viewing has changed. The latest list is loaded. Review it before making another change.'); await load(); }
       else toast.error(raw instanceof Error ? raw.message : 'The viewing could not be updated.');
     } finally { setUpdatingId(null); }
   };
@@ -136,7 +143,7 @@ const Tours = () => {
   const content = <div className="mx-auto max-w-6xl space-y-6 p-5 sm:p-8">
     {canManage ? <SellerViewingCalendar /> : null}
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-secondary">Current server bookings</p><h2 className="text-2xl font-black">Property viewings</h2></div><Button type="button" variant="secondary" onClick={() => void load()}>Refresh</Button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-secondary">Scheduled viewings</p><h2 className="text-2xl font-black">Property viewings</h2></div><Button type="button" variant="secondary" onClick={() => void load()}>Refresh</Button></div>
       {loading ? <LoadingState label="Loading property viewings…" /> : null}
       {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
       {!loading && !error && tours.length === 0 ? <Card className="p-8 text-center text-sm text-secondary">No viewings are available for this profile.</Card> : null}

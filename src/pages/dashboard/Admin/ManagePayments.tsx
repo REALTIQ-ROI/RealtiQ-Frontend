@@ -87,7 +87,7 @@ const ManagePayments = () => {
       title: 'Cancel pending payment?',
       text: 'This action requires Finance authorization and a fresh authenticator check. Cancellation does not issue a refund.',
       input: 'textarea', inputLabel: 'Reason (optional)', inputAttributes: { maxlength: '1000' },
-      showCancelButton: true, confirmButtonText: 'Review with authenticator', confirmButtonColor: '#9f1239',
+      showCancelButton: true, confirmButtonText: 'Review after confirming with your authenticator app', confirmButtonColor: '#9f1239',
       inputValidator: (value) => value.length > 1000 ? 'The reason must be 1,000 characters or fewer.' : undefined,
     });
     if (!review.isConfirmed) return;
@@ -126,7 +126,7 @@ const ManagePayments = () => {
               <p className="text-secondary max-w-md leading-relaxed text-sm">
                 Authorized payment records. Counts below describe this page; use the Finance revenue report for platform totals.
               </p>
-              <p className="mt-3 text-sm text-secondary">Payment cancellation requires the current Finance staff profile and a bound authenticator challenge. It cancels only a pending attempt and does not issue a refund.</p>
+              <p className="mt-3 text-sm text-secondary">Payment cancellation requires the current Finance staff profile and a confirmation with your authenticator app. It cancels only a pending attempt and does not issue a refund.</p>
               {canReadFinance ? <button type="button" className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white disabled:opacity-50" disabled={exporting || exportStepUp.busy || Boolean(exportStepUp.challenge)} onClick={() => void beginExport()}>{exporting || exportStepUp.busy ? 'Preparing protected export…' : 'Export payments CSV'}</button> : null}
               {exportStepUp.error && !exportStepUp.challenge ? <p role="alert" className="mt-2 text-sm text-error">{exportStepUp.error}</p> : null}
             </div>
@@ -215,7 +215,7 @@ const ManagePayments = () => {
                           </p>
                         </td>
                         <td className="px-6 py-5">
-                          <p className="text-sm font-medium text-primary">{payment.purpose?.replaceAll('_', ' ') ?? 'Not returned'}</p>
+                          <p className="text-sm font-medium text-primary">{payment.purpose?.replaceAll('_', ' ') ?? 'not provided'}</p>
                         </td>
                         <td className="px-6 py-5 text-sm text-secondary">{formatDate(payment.createdAt)}</td>
                         <td className="px-6 py-5 text-sm font-bold text-primary">{formatPaymentMajor(payment.amount, payment.currency)}</td>

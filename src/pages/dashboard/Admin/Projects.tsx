@@ -102,7 +102,7 @@ const AdminProjects = () => {
         </header>
         {loading ? <LoadingState label="Loading projects..." /> : null}
         {error ? <ErrorState message={error} onRetry={() => void execute()} /> : null}
-        <p className="mb-4 text-sm text-secondary">Status and featured changes require a one-use authenticator challenge. Project publication is managed from the authorized owner project controls.</p>
+        <p className="mb-4 text-sm text-secondary">Status and Featured changes require confirmation with your authenticator app. Owners manage project publication from their project controls.</p>
         {mutationError || (!stepUp.challenge && stepUp.error) ? <p role="alert" className="mb-4 rounded-lg bg-error-container p-4 text-sm text-on-error-container">{mutationError ?? stepUp.error}</p> : null}
         {!loading && !error ? (
           <div className="overflow-x-auto rounded-xl bg-white">

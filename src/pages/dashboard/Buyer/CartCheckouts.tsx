@@ -13,7 +13,7 @@ const CartCheckouts = () => {
   return (
     <BuyerPortalLayout
       pageTitle="Service Checkout History"
-      pageSubtitle="Receipts and allocation status for unified service-cart payments."
+      pageSubtitle="Receipts and status updates for payments covering your selected services."
       topbarRight={<Link className="rounded-lg bg-surface-container-low px-4 py-2 text-sm font-bold" to="/dashboard/buyer/cart">Open cart</Link>}
     >
       <div className="max-w-6xl space-y-4">
@@ -28,9 +28,9 @@ const CartCheckouts = () => {
             >
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-secondary">{checkout.paymentReference || checkout.checkoutId}</p>
+                  <p className="text-xs font-bold uppercase tracking-widest text-secondary">{checkout.paymentReference || 'Payment reference unavailable'}</p>
                   <h3 className="mt-1 text-lg font-black">{formatNgn(checkout.totalAmount)}</h3>
-                  <p className="mt-1 text-sm text-secondary">{checkout.items.length} service allocation{checkout.items.length === 1 ? '' : 's'}</p>
+                  <p className="mt-1 text-sm text-secondary">{checkout.items.length} service{checkout.items.length === 1 ? '' : 's'}</p>
                 </div>
                 <span className={`w-fit rounded-full px-3 py-1 text-xs font-bold ${checkoutStatusClasses(checkout.status)}`}>
                   {checkoutStatusLabel(checkout.status)}

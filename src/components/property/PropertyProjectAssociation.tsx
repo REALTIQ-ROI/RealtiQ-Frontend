@@ -110,7 +110,7 @@ const PropertyProjectAssociation = ({ property, onChanged }: PropertyProjectAsso
       setError('Sold or history-protected properties cannot be detached.');
       return;
     }
-    if (!window.confirm('Detach this property from its project? The server will clear project-scoped unit type data and unpublish the listing if required.')) return;
+    if (!window.confirm('Detach this property from its project? Changing this project link may clear its unit type details and unpublish the listing.')) return;
     const body = typeof property.version === 'number' ? { expectedVersion: property.version } : {};
     setError('');
     setNotice('');
@@ -132,13 +132,13 @@ const PropertyProjectAssociation = ({ property, onChanged }: PropertyProjectAsso
     try {
       const result = await stepUp.complete(code);
       if (!result.ok) {
-        setError(result.error ?? 'The project association was not changed. Reload current server values before trying again.');
+        setError(result.error ?? 'The project association was not changed. Refresh the latest details before trying again.');
         return false;
       }
-      setNotice('The server updated the project association. Refreshing this property…');
+      setNotice('The project link was updated. Refreshing this property…');
       try {
         await onChanged();
-        setNotice('The property details have been refreshed from the server.');
+        setNotice('The latest property details are shown.');
       } catch {
         setError('The association was accepted, but current property details could not be refreshed. Reload before making another change.');
       }
@@ -161,7 +161,7 @@ const PropertyProjectAssociation = ({ property, onChanged }: PropertyProjectAsso
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="property-project-association-title" className="text-lg font-bold">Project association</h2>
-          <p className="mt-1 text-sm text-secondary">Manage this property’s project link through the owner-authorized, version-checked association route.</p>
+          <p className="mt-1 text-sm text-secondary">Manage the project linked to this property. Your access is checked before changes are saved.</p>
           <p className="mt-1 text-xs text-secondary">Current project: {property.project?.name ?? 'Standalone property'}{property.projectUnit?.unitNumber ? ` · Unit ${property.projectUnit.unitNumber}` : ''}</p>
         </div>
         <button type="button" className="rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50" disabled={projectLoading} onClick={() => void loadProjects(1, false)}>{projectLoading ? 'Loading projects…' : 'Refresh projects'}</button>
@@ -179,12 +179,12 @@ const PropertyProjectAssociation = ({ property, onChanged }: PropertyProjectAsso
             {projects.map((project) => <option key={project._id} value={project._id}>{projectLabel(project)}</option>)}
           </select>
           {projects.length < projectTotal ? <button type="button" className="mt-2 text-xs font-bold text-primary underline" disabled={projectLoading} onClick={() => void loadProjects(projectPage + 1, true)}>Load more projects ({projects.length} of {projectTotal})</button> : null}
-          <p className="mt-2 text-xs text-secondary">Changing the associated project can unpublish the property and clear its project-scoped unit type. The server rechecks owner/signatory authority, project access and current versions.</p>
+          <p className="mt-2 text-xs text-secondary">Changing the associated project can unpublish the property and clear its project-scoped unit type. Your authority and the latest project details are checked again before saving.</p>
         </div>
         <fieldset className="grid grid-cols-2 gap-3">
           <legend className="col-span-2 text-sm font-semibold">Project unit identifiers (optional)</legend>
           {unitFields.map(({ key, label }) => <label key={key} className="text-xs font-medium text-secondary">{label}<input value={unit[key] ?? ''} onChange={(event) => setUnit((current) => ({ ...current, [key]: event.target.value }))} className="mt-1 w-full rounded-lg border border-outline-variant/25 px-3 py-2 text-sm text-primary" /></label>)}
-          <p className="col-span-2 text-xs text-secondary">Blank fields are omitted from the request. Use the project unit grid to review the resulting association and readiness.</p>
+          <p className="col-span-2 text-xs text-secondary">Leave a field blank if you do not want to change it. Review the linked units after saving.</p>
         </fieldset>
       </div>}
 

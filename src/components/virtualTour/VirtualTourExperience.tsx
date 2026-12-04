@@ -4,6 +4,7 @@ import type { FloorPlanResponse, MeasurementsResponse, PropertyVirtualTourRespon
 import { virtualTourService } from '../../services/virtualTourService';
 import LoadingState from '../ui/LoadingState';
 import type { VirtualViewerMode } from './viewerTypes';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 
 const RealseeViewer = lazy(() => import('./RealseeViewer'));
 const MatterportViewer = lazy(() => import('./MatterportViewer'));
@@ -18,10 +19,10 @@ interface Props {
 const statusMessage = (summary: VirtualTourSummary) => {
   const preferred = summary.preferredProvider ? summary.providers[summary.preferredProvider] : null;
   const providerStates = [preferred, summary.providers.realsee, summary.providers.matterport].filter(Boolean);
-  if (providerStates.some((provider) => provider?.status === 'processing')) return 'This digital twin is still processing. Please try again later.';
-  if (providerStates.some((provider) => provider?.status === 'failed')) return 'The digital twin could not be prepared. The property owner can review its configuration.';
-  if (providerStates.some((provider) => provider?.status === 'disabled')) return 'The configured virtual-tour provider is currently disabled.';
-  return 'A virtual tour is not available for this property.';
+  if (providerStates.some((provider) => provider?.status === 'processing')) return 'This 3D tour is still being prepared. Please try again later.';
+  if (providerStates.some((provider) => provider?.status === 'failed')) return 'This 3D tour is not ready. Ask the property owner to check its details.';
+  if (providerStates.some((provider) => provider?.status === 'disabled')) return 'This 3D tour is currently turned off.';
+  return 'A 3D tour is not available for this property.';
 };
 
 const VirtualTourExperience = ({ propertyId, summary, onPhotosSelected }: Props) => {
@@ -97,7 +98,7 @@ const VirtualTourExperience = ({ propertyId, summary, onPhotosSelected }: Props)
       const result = await virtualTourService.getPropertyVirtualTour(propertyId, force);
       if (current === requestId.current) setTour(result);
     } catch (raw) {
-      if (current === requestId.current) setError(raw instanceof Error ? raw.message : 'Unable to load the virtual tour.');
+      if (current === requestId.current) setError(apiErrorMessage(raw, 'Could not load the tour. Please try again.'));
     } finally {
       if (current === requestId.current) setLoading(false);
     }
@@ -119,7 +120,7 @@ const VirtualTourExperience = ({ propertyId, summary, onPhotosSelected }: Props)
         const result = await virtualTourService.getPropertyVirtualTourFloorPlan(propertyId);
         if (currentPropertyId.current === propertyId) setFloorPlan(result);
       }
-      catch (raw) { if (currentPropertyId.current === propertyId) setError(raw instanceof Error ? raw.message : 'Unable to load floor-plan data.'); }
+      catch (raw) { if (currentPropertyId.current === propertyId) setError(apiErrorMessage(raw, 'Could not load the floor plan. Please try again.')); }
       finally { if (currentPropertyId.current === propertyId) setModeLoading(false); }
     }
     if (next === 'measurements' && !measurements) {
@@ -128,7 +129,7 @@ const VirtualTourExperience = ({ propertyId, summary, onPhotosSelected }: Props)
         const result = await virtualTourService.getPropertyVirtualTourMeasurements(propertyId);
         if (currentPropertyId.current === propertyId) setMeasurements(result);
       }
-      catch (raw) { if (currentPropertyId.current === propertyId) setError(raw instanceof Error ? raw.message : 'Unable to start measurements.'); }
+      catch (raw) { if (currentPropertyId.current === propertyId) setError(apiErrorMessage(raw, 'Could not load the measurements. Please try again.')); }
       finally { if (currentPropertyId.current === propertyId) setModeLoading(false); }
     }
   };
@@ -140,7 +141,7 @@ const VirtualTourExperience = ({ propertyId, summary, onPhotosSelected }: Props)
       const result = await virtualTourService.getPropertyVirtualTourRooms(propertyId);
       if (currentPropertyId.current === propertyId) setRooms(result);
     }
-    catch (raw) { if (currentPropertyId.current === propertyId) setError(raw instanceof Error ? raw.message : 'Unable to load rooms.'); }
+    catch (raw) { if (currentPropertyId.current === propertyId) setError(apiErrorMessage(raw, 'Could not load the rooms. Please try again.')); }
     finally { if (currentPropertyId.current === propertyId) setModeLoading(false); }
   };
 
@@ -175,7 +176,7 @@ const VirtualTourExperience = ({ propertyId, summary, onPhotosSelected }: Props)
     floorPlanEnabled: Boolean(floorPlan?.available),
     tagsEnabled: Boolean(tour?.capabilities.tags),
     guidedTourEnabled: Boolean(tour?.capabilities.guidedTour),
-    onError: setViewerError,
+    onError: () => setViewerError('We could not display this tour. Please try again.'),
   };
 
   return (
@@ -185,7 +186,7 @@ const VirtualTourExperience = ({ propertyId, summary, onPhotosSelected }: Props)
         {summary?.capabilities.panorama || summary?.capabilities.model3D ? <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-700">3D Tour Available</span> : null}
         {summary?.capabilities.floorPlan ? <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-700">Floor Plan Available</span> : null}
         {summary?.capabilities.measurements ? <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-700">Measurements Available</span> : null}
-        {summary?.fallbackUsed ? <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">Preferred provider unavailable — fallback active</span> : null}
+        {summary?.fallbackUsed ? <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">The selected tour is unavailable. Showing another available option.</span> : null}
       </div>
 
       {modalOpen && mode !== 'photos' ? <ModalPortal><div
@@ -217,26 +218,26 @@ const VirtualTourExperience = ({ propertyId, summary, onPhotosSelected }: Props)
           {resolvedRooms.length > 0 ? <select aria-label="Choose room" value={selectedRoom} onChange={(event) => setSelectedRoom(event.target.value)} className="rounded bg-white px-2 py-1 text-xs"><option value="">Choose room</option>{resolvedRooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}</select> : null}
         </div> : null}
         <div className="h-full min-h-[320px]">
-          {loading || modeLoading ? <div className="flex h-full items-center justify-center bg-white"><LoadingState label="Loading virtual tour..." /></div> : null}
+          {loading || modeLoading ? <div className="flex h-full items-center justify-center bg-white"><LoadingState label="Opening tour..." /></div> : null}
           {!loading && error ? <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white"><p>{error}</p><button type="button" className="rounded-lg bg-white px-4 py-2 font-bold text-primary" onClick={() => void loadTour(true)}>Retry</button></div> : null}
           {!loading && !error && viewerError ? <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white"><p>{viewerError}</p><button type="button" className="rounded-lg bg-white px-4 py-2 font-bold text-primary" onClick={() => { setViewerError(null); setViewerRetryVersion((value) => value + 1); }}>Try again</button></div> : null}
-          {!loading && !error && !viewerError && tour?.status === 'temporarily_unavailable' ? <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white"><p>{tour.error?.message ?? 'Virtual tour provider is temporarily unavailable.'}</p><button type="button" className="rounded-lg bg-white px-4 py-2 font-bold text-primary" onClick={() => void loadTour(true)}>Retry</button></div> : null}
+          {!loading && !error && !viewerError && tour?.status === 'temporarily_unavailable' ? <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white"><p>This 3D tour is temporarily unavailable. Try again in a little while.</p><button type="button" className="rounded-lg bg-white px-4 py-2 font-bold text-primary" onClick={() => void loadTour(true)}>Try again</button></div> : null}
           {!loading && !error && !viewerError && tour && !tour.available ? <div className="flex h-full items-center justify-center p-6 text-center text-white"><p>{statusMessage(tour)}</p></div> : null}
-          {!loading && !error && !viewerError && mode === 'floorplan' && floorPlan && !floorPlan.available ? <div className="flex h-full items-center justify-center p-6 text-center text-white">A floor plan is not available for this digital twin.</div> : null}
-          {!loading && !error && !viewerError && mode === 'floorplan' && floorPlan?.available && floorPlan.provider === 'matterport' && !floorPlan.viewerFloorPlan ? <div className="flex h-full items-center justify-center p-6 text-center text-white">Interactive floor-plan mode is not available for this Matterport space.</div> : null}
-          {!loading && !error && !viewerError && mode === 'measurements' && measurements && !measurements.available ? <div className="flex h-full items-center justify-center p-6 text-center text-white">Measurements are not available for this digital twin.</div> : null}
-          {!loading && !error && !viewerError && tour?.available && tour.status === 'ready' && !tour.viewer ? <div className="flex h-full items-center justify-center p-6 text-center text-white">The virtual tour is ready, but its viewer configuration is incomplete.</div> : null}
-          {!loading && !error && !viewerError && renderable?.provider === 'realsee' && !renderable.configuration.workDataUrl ? <div className="flex h-full items-center justify-center p-6 text-center text-white">Realsee is configured, but its signed Work URL is missing. Ask the property manager to complete setup.</div> : null}
-          {!loading && !error && !viewerError && renderable?.provider === 'matterport' && !renderable.configuration.sdkKey ? <div className="flex h-full items-center justify-center p-6 text-center text-white">Matterport is configured, but the public domain-restricted SDK key is missing.</div> : null}
-          {!loading && !error && !viewerError && modeRenderable && renderable?.provider === 'realsee' && renderable.configuration.workDataUrl ? <Suspense fallback={<LoadingState label="Loading Realsee viewer..." />}><RealseeViewer key={`realsee-${viewerRetryVersion}`} {...viewerProps} workDataUrl={renderable.configuration.workDataUrl} /></Suspense> : null}
-          {!loading && !error && !viewerError && modeRenderable && renderable?.provider === 'matterport' && renderable.configuration.sdkKey ? <Suspense fallback={<LoadingState label="Loading Matterport viewer..." />}><MatterportViewer key={`matterport-${viewerRetryVersion}`} {...viewerProps} modelSid={renderable.configuration.modelSid} showcaseUrl={renderable.configuration.showcaseUrl} sdkKey={renderable.configuration.sdkKey} /></Suspense> : null}
+          {!loading && !error && !viewerError && mode === 'floorplan' && floorPlan && !floorPlan.available ? <div className="flex h-full items-center justify-center p-6 text-center text-white">A floor plan is not available for this tour.</div> : null}
+          {!loading && !error && !viewerError && mode === 'floorplan' && floorPlan?.available && floorPlan.provider === 'matterport' && !floorPlan.viewerFloorPlan ? <div className="flex h-full items-center justify-center p-6 text-center text-white">An interactive floor plan is not available for this tour.</div> : null}
+          {!loading && !error && !viewerError && mode === 'measurements' && measurements && !measurements.available ? <div className="flex h-full items-center justify-center p-6 text-center text-white">Measurements are not available for this tour.</div> : null}
+          {!loading && !error && !viewerError && tour?.available && tour.status === 'ready' && !tour.viewer ? <div className="flex h-full items-center justify-center p-6 text-center text-white">This 3D tour is being prepared. Try again shortly or ask the property manager for help.</div> : null}
+          {!loading && !error && !viewerError && renderable?.provider === 'realsee' && !renderable.configuration.workDataUrl ? <div className="flex h-full items-center justify-center p-6 text-center text-white">This tour is not ready yet. Ask the property manager to finish setting it up.</div> : null}
+          {!loading && !error && !viewerError && renderable?.provider === 'matterport' && !renderable.configuration.sdkKey ? <div className="flex h-full items-center justify-center p-6 text-center text-white">This tour is not ready yet. Ask the property manager to finish setting it up.</div> : null}
+          {!loading && !error && !viewerError && modeRenderable && renderable?.provider === 'realsee' && renderable.configuration.workDataUrl ? <Suspense fallback={<LoadingState label="Opening Realsee tour..." />}><RealseeViewer key={`realsee-${viewerRetryVersion}`} {...viewerProps} workDataUrl={renderable.configuration.workDataUrl} /></Suspense> : null}
+          {!loading && !error && !viewerError && modeRenderable && renderable?.provider === 'matterport' && renderable.configuration.sdkKey ? <Suspense fallback={<LoadingState label="Opening Matterport tour..." />}><MatterportViewer key={`matterport-${viewerRetryVersion}`} {...viewerProps} modelSid={renderable.configuration.modelSid} showcaseUrl={renderable.configuration.showcaseUrl} sdkKey={renderable.configuration.sdkKey} /></Suspense> : null}
         </div>
           </div>
-          {mode === 'floorplan' && floorPlan?.available && floorPlan.provider === 'matterport' ? <div className="max-h-32 shrink-0 overflow-y-auto bg-white p-4 text-sm"><p className="font-bold">Interactive viewer floor plan</p><p className="text-secondary">No purchased schematic floor plan is included.</p>{floorPlan.data?.floorPlanAssets.map((asset) => <a key={asset.url} className="mt-2 inline-block font-bold text-primary underline" href={asset.url} target="_blank" rel="noreferrer">Open returned floor-plan image ({asset.floor.label})</a>)}</div> : null}
-          {mode === 'measurements' && measurements?.available && measurements.provider === 'realsee' && measurements.measurements?.length ? <div className="max-h-32 shrink-0 overflow-y-auto bg-white p-4 text-sm"><p className="font-bold">Saved provider measurements ({measurements.unit ?? 'm'})</p><ul>{measurements.measurements.map((item) => <li key={item.id}>{item.id}: {item.value} {measurements.unit ?? 'm'}</li>)}</ul></div> : null}
+          {mode === 'floorplan' && floorPlan?.available && floorPlan.provider === 'matterport' ? <div className="max-h-32 shrink-0 overflow-y-auto bg-white p-4 text-sm"><p className="font-bold">Interactive floor plan</p><p className="text-secondary">A separate floor plan is not included.</p>{floorPlan.data?.floorPlanAssets.map((asset) => <a key={asset.url} className="mt-2 inline-block font-bold text-primary underline" href={asset.url} target="_blank" rel="noreferrer">Open floor plan image ({asset.floor.label})</a>)}</div> : null}
+          {mode === 'measurements' && measurements?.available && measurements.provider === 'realsee' && measurements.measurements?.length ? <div className="max-h-32 shrink-0 overflow-y-auto bg-white p-4 text-sm"><p className="font-bold">Tour measurements ({measurements.unit ?? 'm'})</p><ul>{measurements.measurements.map((item, index) => <li key={item.id}>Measurement {index + 1}: {item.value} {measurements.unit ?? 'm'}</li>)}</ul></div> : null}
         </div>
       </div></ModalPortal> : null}
-      {!summary?.available && mode === 'photos' ? <p className="text-sm text-secondary">{summary ? statusMessage(summary) : 'Virtual-tour availability has not been provided for this listing.'}</p> : null}
+      {!summary?.available && mode === 'photos' ? <p className="text-sm text-secondary">{summary ? statusMessage(summary) : 'Tour availability is unknown. Refresh to check again.'}</p> : null}
     </section>
   );
 };

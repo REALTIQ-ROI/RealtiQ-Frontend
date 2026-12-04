@@ -20,8 +20,8 @@ const loadAuditReport = async (file: string): Promise<string> => {
 const reports = [
   { id: 'plan', name: 'New features, improvements, quote and timeline', file: 'realtiq-delivery-plan.md', load: () => loadAuditReport('realtiq-delivery-plan.md') },
   { id: 'summary', name: 'Background, current inventory and glossary', file: 'realtiq-action-summary.md', load: () => loadAuditReport('realtiq-action-summary.md') },
-  { id: 'combined', name: 'Combined frontend + backend scope', file: 'combined-current-scope.md', load: () => loadAuditReport('combined-current-scope.md') },
-  { id: 'backend', name: 'Detailed backend audit', file: 'backend-needed-updates.md', load: () => loadAuditReport('backend-needed-updates.md') },
+  { id: 'combined', name: 'Combined platform scope', file: 'combined-current-scope.md', load: () => loadAuditReport('combined-current-scope.md') },
+  { id: 'backend', name: 'Detailed platform review', file: 'backend-needed-updates.md', load: () => loadAuditReport('backend-needed-updates.md') },
   { id: 'frontend', name: 'Original frontend audit', file: 'needed-updates.md', load: () => loadAuditReport('needed-updates.md') },
 ];
 const emptyChapters: ReturnType<typeof parseAudit> = [];
@@ -73,7 +73,7 @@ export default function AuditReader() {
   return <div className="audit-shell">
     <header className="audit-topbar">
       <Link className="audit-brand" to="/"><BookOpen size={22} /> REALTIQ <span>Audit reader</span></Link>
-      <div className="audit-top-actions"><span>Frontend + backend review · October 2026</span></div>
+      <div className="audit-top-actions"><span>Platform review · October 2026</span></div>
     </header>
     <div className="audit-layout">
       <aside className="audit-sidebar" aria-label="Report navigation">
@@ -87,7 +87,7 @@ export default function AuditReader() {
       <main className="audit-main" id="audit-content">
         <section className="audit-context" aria-label="Combined audit guidance">
           <strong>{report.id === 'frontend' ? 'Earlier frontend findings need the combined corrections' : 'Both repositories now inform this review'}</strong>
-          <p>{report.id === 'frontend' ? 'Read this alongside the combined report: search, imports, title protection and tour adapters have reusable backend implementation. Some earlier missing-feature and commercial conclusions were revised.' : 'Existing source implementation, required corrections and possible additions are separated. Provider, database and production verification remain outstanding; the reports do not certify launch readiness.'}</p>
+          <p>{report.id === 'frontend' ? 'Read this alongside the combined report: search, imports, title protection and tour experiences are already in place. Some earlier conclusions about missing features and commercial functionality have been updated.' : 'Existing source implementation, required corrections and possible additions are separated. Provider, database and production verification remain outstanding; the reports do not certify launch readiness.'}</p>
           <div className="audit-quick-links">
             <button onClick={() => chooseReport('plan')}>New features to add</button>
             <button onClick={() => { setQuery(''); setParams({ view: 'plan', section: '2' }); }}>Existing features to improve</button>

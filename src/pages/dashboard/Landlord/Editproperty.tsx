@@ -110,7 +110,7 @@ const Editproperty = () => {
         </header>
 
         {error ? <ErrorState message={error} onRetry={() => void execute()} /> : null}
-        {hasConflict ? <div role="alert" className="mb-5 rounded-lg bg-amber-50 p-4 text-sm text-amber-900">The server has a newer version. Your draft remains on this page. <button type="button" className="font-bold underline" onClick={() => { setHasConflict(false); void execute(); }}>Reload latest and discard draft</button></div> : null}
+        {hasConflict ? <div role="alert" className="mb-5 rounded-lg bg-amber-50 p-4 text-sm text-amber-900">This listing changed elsewhere. Your draft is still here. <button type="button" className="font-bold underline" onClick={() => { setHasConflict(false); void execute(); }}>Reload latest and discard draft</button></div> : null}
         {stepUp.error && !stepUp.challenge ? <p role="alert" className="mb-5 rounded-lg bg-error-container p-4 text-sm text-on-error-container">{stepUp.error}</p> : null}
         {property && !error ? (
           <>

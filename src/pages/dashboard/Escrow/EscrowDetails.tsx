@@ -401,7 +401,7 @@ const EscrowDetailsContent = () => {
       const result = await paymentService.verifyPayment(reference);
       if (result.verified) {
         setPaymentOutcomeUnknown(result.payment.status === 'pending' || result.payment.status === 'reversed');
-        setPaymentStatusMessage(`Server payment status: ${result.payment.status}. Escrow funding and allocations remain subject to the escrow record.`);
+        setPaymentStatusMessage(`Payment status: ${result.payment.status}. Escrow funding and allocations remain subject to the escrow record.`);
         if (result.payment.status === 'failed' || result.payment.status === 'canceled') escrowService.clearPending(activeProfile?.id);
       } else setPaymentStatusMessage('The payment is still pending or has not been reconciled. Do not create another attempt.');
     } catch (raw) { setPaymentStatusMessage(raw instanceof Error ? raw.message : 'Unable to check escrow payment status.'); }
@@ -484,7 +484,7 @@ const EscrowDetailsContent = () => {
       ) : null}
       {hasMalformedRules ? (
         <div role="alert" className="mb-6 rounded-xl bg-amber-100 p-4 text-sm text-amber-900">
-          The server returned incomplete release-condition data. Refresh this escrow before requesting or approving a release.
+          Some release details are missing. Refresh this escrow before requesting or approving a release.
         </div>
       ) : null}
       {soldCancellation ? (

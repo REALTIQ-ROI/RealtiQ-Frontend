@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import PublicLayout from "../../components/layout/PublicLayout";
@@ -77,7 +77,7 @@ const PostPaymentRedirect = () => {
         setIsTitleDocumentPayment(true);
         if (activeProfile?.kind !== 'buyer') throw new Error('Select an eligible Buyer profile to check this title-document access status.');
         if (pendingTitlePayment.profileId && pendingTitlePayment.profileId !== activeProfile?.id) throw new Error('Select the Buyer profile that started this document checkout, then check its status again.');
-        if (queryReference && pendingTitlePayment.reference && queryReference !== pendingTitlePayment.reference) throw new Error('This provider return does not match the current title-document checkout. Check the saved checkout status before taking another action.');
+        if (queryReference && pendingTitlePayment.reference && queryReference !== pendingTitlePayment.reference) throw new Error('This payment page does not match your current document checkout. Check its saved status before doing anything else.');
         const documentId = pendingTitlePayment.documentId;
         if (!documentId) throw new Error('The title-document checkout reference is present, but its document cannot be identified from the saved request. Contact support; do not start another checkout.');
         setTitleDocumentId(documentId); setTitlePropertyId(pendingTitlePayment.propertyId);
@@ -88,11 +88,11 @@ const PostPaymentRedirect = () => {
         if (ready) titleDocumentService.clearPendingPayment();
         if (access.purchaseState === 'failed' || access.purchaseState === 'consumed' && !access.hasAccess) {
           setStatus('failed');
-          setErrorMessage(access.message ?? (access.purchaseState === 'failed' ? 'The server reports that this checkout failed. Review its current status before starting another request.' : 'This document access has been consumed and is not currently available.'));
+          setErrorMessage(access.message ?? (access.purchaseState === 'failed' ? 'This payment was not completed. Check its status before trying again.' : 'This document access has been consumed and is not currently available.'));
         } else {
           setStatus(ready ? 'success' : 'pending');
           if (!sessionStorage.getItem(`realtiq.titlePaymentNotified.${pendingTitlePayment.reference ?? 'unknown'}`)) {
-            toast.info(ready ? 'The server confirms that document access is active.' : 'The provider returned, but the server has not confirmed document access yet.');
+            toast.info(ready ? 'Your document access is ready.' : 'You are back from payment, but document access is not confirmed yet.');
             sessionStorage.setItem(`realtiq.titlePaymentNotified.${pendingTitlePayment.reference ?? 'unknown'}`, '1');
           }
         }
@@ -110,7 +110,7 @@ const PostPaymentRedirect = () => {
           return;
         }
       }
-      if (!reference) throw new Error('No payment reference was returned. Check the existing order status before trying another payment.');
+      if (!reference) throw new Error('We couldn't find a payment reference. Check the current order status before trying another payment.');
       if (paymentResourceKey?.startsWith('installment:') && (!installmentProfileId || activeProfile?.kind !== 'buyer' || installmentProfileId !== activeProfile.id)) {
         throw new Error('Select the same Buyer profile that started this installment payment before checking its status.');
       }
@@ -120,12 +120,12 @@ const PostPaymentRedirect = () => {
         }
         const savedReference = paymentService.getPendingPaymentReference(paymentResourceKey);
         if (!savedReference || savedReference !== reference) {
-          throw new Error('The provider return does not match the saved purchase reference. Check the current negotiation status; do not start another checkout.');
+          throw new Error('This payment page does not match your saved purchase. Check its current status before trying again.');
         }
         const verification = await paymentService.verifyPayment(savedReference);
         const current = await saleNegotiationService.getCheckout(saleNegotiationId);
         if (!current || current.reference !== savedReference || current.termsVersionId !== saleTermsVersionId) {
-          throw new Error('The server checkout does not match the saved purchase reference and terms. Refresh the purchase negotiation or contact support.');
+          throw new Error('This checkout does not match the purchase details we saved. Refresh the purchase page or contact support.');
         }
         setSaleCheckout(current);
         if (verification.verified) setPaymentId(verification.payment._id);
@@ -134,15 +134,15 @@ const PostPaymentRedirect = () => {
           setStatus('success');
         } else if (current.state === 'failed' || current.state === 'cancelled') {
           setStatus('failed');
-          setErrorMessage(`The server reports that this purchase checkout is ${current.state}. Review the negotiation before taking another action.`);
+          setErrorMessage(`The latest purchase status is ${current.state}. Review the negotiation before taking another action.`);
         } else {
           setStatus('pending');
-          setErrorMessage(`The purchase checkout is ${current.state.replaceAll('_', ' ')}. The provider return is not confirmation; check this same reference again and do not start another checkout.`);
+          setErrorMessage('Your purchase payment is still being checked. This page does not confirm payment; check the same payment reference again later and do not start another checkout.');
         }
         return;
       }
       const result = await paymentService.verifyPayment(reference);
-      if (!result.verified) throw new Error("The provider has not confirmed this payment yet. No payment success or failure is assumed. Check the status again later and do not start another payment while the outcome is unresolved.");
+      if (!result.verified) throw new Error("Your payment has not been confirmed yet. Check its status again later and do not start another payment while the result is unclear.");
       setPaymentId(result.payment._id);
       const paymentPurpose = result.payment.purpose || result.payment.metadata?.paymentPurpose;
       if (paymentPurpose === "multi_service_cart") {
@@ -221,7 +221,7 @@ const PostPaymentRedirect = () => {
       if (pendingTitlePayment.profileId && pendingTitlePayment.profileId !== activeProfile?.id) throw new Error('Select the Buyer profile that received this access before opening the document.');
       const access = await titleDocumentService.accessStatus(titleDocumentId);
       setTitlePurchaseState(access.purchaseState ?? 'unknown');
-      if (!access.hasAccess || access.purchaseState !== 'active') throw new Error('The server has not confirmed current access for this document.');
+      if (!access.hasAccess || access.purchaseState !== 'active') throw new Error('We could not confirm access to this document yet.');
       const session = await titleDocumentService.openViewer(titleDocumentId);
       navigate("/protected-title-viewer", {
         state: { session, documentId: titleDocumentId, propertyId: titlePropertyId ?? "", mode: access.mode },
@@ -268,7 +268,7 @@ const PostPaymentRedirect = () => {
               <span className="material-symbols-outlined text-4xl text-amber-800">hourglass_top</span>
             </div>
             <h1 className="text-3xl font-extrabold">Protected media order pending</h1>
-            <p role="status" className="mt-3 text-secondary">Order {protectedMediaOrder.order.state.replaceAll('_', ' ')} · payment {protectedMediaOrder.paymentStatus.replaceAll('_', ' ')}. The server has not confirmed access yet. Refresh this same order; do not start another payment while its result is pending.</p>
+            <p role="status" className="mt-3 text-secondary">Order {protectedMediaOrder.order.state.replaceAll('_', ' ')} · payment {protectedMediaOrder.paymentStatus.replaceAll('_', ' ')}. Payment is still being checked. Refresh this order, and do not pay again until the status is confirmed.</p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
               <button type="button" onClick={() => void refreshProtectedMediaOrder()} className="rounded-xl bg-primary px-8 py-3 text-sm font-bold text-on-primary">Refresh order status</button>
               <Link to="/dashboard/buyer" className="rounded-xl bg-surface-container-low px-8 py-3 text-sm font-bold">Return to Buyer dashboard</Link>
@@ -279,7 +279,7 @@ const PostPaymentRedirect = () => {
           <>
             <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-amber-100"><span className="material-symbols-outlined text-4xl text-amber-800">hourglass_top</span></div>
             <h1 className="text-3xl font-extrabold">Checking document access</h1>
-            <p role="status" className="mt-3 text-secondary">The provider return is not confirmation of payment. The server currently reports {titlePurchaseState?.replaceAll('_', ' ') ?? 'an unresolved status'}. Refresh this same access status; do not start another checkout while the result is pending.</p>
+            <p role="status" className="mt-3 text-secondary">Returning from the payment page does not confirm payment. Current payment status: {titlePurchaseState?.replaceAll('_', ' ') ?? 'an unresolved status'}. Refresh this same access status; do not start another checkout while the result is pending.</p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row"><button type="button" onClick={() => void verify()} className="rounded-xl bg-primary px-8 py-3 text-sm font-bold text-on-primary">Refresh access status</button><Link to={titlePropertyId ? `/properties/${titlePropertyId}` : '/dashboard/buyer'} className="rounded-xl bg-surface-container-low px-8 py-3 text-sm font-bold">Return to property</Link></div>
           </>
         ) : null}
@@ -287,7 +287,7 @@ const PostPaymentRedirect = () => {
           <>
             <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-amber-100"><span className="material-symbols-outlined text-4xl text-amber-800">hourglass_top</span></div>
             <h1 className="text-3xl font-extrabold">Purchase checkout pending</h1>
-            <p role="status" className="mt-3 text-secondary">The server reports {saleCheckout.state.replaceAll('_', ' ')} for this checkout. The provider return alone does not confirm payment. Check the same reference again; do not start another checkout.</p>
+            <p role="status" className="mt-3 text-secondary">We’re still checking this purchase. Returning from the payment page does not confirm payment. Check this same payment again; don’t start another checkout.</p>
             <p className="mt-2 break-all text-xs text-secondary">Reference: {saleCheckout.reference}</p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
               <button type="button" onClick={() => void verify()} className="rounded-xl bg-primary px-8 py-3 text-sm font-bold text-on-primary">Check this checkout again</button>
@@ -308,9 +308,9 @@ const PostPaymentRedirect = () => {
             <p className="mt-3 text-secondary">
               {protectedMediaOrder
                 ? protectedMediaOrder.order.state === 'active'
-                  ? 'The backend confirms active access for this purchase profile. Return to the listing to open the protected viewer; no viewer session has been started.'
+                  ? 'Your purchase is confirmed and this profile can open the protected document. Return to the listing to view it.'
                   : protectedMediaOrder.order.state === 'failed'
-                    ? 'The backend reports that this order failed. Review the order before starting a new purchase.'
+                    ? 'This order was not completed. Check its status before trying again.'
                     : 'The order is not active yet. Refresh the same order to check its current payment and access state.'
                 : cartCheckout
                 ? cartCheckout.status === "completed"
@@ -324,15 +324,15 @@ const PostPaymentRedirect = () => {
                         : "A payment reference was verified. Other parts or service allocations may still be pending."
                 : isSaleCheckout && saleCheckout
                 ? saleCheckout.state === 'paid'
-                  ? 'The server confirms payment for the agreed purchase terms. Legal ownership remains subject to the separate signed handover and any required escrow conditions.'
-                  : `The server payment reference was verified, but the purchase checkout is ${saleCheckout.state.replaceAll('_', ' ')}. Review its current state before taking another action.`
+                  ? 'Your payment is confirmed for the agreed purchase terms. Legal ownership remains subject to the separate signed handover and any required escrow conditions.'
+                  : `Your payment reference was checked, but this purchase is still ${saleCheckout.state.replaceAll('_', ' ')}. Review its current state before taking another action.`
                 : isEscrow
                 ? "Your payment is locked while the agreed conditions are completed. This is not yet a completed property purchase."
                 : isTitleDocumentPayment
                   ? titleAccessReady
-                    ? "The server confirms that this Buyer profile has document access. Opening the viewer starts a separate protected viewing session."
-                    : "The server has not confirmed document access. Refresh the current access status before taking another action."
-                : "The backend verified this payment. Check the related ownership or allocation record for its current status."}
+                    ? "This Buyer profile can open the document. Opening it will start a secure viewing session."
+                    : "We could not confirm document access yet. Refresh the access status before taking another action."
+                : "Your payment is confirmed. Check the related purchase to see its current status."}
             </p>
             {cartCheckout ? (
               <div className="mx-auto mt-5 max-w-sm rounded-xl bg-surface-container-low p-4 text-left text-sm">

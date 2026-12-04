@@ -17,8 +17,8 @@ const AdminCartCheckouts = () => {
     <AdminLayout>
       <div className="mx-auto max-w-7xl p-6 lg:p-8">
         <header className="mb-8">
-          <p className="text-xs font-bold uppercase tracking-widest text-secondary">Admin audit</p>
-          <h1 className="mt-2 text-4xl font-black text-primary">Cart Checkouts</h1>
+          <p className="text-xs font-bold uppercase tracking-widest text-secondary">Finance</p>
+          <h1 className="mt-2 text-4xl font-black text-primary">Service Checkouts</h1>
         </header>
         {loading ? <LoadingState label="Loading cart checkouts..." /> : null}
         {error ? <ErrorState message={error} onRetry={() => void execute()} /> : null}
@@ -36,7 +36,7 @@ const AdminCartCheckouts = () => {
                 to={`/dashboard/admin/cart-checkouts/${checkout.checkoutId}`}
                 className="grid grid-cols-[1fr_150px_140px_120px] gap-4 border-b border-outline-variant/10 p-4 text-sm last:border-b-0 hover:bg-surface-container-low"
               >
-                <span className="font-bold">{checkout.paymentReference || checkout.checkoutId}</span>
+                <span className="font-bold">{checkout.paymentReference || 'Payment reference unavailable'}</span>
                 <span><span className={`rounded-full px-2 py-1 text-xs font-bold ${checkoutStatusClasses(checkout.status)}`}>{checkoutStatusLabel(checkout.status)}</span></span>
                 <span>{formatNgn(checkout.totalAmount)}</span>
                 <span>{checkout.items.length}</span>

@@ -129,7 +129,7 @@ const Projects = () => {
         </div>
         <FxDisplayControl className="mb-5" />
 
-        {visibleCatalogueNotices(currentData?.normalization?.notices).length ? <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{visibleCatalogueNotices(currentData?.normalization?.notices).map((notice, index) => <p key={`project-notice-${index}`}>{searchNotice(notice) || 'The server normalized this search.'}</p>)}</div> : null}
+        {visibleCatalogueNotices(currentData?.normalization?.notices).length ? <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{visibleCatalogueNotices(currentData?.normalization?.notices).map((notice, index) => <p key={`project-notice-${index}`}>{searchNotice(notice) || 'Your search was adjusted to match the available options.'}</p>)}</div> : null}
 
         {loading && !projects.length ? <LoadingState label="Loading projects..." /> : null}
         {error ? <ErrorState message={error} onRetry={refresh} /> : null}

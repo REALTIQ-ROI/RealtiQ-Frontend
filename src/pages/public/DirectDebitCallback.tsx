@@ -34,7 +34,7 @@ const callbackErrorMessage = (error: unknown): string => {
   if (error instanceof ApiRequestError) {
     if (error.status === 401) return 'Your session expired. Sign in again to check this mandate.';
     if (error.status === 403) return 'The selected profile cannot read payment authorizations. Switch to an eligible billing profile and check again.';
-    return `${error.message}${error.code ? ` (${error.code})` : ''}${error.requestId ? ` · Support reference ${error.requestId}` : ''}`;
+    return `${error.message}${error.requestId ? ` · Support reference ${error.requestId}` : ''}`;
   }
   return error instanceof Error ? error.message : 'Unable to check the current mandate status.';
 };
@@ -172,12 +172,12 @@ const DirectDebitCallback = () => {
 
         {!isLoading && !profileError && !isAuthenticated ? <div className="mt-5 rounded-xl bg-surface-container-low p-4 text-sm">
           <p className="font-bold">Sign in to check your mandate.</p>
-          <p className="mt-1 text-secondary">The provider return does not confirm approval. After signing in, REALTIQ will check the status for your currently selected profile.</p>
+          <p className="mt-1 text-secondary">Returning from the payment page does not confirm approval. After you sign in, REALTIQ will check the status for your selected profile.</p>
           <Link to="/login" state={signInState} className="mt-4 inline-flex rounded-lg bg-primary px-4 py-2 font-bold text-on-primary">Sign in and return here</Link>
         </div> : null}
 
         {!isLoading && !profileError && isAuthenticated ? <>
-          <p className="mt-3 text-sm text-secondary">Status is read from REALTIQ for your selected profile. The return link and its reference are not proof of approval.</p>
+          <p className="mt-3 text-sm text-secondary">REALTIQ will confirm the status for your selected profile. The return page alone does not prove approval.</p>
 
           {checking ? <p role="status" className="mt-5 text-sm">Checking mandate status…</p> : null}
           {error ? <p role="alert" className="mt-4 rounded-lg bg-error-container p-3 text-sm text-on-error-container">{error}</p> : null}
@@ -185,8 +185,8 @@ const DirectDebitCallback = () => {
           {status.kind === 'unmatched' ? <div className="mt-5 rounded-xl bg-surface-container-low p-4">
             <h2 className="font-bold">Checking mandate status</h2>
             <p className="mt-1 text-sm text-secondary">{providerReferences.length
-              ? 'No matching Direct Debit authorization has been returned for this profile yet. Check again shortly.'
-              : 'No provider reference was returned. You can still check the current status for this profile.'}</p>
+              ? 'We could not find a Direct Debit authorisation for this profile yet. Please check again shortly.'
+              : 'We could not find a payment reference. You can still check the current status for this profile.'}</p>
           </div> : null}
 
           {status.kind === 'authorization' && status.authorization.state === 'active' && status.authorization.reusable ? <div className="mt-5 rounded-xl bg-emerald-50 p-4 text-emerald-950" role="status">
@@ -205,13 +205,13 @@ const DirectDebitCallback = () => {
           </div> : null}
 
           {status.kind === 'authorization' && status.authorization.state === 'provider_declined' ? <div className="mt-5 rounded-xl bg-red-50 p-4 text-red-950" role="status">
-            <h2 className="font-bold">The provider declined this mandate</h2>
+            <h2 className="font-bold">The payment service declined this authorisation</h2>
             <p className="mt-1 text-sm">REALTIQ has not marked this authorization reusable. Return to billing to see whether a new setup is available.</p>
           </div> : null}
 
           {status.kind === 'authorization' && status.authorization.state === 'expired' ? <div className="mt-5 rounded-xl bg-surface-container-low p-4" role="status">
             <h2 className="font-bold">This mandate setup expired</h2>
-            <p className="mt-1 text-sm text-secondary">Return to billing to see whether the backend permits another setup.</p>
+            <p className="mt-1 text-sm text-secondary">Return to billing to check whether you can start setup again.</p>
           </div> : null}
 
           {status.kind === 'authorization' && status.authorization.state === 'revoked' ? <div className="mt-5 rounded-xl bg-surface-container-low p-4" role="status">

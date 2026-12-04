@@ -195,7 +195,7 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
     if (!propertyId) {
       throw new Error('Missing property ID.');
     }
-    throw new Error('Outright purchase requires the documented cart checkout and step-up challenge contract.');
+    throw new Error('To buy a property, continue from its listing and follow the purchase steps.');
   };
 
   const value = useMemo<PropertiesContextValue>(

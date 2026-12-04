@@ -316,7 +316,7 @@ const PropertyMap = (props: Props) => {
   const provider = state.config.provider;
   if (!hasCredential(provider)) {
     const providerLabel = state.config.supportedProviders.find((option) => option.id === provider)?.label ?? provider;
-    return <UnavailableMap className={props.className} message={`${providerLabel} is selected for this website, but its restricted browser SDK credential is not configured. List results remain available.`} onRetry={() => void refresh()} />;
+    return <UnavailableMap className={props.className} message={`${providerLabel} is selected for this website, but the map is unavailable right now. List results remain available.`} onRetry={() => void refresh()} />;
   }
 
   const mapProps: Props = {

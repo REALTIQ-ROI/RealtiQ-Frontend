@@ -42,7 +42,7 @@ const LocationCascadeFields = ({ initialIds = {}, initialLabels = {}, className 
         if (!current) return;
         setStatus(response);
         if (response.state !== 'configured') {
-          setError(locationSuggestionFailureMessage(new Error(response.errorCode ?? 'The location directory is not configured.')));
+          setError(locationSuggestionFailureMessage(new Error(response.errorCode ?? 'Location choices are unavailable right now. Please try again later.')));
           return;
         }
         setResolvingSaved(true);
@@ -94,7 +94,7 @@ const LocationCascadeFields = ({ initialIds = {}, initialLabels = {}, className 
 
   const choose = (level: LocationSuggestionLevel, suggestion: LocationSuggestion) => {
     if (typeof suggestion.revision !== 'number') {
-      setError('The location suggestion did not include its dataset revision. Search again before saving.');
+      setError('The location list has changed. Search again before saving.');
       return;
     }
     const nextSelection: LocationCascadeSelection = { ...selection, [level]: { ...suggestion, revision: suggestion.revision } };
@@ -114,7 +114,7 @@ const LocationCascadeFields = ({ initialIds = {}, initialLabels = {}, className 
   return <fieldset className={className}>
     <legend className="mb-2 text-xs font-bold uppercase tracking-widest text-secondary">Location directory</legend>
     {loadingStatus ? <p role="status" className="mb-2 text-xs text-secondary">Checking the current location directory…</p> : null}
-    {status && status.state !== 'configured' ? <p role="status" className="mb-2 rounded bg-amber-50 p-2 text-xs text-amber-900">Location directory unavailable{status.errorCode ? ` (${status.errorCode})` : ''}. Existing draft data is kept; no location option is fabricated.</p> : null}
+    {status && status.state !== 'configured' ? <p role="status" className="mb-2 rounded bg-amber-50 p-2 text-xs text-amber-900">Location choices are temporarily unavailable. Your saved details are kept. Please try again later.</p> : null}
     <div className="grid gap-3 sm:grid-cols-2">
       {levels.map((level, index) => {
         const parentLevel = levels[index - 1];

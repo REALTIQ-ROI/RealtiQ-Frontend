@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiRequestError, retryAfterDelayMs, type ApiFieldError } from '../lib/axios';
 import { stepUpService } from '../services/stepUpService';
+import { apiErrorMessage } from '../utils/apiErrorMessage';
 
 export interface BoundStepUpChallenge {
   challengeId: string;
@@ -30,7 +31,7 @@ const cloneAndFreeze = <T extends object>(value: T): T => {
 };
 
 export const stepUpErrorMessage = (error: unknown): string => {
-  if (!(error instanceof ApiRequestError)) return error instanceof Error ? error.message : 'The protected action could not be completed.';
+  if (!(error instanceof ApiRequestError)) return apiErrorMessage(error, 'This action could not be completed.');
   const waitMessage = (message: string) => {
     const delay = retryAfterDelayMs(error.retryAfter);
     return delay && delay > 0 ? `${message} Wait at least ${Math.ceil(delay / 1000)} seconds before trying again.` : message;
@@ -41,13 +42,13 @@ export const stepUpErrorMessage = (error: unknown): string => {
     case 'AUTH_FACTOR_CODE_INVALID': message = 'That authenticator code was not accepted. Enter the current code and try again.'; break;
     case 'AUTH_FACTOR_RATE_LIMITED': message = waitMessage('Authenticator verification is temporarily locked.'); break;
     case 'AUTH_CHALLENGE_RATE_LIMITED': message = waitMessage('Too many security challenges were requested.'); break;
-    case 'AUTH_CHALLENGE_INVALID': message = 'This security challenge expired or is no longer valid. Start a new request.'; break;
+    case 'AUTH_CHALLENGE_INVALID': message = 'Your security confirmation expired or is no longer valid. Start the action again.'; break;
     case 'AUTH_CHALLENGE_REVOKED':
     case 'AUTH_SESSION_REVOKED': message = 'Your session was revoked. Sign in again before continuing.'; break;
     case 'AUTH_CHALLENGE_FORBIDDEN':
-    case 'AUTH_STEP_UP_REQUIRED': message = 'The security challenge does not match the current session or request. Start again.'; break;
-    case 'AUTH_CHALLENGE_SCOPE_INVALID': message = 'The protected request scope is invalid. Refresh the page and try again.'; break;
-    default: message = error.code ? `${error.message} (${error.code})` : error.message;
+    case 'AUTH_STEP_UP_REQUIRED': message = 'Your security confirmation could not be matched to this action. Start again.'; break;
+    case 'AUTH_CHALLENGE_SCOPE_INVALID': message = 'We could not confirm this action. Refresh the page and try again.'; break;
+    default: return apiErrorMessage(error, 'This action could not be completed.');
   }
   return error.requestId ? `${message} Support reference: ${error.requestId}.` : message;
 };
@@ -91,11 +92,11 @@ export const useBoundStepUp = <T,>() => {
     if (!profileIdRef.current) { publishError('Select an authorized profile before continuing.'); return false; }
     if (!tokenRef.current || localStorage.getItem('token') !== tokenRef.current) { publishError('Sign in again before starting this protected action.'); return false; }
     if (!action.path.startsWith('/api/') || action.path.includes('?') || action.path.includes('#')) {
-      publishError('The protected request path must be a literal API path without a query string.');
+      publishError('We could not prepare this action. Refresh the page and try again.');
       return false;
     }
     if (Array.isArray(action.body)) {
-      publishError('The protected request body must be a JSON object.');
+      publishError('We could not prepare this action. Refresh the page and try again.');
       return false;
     }
     busyRef.current = true;
@@ -105,7 +106,7 @@ export const useBoundStepUp = <T,>() => {
       const body = cloneAndFreeze(action.body);
       const started = await stepUpService.start(action.method, action.path, body);
       if (started.method !== 'totp') {
-        publishError('This account factor is not supported by the current step-up workflow.');
+        publishError('This account cannot confirm the action with the available security method.');
         return false;
       }
       if (profileIdRef.current !== activeProfile?.id || localStorage.getItem('activeProfileId') !== profileIdRef.current || tokenRef.current !== token || localStorage.getItem('token') !== token) {
@@ -115,7 +116,7 @@ export const useBoundStepUp = <T,>() => {
         return false;
       }
       if (!Number.isFinite(Date.parse(started.expiresAt)) || Date.parse(started.expiresAt) <= Date.now()) {
-        publishError('The server returned an expired challenge. Start the action again.');
+        publishError('Your security confirmation expired. Start the action again.');
         return false;
       }
       actionRef.current = { profileId: profileIdRef.current, token: tokenRef.current ?? '', body, execute: action.execute as (challengeId: string, body: never) => Promise<T> };

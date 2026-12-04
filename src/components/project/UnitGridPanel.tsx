@@ -12,6 +12,7 @@ import CanonicalFieldMutationsEditor from '../canonical/CanonicalFieldMutationsE
 import StepUpDialog from '../auth/StepUpDialog';
 import Button from '../ui/Button';
 import { downloadBlob } from '../../utils/download';
+import { plainLanguageText } from '../../utils/apiErrorMessage';
 
 type EditableField = string;
 type JobAction = UnitGridJobRequest['action'];
@@ -20,12 +21,27 @@ type GridReview =
   | { kind: 'edit'; request: UnitGridEditRequest; summary: string; rowCount: number; targets: ReviewedTarget[] }
   | { kind: 'job'; request: UnitGridJobRequest; summary: string; rowCount: number; targets: ReviewedTarget[] };
 const terminalJobStates = new Set(['completed', 'partially_completed', 'failed', 'cancelled']);
+const statusLabel = (state: string): string => ({
+  published: 'Published', unpublished: 'Not published', blocked: 'Needs attention', needs_review: 'Under review', archived: 'Archived',
+  queued: 'Waiting to start', processing: 'In progress', completed: 'Completed', partially_completed: 'Partly completed', failed: 'Could not be completed', cancelled: 'Cancelled',
+  pending: 'Waiting', available: 'Available', unavailable: 'Unavailable',
+}[state] ?? 'Status updated');
+const unitFieldSourceLabel = (source?: { sourceLevel: string; state: string }): string => {
+  if (source?.sourceLevel === 'project') return 'From project';
+  if (source?.sourceLevel === 'unitType' || source?.sourceLevel === 'unit_type') return 'From unit type';
+  if (source?.sourceLevel === 'unit') return 'Set for this unit';
+  return '';
+};
+const bulkActionLabel: Record<JobAction, string> = {
+  availability: 'Change availability', field_edit: 'Edit details', price_adjustment: 'Adjust asking price',
+  publish: 'Publish ready units', unpublish: 'Unpublish units', archive: 'Archive units', confirm: 'Confirm details',
+};
 const displayValue = (value: unknown, key: string, dictionary?: ReturnType<typeof useCanonicalFieldDictionary>['dictionary']): string => {
-  if (value === null) return 'Null (explicit)';
-  if (value === false) return 'No (explicit)';
-  if (value === true) return 'Yes (explicit)';
-  if (value === 0) return '0 (explicit)';
-  if (value === '') return 'Empty (explicit)';
+  if (value === null) return 'Not applicable';
+  if (value === false) return 'No';
+  if (value === true) return 'Yes';
+  if (value === 0) return '0';
+  if (value === '') return 'No value entered';
   if (typeof value === 'string') return fieldVocabularyLabel(dictionary, key, value) ?? (key === 'propertyType' ? vocabularyLabel(dictionary, 'propertyTypes', value) : undefined) ?? value;
   if (typeof value === 'number') return String(value);
   if (Array.isArray(value)) return value.map((item) => typeof item === 'string' ? fieldVocabularyLabel(dictionary, key, item) ?? vocabularyLabel(dictionary, 'amenities', item) ?? item : displayValue(item, key, dictionary)).join(', ');
@@ -34,11 +50,17 @@ const displayValue = (value: unknown, key: string, dictionary?: ReturnType<typeo
 };
 
 const sourceValue = (fieldsValue: Record<string, unknown>, key: string, dictionary?: ReturnType<typeof useCanonicalFieldDictionary>['dictionary']): string => {
-  if (!Object.prototype.hasOwnProperty.call(fieldsValue, key)) return 'Missing';
+  if (!Object.prototype.hasOwnProperty.call(fieldsValue, key)) return 'Not provided';
   return displayValue(fieldsValue[key], key, dictionary);
 };
+const mutationLabel = (mutation: UnitGridMutation, dictionary?: ReturnType<typeof useCanonicalFieldDictionary>['dictionary']): string => {
+  const label = String(dictionary?.fields.find((item) => item.key === mutation.field)?.label ?? mutation.field.replace(/([a-z])([A-Z])/g, '$1 $2'));
+  if (mutation.operation === 'reset_to_inherit') return `${label}: use shared value`;
+  if (mutation.operation === 'unset') return `${label}: clear saved value`;
+  return `${label}: ${displayValue(mutation.value, mutation.field, dictionary)}`;
+};
 
-const errorText = (raw: unknown): string => raw instanceof ApiRequestError && raw.code ? `${raw.message} (${raw.code})` : raw instanceof Error ? raw.message : 'Request failed.';
+const errorText = (raw: unknown): string => raw instanceof ApiRequestError ? raw.message : raw instanceof Error ? raw.message : 'We could not complete that action. Please try again.';
 
 const unitTypeName = (unitType: UnitTypeDto, index: number, dictionary?: ReturnType<typeof useCanonicalFieldDictionary>['dictionary']): string => {
   const name = unitType.canonicalFields.unitTypeName;
@@ -161,7 +183,7 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
     void projectService.getUnitGridJob(projectId, savedJobId).then((saved) => {
       if (active) { setJob(saved); setJobPollingPaused(false); }
     }).catch((raw: unknown) => {
-      if (active) setActionError(`Could not reopen the saved durable job: ${errorText(raw)}`);
+      if (active) setActionError(`Could not reopen the saved updates: ${errorText(raw)}`);
     });
     return () => { active = false; };
   }, [jobStorageKey, projectId]);
@@ -238,7 +260,7 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
     try {
       const blob = await projectService.downloadUnitGridCsv(projectId, query);
       downloadBlob(blob, 'project-unit-grid-filtered.csv');
-      setExportStatus('Downloaded the server export for all project units matching the active grid filters.');
+      setExportStatus('Downloaded all project units that match your current filters.');
     } catch (raw) { setActionError(errorText(raw)); }
     finally { setExporting(false); }
   };
@@ -251,9 +273,9 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
 
   const currentMutation = (): UnitGridMutation | null => {
     const config = fields.find((item) => item.key === field);
-    if (!config) { setActionError('Canonical field options are unavailable. Refresh the dictionary before editing.'); return null; }
+    if (!config) { setActionError('Detail choices are unavailable. Refresh the project before editing.'); return null; }
     if (operation === 'reset_to_inherit') {
-      if (!config.inherits) { setActionError('The selected canonical field does not inherit from its project or unit type.'); return null; }
+      if (!config.inherits) { setActionError('This detail does not use a shared project or unit type value.'); return null; }
       return { field, operation };
     }
     const parsed = parseCanonicalInput(config, fieldValue);
@@ -272,11 +294,11 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
   const currentMutations = (): UnitGridMutation[] | null => {
     let mutations: Array<{ field: string; operation: string; value?: unknown }> = [];
     if (runtimeDrafts.length) {
-      if (!dictionary) { setActionError('Canonical field policy is unavailable. Refresh before editing additional fields.'); return null; }
+      if (!dictionary) { setActionError('These details are unavailable right now. Refresh the project before editing.'); return null; }
       const serialized = serializeCanonicalMutationDrafts(runtimeDrafts, reconcileCanonicalFieldRegistry(dictionary), 'project_unit');
       if (Object.keys(serialized.errors).length) { setActionError(Object.values(serialized.errors).join(' ')); return null; }
       if (serialized.mutations.some((mutation) => mutation.operation === 'set_null')) {
-        setActionError('The unit-grid contract does not expose set-null mutations. Choose set, unset or reset-to-inherited as allowed by the field dictionary.');
+        setActionError('This detail cannot be cleared this way. Choose a value, clear it or use the shared value when available.');
         return null;
       }
       mutations = serialized.mutations;
@@ -286,8 +308,8 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
       if (!mutation) return null;
       mutations = [...mutations, mutation];
     }
-    if (!mutations.length) { setActionError('Enter a value or choose an allowed inheritance operation.'); return null; }
-    if (new Set(mutations.map((mutation) => mutation.field)).size !== mutations.length) { setActionError('The same canonical field cannot be edited twice in one grid operation.'); return null; }
+    if (!mutations.length) { setActionError('Enter a value or choose how this detail should be used.'); return null; }
+    if (new Set(mutations.map((mutation) => mutation.field)).size !== mutations.length) { setActionError('Remove duplicate details before continuing.'); return null; }
     return mutations.map((mutation) => ({
       field: mutation.field,
       operation: mutation.operation as UnitGridMutation['operation'],
@@ -296,8 +318,8 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
   };
 
   const selectedRows = (): UnitGridRow[] | null => {
-    if (!grid || !rows.length || rows.length !== selected.length) { setActionError('Select units on this grid page before submitting.'); return null; }
-    if (rows.some((row) => !Number.isInteger(row.version))) { setActionError('A selected row has no current version. Refresh the grid.'); return null; }
+    if (!grid || !rows.length || rows.length !== selected.length) { setActionError('Select units from this page before continuing.'); return null; }
+    if (rows.some((row) => !Number.isInteger(row.version))) { setActionError('Some selected units have changed. Refresh the list before continuing.'); return null; }
     return rows;
   };
 
@@ -323,7 +345,7 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
       request: { ...unsigned, operationKey: keyFor(operationKeyRef, signature) },
       rowCount: targets.length,
       targets: targets.map((row) => ({ id: row._id, label: unitName(row), version: row.version })),
-      summary: mutations.map((mutation) => `${mutation.field} ${mutation.operation}${Object.prototype.hasOwnProperty.call(mutation, 'value') ? `: ${JSON.stringify(mutation.value)}` : ''}`).join(' · '),
+      summary: mutations.map((mutation) => mutationLabel(mutation, dictionary)).join(' · '),
     });
   };
 
@@ -343,15 +365,15 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
   const submitJob = async () => {
     if (conflict || working || !grid) return;
     if (hasActiveJob) {
-      setActionError('Track the current durable job to a terminal state before queuing another job from this project grid.');
+      setActionError('Wait for the current updates to finish before starting another set.');
       return;
     }
     if (jobAction === 'confirm') {
-      setActionError('Freshness confirmation is unavailable until the backend freshness policy is approved and active.');
+      setActionError('The listing update reminder is unavailable right now. You can continue with other changes.');
       return;
     }
     if (jobAction === 'availability' && !targetAvailabilityOptions.some((option) => option.value === availability)) {
-      setActionError('Choose a target availability state supported by the current backend dictionary.');
+      setActionError('Choose an availability option from the list.');
       return;
     }
     setActionError(null);
@@ -375,13 +397,17 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
       rows: targets.map((row) => ({ unitId: row._id, expectedVersion: row.version, ...(mutations ? { canonicalFieldMutations: mutations } : {}) })),
     };
     const signature = JSON.stringify(unsigned);
-    const options = unsigned.actionOptions ? ` · ${JSON.stringify(unsigned.actionOptions)}` : '';
+    const options = unsigned.actionOptions?.targetAvailability
+      ? ` · Set availability to ${fieldVocabularyLabel(dictionary, 'availability', unsigned.actionOptions.targetAvailability) ?? unsigned.actionOptions.targetAvailability}`
+      : unsigned.actionOptions?.mode
+        ? ` · ${unsigned.actionOptions.direction === 'increase' ? 'Increase' : 'Decrease'} by ${unsigned.actionOptions.value}${unsigned.actionOptions.mode === 'percentage' ? '%' : ` ${currency}`}`
+        : '';
     setReview({
       kind: 'job',
       request: { ...unsigned, operationKey: keyFor(jobKeyRef, signature) },
       rowCount: targets.length,
       targets: targets.map((row) => ({ id: row._id, label: unitName(row), version: row.version })),
-      summary: `${jobAction.replaceAll('_', ' ')}${options}${mutations ? ` · ${mutations.length} canonical field mutation(s)` : ''}`,
+      summary: `${bulkActionLabel[jobAction]}${options}${mutations ? ` · ${mutations.map((mutation) => mutationLabel(mutation, dictionary)).join(' · ')}` : ''}`,
     });
   };
 
@@ -390,7 +416,7 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
     const current = review;
     if (current.kind === 'job' && hasActiveJob) {
       setReview(null);
-      setActionError('The current durable job is still active. Refresh and track it before starting another job.');
+      setActionError('These updates are still in progress. Refresh the progress before starting another set of updates.');
       return;
     }
     setWorking(true);
@@ -444,7 +470,7 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
       return;
     }
     if (expiry !== null && expiry <= undoClock) {
-      setActionError('The documented undo window has expired. Refresh the grid before checking the operation again.');
+      setActionError('The time to undo this change has passed. Refresh the unit list to check its current status.');
       if (lastOperation?.id === operationId) setLastOperation({ ...lastOperation, undoAvailable: false });
       return;
     }
@@ -462,7 +488,7 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
       setJob(latest);
       const row = latest.rows.find((candidate) => candidate.unitId === unitId && candidate.operationId === operationId);
       if (!row?.undoAvailable) {
-        setActionError('The refreshed job no longer reports this row as undoable.');
+        setActionError('This unit can no longer be restored from that update.');
         return;
       }
       await beginUndo(operationId, row.undoExpiresAt);
@@ -509,73 +535,73 @@ const UnitGridPanel = ({ projectId }: { projectId: string }) => {
     const failedIds = new Set((job?.rows ?? []).filter((row) => row.state === 'failed').map((row) => row.unitId));
     const visibleRows = (grid?.items ?? []).filter((row) => failedIds.has(row._id));
     if (!visibleRows.length) {
-      setActionError('No failed rows from this job are on the current grid page. Refresh the grid and page through the affected units before starting a reviewed retry.');
+      setActionError('No units from this update that need attention are visible on this page. Refresh the list and review the affected units before trying again.');
       return;
     }
     setSelected(visibleRows.map((row) => row._id));
-    setActionError('Failed rows on this page are selected. Review their current versions, choose the intended action and options, then queue a new job.');
+    setActionError('Units that did not update on this page are selected. Review their latest details, then choose what to change and try again.');
   };
 
   return <section className="rounded-xl border border-outline-variant/10 bg-white p-5">
-    <h2 className="text-xl font-black">Canonical unit grid</h2>
-    <p className="mt-1 text-sm text-secondary">Effective values and their project, type or unit source come from the private grid response. Each edit carries current project and row versions.</p>
+    <h2 className="text-xl font-black">Unit inventory</h2>
+    <p className="mt-1 text-sm text-secondary">Details shown here include values inherited from the project or unit type. Edits apply to the units you select.</p>
     <div className="mt-4 flex flex-wrap gap-2">
-      <input aria-label="Search grid units" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="min-w-[180px] flex-1 rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder="Search units" />
+      <input aria-label="Search units" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="min-w-[180px] flex-1 rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder="Search units" />
       <Button type="button" variant="secondary" onClick={() => { setPage(1); setSelected([]); setSearch(searchInput.trim()); }}>Search</Button>
-      <Button type="button" variant="secondary" loading={exporting} loadingLabel="Exporting..." title="Exports all project units matching the active server filters, not only the current page or selected rows." onClick={() => void exportGrid()}>Export filtered units (CSV)</Button>
-      <select aria-label="Sort grid" value={sort} onChange={(event) => { const next = event.target.value as UnitGridQuery['sort']; if (next?.startsWith('price_') && !currency) { setActionError('Choose a currency before sorting by price.'); return; } setActionError(null); setSort(next); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm">{[['newest', 'Newest'], ['price_asc', 'Price low to high'], ['price_desc', 'Price high to low'], ['availability', 'Availability'], ['publication', 'Publication'], ['unit_type', 'Unit type']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-      <Button type="button" variant="secondary" disabled={loading || unitTypesLoading} onClick={() => { setRefreshKey((value) => value + 1); void execute(); }}>Refresh grid</Button>
+      <Button type="button" variant="secondary" loading={exporting} loadingLabel="Exporting..." title="Downloads all units matching your filters, including units on other pages." onClick={() => void exportGrid()}>Download matching units (CSV)</Button>
+      <select aria-label="Sort units" value={sort} onChange={(event) => { const next = event.target.value as UnitGridQuery['sort']; if (next?.startsWith('price_') && !currency) { setActionError('Choose a currency before sorting by price.'); return; } setActionError(null); setSort(next); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm">{[['newest', 'Newest'], ['price_asc', 'Price low to high'], ['price_desc', 'Price high to low'], ['availability', 'Availability'], ['publication', 'Publication'], ['unit_type', 'Unit type']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+      <Button type="button" variant="secondary" disabled={loading || unitTypesLoading} onClick={() => { setRefreshKey((value) => value + 1); void execute(); }}>Refresh units</Button>
     </div>
     <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-      <select aria-label="Grid currency" value={currency} onChange={(event) => { const next = event.target.value as '' | 'NGN' | 'USD'; if (!next && (sort?.startsWith('price_') || priceBounds.minPrice !== undefined || priceBounds.maxPrice !== undefined)) { setActionError('Clear price sorting and bounds before removing the currency.'); return; } setCurrency(next); setActionError(null); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={!currencyOptions.length}><option value="">Choose currency for price sort and bounds</option>{currency && !currencyOptions.some((option) => option.value === currency) ? <option value={currency}>Unavailable option: {currency}</option> : null}{currencyOptions.map((option) => <option key={option.value} value={option.value}>{option.label} for price sort and bounds</option>)}</select>
-      <select aria-label="Grid availability filter" value={availabilityFilter ?? ''} onChange={(event) => { setAvailabilityFilter(event.target.value || undefined); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={!availabilityOptions.length}><option value="">All availability</option>{availabilityFilter && !availabilityOptions.some((option) => option.value === availabilityFilter) ? <option value={availabilityFilter}>Unavailable option: {availabilityFilter}</option> : null}{availabilityOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
-      <select aria-label="Grid publication filter" value={publicationFilter ?? ''} onChange={(event) => { setPublicationFilter((event.target.value || undefined) as UnitGridQuery['publicationState']); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="">All publication states</option>{['published', 'unpublished', 'blocked', 'needs_review', 'archived'].map((value) => <option key={value} value={value}>{value.replace('_', ' ')}</option>)}</select>
+      <select aria-label="Currency for price filters" value={currency} onChange={(event) => { const next = event.target.value as '' | 'NGN' | 'USD'; if (!next && (sort?.startsWith('price_') || priceBounds.minPrice !== undefined || priceBounds.maxPrice !== undefined)) { setActionError('Clear price sorting and bounds before removing the currency.'); return; } setCurrency(next); setActionError(null); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={!currencyOptions.length}><option value="">Choose currency for price sort and bounds</option>{currency && !currencyOptions.some((option) => option.value === currency) ? <option value={currency}>Unavailable option: {currency}</option> : null}{currencyOptions.map((option) => <option key={option.value} value={option.value}>{option.label} for price sort and bounds</option>)}</select>
+      <select aria-label="Filter by availability" value={availabilityFilter ?? ''} onChange={(event) => { setAvailabilityFilter(event.target.value || undefined); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={!availabilityOptions.length}><option value="">All availability</option>{availabilityFilter && !availabilityOptions.some((option) => option.value === availabilityFilter) ? <option value={availabilityFilter}>Unavailable option: {availabilityFilter}</option> : null}{availabilityOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+      <select aria-label="Filter by publication status" value={publicationFilter ?? ''} onChange={(event) => { setPublicationFilter((event.target.value || undefined) as UnitGridQuery['publicationState']); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="">All publication states</option>{['published', 'unpublished', 'blocked', 'needs_review', 'archived'].map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}</select>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={problemsOnly} onChange={(event) => { setProblemsOnly(event.target.checked); setPage(1); setSelected([]); }} />Problems only</label>
-      <select aria-label="Grid unit type filter" value={unitTypeFilter} onChange={(event) => { setUnitTypeFilter(event.target.value); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={unitTypesLoading || Boolean(unitTypesError)}><option value="">All unit types</option>{unitTypeFilter && !unitTypes.some((item) => item.id === unitTypeFilter) ? <option value={unitTypeFilter}>Previously selected unit type unavailable</option> : null}{unitTypes.map((item, index) => <option key={item.id} value={item.id}>{unitTypeName(item, index, dictionary)}</option>)}</select>
-      <select aria-label="Grid property type filter" value={propertyTypeFilter} onChange={(event) => { setPropertyTypeFilter(event.target.value); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={!dictionary}><option value="">All property types</option>{propertyTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
-      <input aria-label="Grid minimum price" type="number" min={0} value={minimumPriceInput} onChange={(event) => setMinimumPriceInput(event.target.value)} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder="Minimum price" />
-      <input aria-label="Grid maximum price" type="number" min={0} value={maximumPriceInput} onChange={(event) => setMaximumPriceInput(event.target.value)} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder="Maximum price" />
+      <select aria-label="Filter by unit type" value={unitTypeFilter} onChange={(event) => { setUnitTypeFilter(event.target.value); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={unitTypesLoading || Boolean(unitTypesError)}><option value="">All unit types</option>{unitTypeFilter && !unitTypes.some((item) => item.id === unitTypeFilter) ? <option value={unitTypeFilter}>Previously chosen unit type is no longer available</option> : null}{unitTypes.map((item, index) => <option key={item.id} value={item.id}>{unitTypeName(item, index, dictionary)}</option>)}</select>
+      <select aria-label="Filter by property type" value={propertyTypeFilter} onChange={(event) => { setPropertyTypeFilter(event.target.value); setPage(1); setSelected([]); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={!dictionary}><option value="">All property types</option>{propertyTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+      <input aria-label="Minimum price" type="number" min={0} value={minimumPriceInput} onChange={(event) => setMinimumPriceInput(event.target.value)} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder="Minimum price" />
+      <input aria-label="Maximum price" type="number" min={0} value={maximumPriceInput} onChange={(event) => setMaximumPriceInput(event.target.value)} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder="Maximum price" />
       <Button type="button" variant="secondary" onClick={applyPriceBounds}>Apply price bounds</Button>
     </div>
-    {loading ? <p className="mt-3 text-sm text-secondary">Loading grid…</p> : null}
+    {loading ? <p className="mt-3 text-sm text-secondary">Loading units…</p> : null}
     {error ? <p role="alert" className="mt-3 text-sm text-error">{error}</p> : null}
     {unitTypesError ? <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-sm text-error"><span>Unit type choices could not be loaded: {unitTypesError}</span><Button type="button" variant="secondary" onClick={() => setRefreshKey((value) => value + 1)}>Retry unit types</Button></div> : null}
     {exportStatus ? <p role="status" className="mt-3 text-sm text-secondary">{exportStatus}</p> : null}
     {grid ? <>
-      <p className="mt-3 text-xs font-semibold text-secondary">{grid.pagination.total} units · Page {grid.pagination.page} of {grid.pagination.pages} · Project version {grid.projectVersion}</p>
+      <p className="mt-3 text-xs font-semibold text-secondary">{grid.pagination.total} units · Page {grid.pagination.page} of {grid.pagination.pages}</p>
       <div className="mt-3 flex items-center gap-3 text-xs font-semibold text-secondary"><label className="flex items-center gap-2"><input type="checkbox" checked={grid.items.length > 0 && grid.items.every((row) => selected.includes(row._id))} onChange={(event) => setSelected(event.target.checked ? grid.items.map((row) => row._id) : [])} />Select this page</label><span>{selected.length} selected</span></div>
       <div className="mt-3 max-h-[520px] space-y-3 overflow-y-auto">
         {grid.items.map((row) => <div key={row._id} className="rounded-lg border border-outline-variant/20 p-3 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2"><label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={selected.includes(row._id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, row._id] : current.filter((id) => id !== row._id))} />{unitName(row)}</label><span className="text-xs text-secondary">Version {row.version} · {row.readiness.publicationState}</span></div>
-          <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3">{['unitIdentifier', 'propertyType', 'bedrooms', 'fullBathrooms', 'powderRooms', 'allBedroomsEnSuite', 'parkingSpaces', 'negotiable', 'internalFloorArea', 'unitFootprint', 'wholeBuildingFootprint', 'plotSize', 'terraceFloors', 'furnishing', 'occupancy', 'unitFeatures', 'buildStage', 'completedBeforeHandover', 'projectedHandoverMonth', 'askingPrice', 'currency', 'availability'].map((key) => <div key={key}><span className="font-bold text-secondary">{String(dictionary?.fields.find((item) => item.key === key)?.label ?? key.replace(/([a-z])([A-Z])/g, '$1 $2'))}: </span>{sourceValue(row.effectiveFields, key, dictionary)}<span className="ml-1 text-secondary">{row.fieldSources[key] ? `(${row.fieldSources[key].sourceLevel}, ${row.fieldSources[key].state})` : '(source not returned)'}</span>{Object.prototype.hasOwnProperty.call(row.rawOverrides, key) ? <span className="ml-1 text-primary">Override: {sourceValue(row.rawOverrides, key, dictionary)}</span> : null}</div>)}</div>
-          {row.readiness.blockers?.length ? <p className="mt-2 text-xs text-amber-800">Readiness: {row.readiness.blockers.map((item) => `${item.field ?? 'workflow'} ${item.code ?? 'blocked'}`).join(' · ')}</p> : null}
+          <div className="flex flex-wrap items-center justify-between gap-2"><label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={selected.includes(row._id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, row._id] : current.filter((id) => id !== row._id))} />{unitName(row)}</label><span className="text-xs text-secondary">{statusLabel(row.readiness.publicationState)}</span></div>
+          <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3">{['unitIdentifier', 'propertyType', 'bedrooms', 'fullBathrooms', 'powderRooms', 'allBedroomsEnSuite', 'parkingSpaces', 'negotiable', 'internalFloorArea', 'unitFootprint', 'wholeBuildingFootprint', 'plotSize', 'terraceFloors', 'furnishing', 'occupancy', 'unitFeatures', 'buildStage', 'completedBeforeHandover', 'projectedHandoverMonth', 'askingPrice', 'currency', 'availability'].map((key) => <div key={key}><span className="font-bold text-secondary">{String(dictionary?.fields.find((item) => item.key === key)?.label ?? key.replace(/([a-z])([A-Z])/g, '$1 $2'))}: </span>{sourceValue(row.effectiveFields, key, dictionary)}{unitFieldSourceLabel(row.fieldSources[key]) ? <span className="ml-1 text-secondary">({unitFieldSourceLabel(row.fieldSources[key])})</span> : null}{Object.prototype.hasOwnProperty.call(row.rawOverrides, key) ? <span className="ml-1 text-primary">This unit: {sourceValue(row.rawOverrides, key, dictionary)}</span> : null}</div>)}</div>
+          {row.readiness.blockers?.length ? <p className="mt-2 text-xs text-amber-800">Before this unit can be published, review: {row.readiness.blockers.map((item) => dictionary?.fields.find((field) => field.key === item.field)?.label ?? 'the required project details').join(', ')}.</p> : null}
           {row.readiness.problems ? <p className="mt-1 text-xs font-semibold text-amber-800">This unit has readiness problems.</p> : null}
         </div>)}
-        {!grid.items.length ? <p className="rounded-lg border border-dashed border-outline-variant/20 p-5 text-sm text-secondary">No grid units match these filters.</p> : null}
+        {!grid.items.length ? <p className="rounded-lg border border-dashed border-outline-variant/20 p-5 text-sm text-secondary">No units match these filters.</p> : null}
       </div>
       <div className="mt-3 flex items-center gap-2"><Button type="button" variant="secondary" disabled={page <= 1 || loading} onClick={() => { setPage((value) => value - 1); setSelected([]); }}>Previous</Button><Button type="button" variant="secondary" disabled={page >= grid.pagination.pages || loading} onClick={() => { setPage((value) => value + 1); setSelected([]); }}>Next</Button></div>
     </> : null}
     <div className="mt-6 grid gap-4 border-t border-outline-variant/20 pt-5 lg:grid-cols-2">
-      <div className="space-y-3"><h3 className="font-black">Canonical field edit</h3>{selectedField ? <><div className="grid gap-2 sm:grid-cols-2"><select aria-label="Grid field" value={selectedField.key} onChange={(event) => { const nextField = event.target.value; setField(nextField); setFieldValue(''); if (!fields.find((item) => item.key === nextField)?.inherits) setOperation('set'); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm">{fields.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select><select aria-label="Grid mutation" value={operation} onChange={(event) => setOperation(event.target.value as 'set' | 'reset_to_inherit')} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="set">Set explicit override</option><option value="reset_to_inherit" disabled={!selectedField.inherits}>Reset to inherited</option></select></div>
-        {operation === 'set' ? selectedField.kind === 'boolean' ? <select aria-label="Grid field value" value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className="w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="">Choose Yes or No</option><option value="true">Yes</option><option value="false">No</option></select> : selectedField.kind === 'enum' ? <select aria-label="Grid field value" value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className="w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="">Choose a value</option>{fieldOptions.map((item) => <option key={item} value={item}>{selectedField.optionLabels?.[item] ?? item}</option>)}</select> : <input aria-label="Grid field value" type={selectedField.kind === 'text' ? 'text' : selectedField.kind === 'month' ? 'month' : 'number'} min={selectedField.min} max={selectedField.max} step={selectedField.kind === 'integer' ? 1 : 'any'} value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className="w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder={selectedField.kind === 'text' ? 'Enter a value' : 'Enter a value, including 0'} /> : <p className="text-xs text-secondary">The selected field will inherit from its unit type or project where the canonical dictionary allows inheritance.</p>}</> : <p role="status" className="text-sm text-secondary">Load the current field dictionary before editing unit fields.</p>}
+      <div className="space-y-3"><h3 className="font-black">Edit unit details</h3>{selectedField ? <><div className="grid gap-2 sm:grid-cols-2"><select aria-label="Detail" value={selectedField.key} onChange={(event) => { const nextField = event.target.value; setField(nextField); setFieldValue(''); if (!fields.find((item) => item.key === nextField)?.inherits) setOperation('set'); }} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm">{fields.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select><select aria-label="How to apply this detail" value={operation} onChange={(event) => setOperation(event.target.value as 'set' | 'reset_to_inherit')} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="set">Set a different value</option><option value="reset_to_inherit" disabled={!selectedField.inherits}>Use shared value</option></select></div>
+        {operation === 'set' ? selectedField.kind === 'boolean' ? <select aria-label="Detail value" value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className="w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="">Choose Yes or No</option><option value="true">Yes</option><option value="false">No</option></select> : selectedField.kind === 'enum' ? <select aria-label="Detail value" value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className="w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="">Choose a value</option>{fieldOptions.map((item) => <option key={item} value={item}>{selectedField.optionLabels?.[item] ?? item}</option>)}</select> : <input aria-label="Detail value" type={selectedField.kind === 'text' ? 'text' : selectedField.kind === 'month' ? 'month' : 'number'} min={selectedField.min} max={selectedField.max} step={selectedField.kind === 'integer' ? 1 : 'any'} value={fieldValue} onChange={(event) => setFieldValue(event.target.value)} className="w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder={selectedField.kind === 'text' ? 'Enter a value' : 'Enter a value, including 0'} /> : <p className="text-xs text-secondary">The selected field will inherit from its unit type or project unless you set a different value.</p>}</> : <p role="status" className="text-sm text-secondary">Unit detail choices are unavailable right now. Refresh the project and try again.</p>}
         <Button type="button" disabled={!rows.length || working || conflict} onClick={() => void submitDirectEdit()}>Apply to selected units</Button>
-        <CanonicalFieldMutationsEditor target="project_unit" title="Runtime canonical fields" value={runtimeDrafts} onChange={setRuntimeDrafts} canonicalFields={rows.length === 1 ? rows[0].rawOverrides : undefined} effectiveFields={rows.length === 1 ? rows[0].effectiveFields : undefined} fieldSources={rows.length === 1 ? rows[0].fieldSources : undefined} allowedOperations={['set', 'unset', 'reset_to_inherit']} />
+        <CanonicalFieldMutationsEditor target="project_unit" title="More unit details" value={runtimeDrafts} onChange={setRuntimeDrafts} canonicalFields={rows.length === 1 ? rows[0].rawOverrides : undefined} effectiveFields={rows.length === 1 ? rows[0].effectiveFields : undefined} fieldSources={rows.length === 1 ? rows[0].fieldSources : undefined} allowedOperations={['set', 'unset', 'reset_to_inherit']} />
         <div className="border-t border-outline-variant/20 pt-3"><label className="text-xs font-bold text-secondary" htmlFor="unit-grid-target-type">Move selected units to unit type</label><select id="unit-grid-target-type" value={targetUnitTypeId} onChange={(event) => setTargetUnitTypeId(event.target.value)} className="mt-1 w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={unitTypesLoading || Boolean(unitTypesError)}><option value="">Choose a unit type</option>{unitTypes.map((item, index) => <option key={item.id} value={item.id}>{unitTypeName(item, index, dictionary)}</option>)}</select><Button type="button" variant="secondary" disabled={!rows.length || !targetUnitTypeId || working || conflict || unitTypesLoading || Boolean(unitTypesError)} onClick={() => void submitTypeMove()}>Move selected units</Button></div>
       </div>
-      <div className="space-y-3"><h3 className="font-black">Durable bulk job</h3><select aria-label="Grid job action" value={jobAction} onChange={(event) => setJobAction(event.target.value as JobAction)} className="w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm">{[['availability', 'Set availability'], ['field_edit', 'Edit selected field'], ['price_adjustment', 'Adjust asking price'], ['publish', 'Publish ready units'], ['unpublish', 'Unpublish'], ['archive', 'Archive']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><p className="text-xs text-secondary">Freshness confirmation is unavailable until the backend freshness policy is approved and active.</p>
+      <div className="space-y-3"><h3 className="font-black">Bulk update</h3><select aria-label="Bulk update action" value={jobAction} onChange={(event) => setJobAction(event.target.value as JobAction)} className="w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm">{[['availability', 'Set availability'], ['field_edit', 'Edit selected field'], ['price_adjustment', 'Adjust asking price'], ['publish', 'Publish ready units'], ['unpublish', 'Unpublish'], ['archive', 'Archive']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><p className="text-xs text-secondary">The listing update reminder is unavailable right now. You can continue with other changes.</p>
         {jobAction === 'availability' ? <select aria-label="Target availability" value={availability} onChange={(event) => setAvailability(event.target.value)} className="w-full rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" disabled={!targetAvailabilityOptions.length}><option value="">Choose target availability</option>{availability && !targetAvailabilityOptions.some((option) => option.value === availability) ? <option value={availability}>Unavailable option: {availability}</option> : null}{targetAvailabilityOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : null}
         {jobAction === 'price_adjustment' ? <div className="flex flex-wrap gap-2"><select aria-label="Price adjustment mode" value={adjustmentMode} onChange={(event) => setAdjustmentMode(event.target.value as typeof adjustmentMode)} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="amount">Amount</option><option value="percentage">Percentage</option></select><select aria-label="Price adjustment direction" value={adjustmentDirection} onChange={(event) => setAdjustmentDirection(event.target.value as typeof adjustmentDirection)} className="rounded-lg border border-outline-variant/20 px-3 py-2 text-sm"><option value="increase">Increase</option><option value="decrease">Decrease</option></select><input aria-label="Price adjustment value" type="number" min={0} value={adjustmentValue} onChange={(event) => setAdjustmentValue(event.target.value)} className="min-w-[100px] flex-1 rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" /></div> : null}
         {jobAction === 'archive' ? <p className="text-xs font-semibold text-amber-800">Archive retains history and may be rejected for sold or transaction-linked units.</p> : null}
-        {hasActiveJob ? <p role="status" className="text-xs text-secondary">The active job is retained for refresh recovery. Wait for it to finish before queueing another job from this grid.</p> : null}
-        <Button type="button" disabled={!rows.length || working || conflict || hasActiveJob} onClick={() => void submitJob()}>Queue selected job</Button>
+        {hasActiveJob ? <p role="status" className="text-xs text-secondary">Updates are already in progress. Wait for them to finish before starting another set.</p> : null}
+        <Button type="button" disabled={!rows.length || working || conflict || hasActiveJob} onClick={() => void submitJob()}>Start selected updates</Button>
       </div>
     </div>
     {actionError || (!undoStepUp.challenge && undoStepUp.error) ? <p role="alert" className="mt-4 rounded-lg bg-error-container p-3 text-sm text-on-error-container">{actionError ?? undoStepUp.error}</p> : null}
-    {conflict ? <div role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">A project or unit version changed. Your selection and inputs remain. <button type="button" className="font-bold underline" onClick={async () => { const latest = await execute(); if (latest) setConflict(false); }}>Refresh versions and review before retrying</button></div> : null}
-    {lastOperation ? <div className="mt-5 rounded-lg bg-surface-container-low p-4 text-sm"><h3 className="font-bold">Direct edit {lastOperation.state}</h3><p>{lastOperation.rowCount} rows · Operation {lastOperation.id}</p>{lastOperation.undoExpiresAt ? <p className="mt-1 text-xs text-secondary">Undo window ends {new Date(lastOperation.undoExpiresAt).toLocaleString()}.</p> : null}{lastOperation.undoAvailable ? <Button type="button" variant="secondary" disabled={working || (Boolean(lastOperation.undoExpiresAt) && (!Number.isFinite(Date.parse(lastOperation.undoExpiresAt!)) || Date.parse(lastOperation.undoExpiresAt!) <= undoClock))} onClick={() => void beginUndo(lastOperation.id, lastOperation.undoExpiresAt)}>{lastOperation.undoExpiresAt && Number.isFinite(Date.parse(lastOperation.undoExpiresAt)) && Date.parse(lastOperation.undoExpiresAt) <= undoClock ? 'Undo window expired' : 'Undo with authenticator'}</Button> : null}{lastOperation.undoAvailable && !lastOperation.undoExpiresAt ? <p className="mt-1 text-xs text-secondary">The server reports undo is available and has not returned a time cutoff; eligibility is rechecked when you submit.</p> : null}</div> : null}
-    {job ? <div className="mt-5 rounded-lg bg-surface-container-low p-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Job {job.state}</h3><div className="flex gap-2"><Button type="button" variant="secondary" disabled={working} onClick={() => void refreshJob()}>Refresh job</Button><Button type="button" variant="ghost" disabled={working} onClick={dismissJob}>Close job details</Button>{!terminalJobStates.has(job.state) ? <Button type="button" variant="secondary" disabled={working} onClick={() => setCancelJobReview(true)}>Cancel remaining</Button> : null}</div></div><p className="mt-2 text-xs text-secondary">{job.progress.completed} completed · {job.progress.failed} failed · {job.progress.cancelled} cancelled · {job.progress.remaining} remaining</p><p className="mt-1 text-[11px] text-secondary">Created {new Date(job.createdAt).toLocaleString()}{job.startedAt ? ` · Started ${new Date(job.startedAt).toLocaleString()}` : ''}{job.completedAt ? ` · Finished ${new Date(job.completedAt).toLocaleString()}` : ''}</p>{job.state === 'queued' ? <p role="status" className="mt-2 text-xs text-secondary">Queued — the operation is not complete yet.</p> : null}{jobPollingPaused && !terminalJobStates.has(job.state) ? <p role="status" className="mt-2 text-xs text-amber-800">Automatic refresh paused after five minutes. Refresh the job to continue checking this durable job.</p> : null}{job.state === 'partially_completed' ? <p className="mt-2 text-xs font-semibold text-amber-800">Some rows committed and others did not. Review every row before retrying.</p> : null}<div className="mt-3 space-y-2">{job.rows.map((row) => <div key={`${row.index}:${row.unitId}`} className="rounded bg-white p-2 text-xs"><span className="font-bold">{row.unitId} · {row.state}</span><span className="ml-2 text-secondary">Attempt {row.attempts}{row.beforeVersion !== undefined ? ` · v${row.beforeVersion}${row.afterVersion !== undefined ? ` → v${row.afterVersion}` : ''}` : ''}</span>{row.error ? <span className="ml-2 text-error">{row.error.code}: {row.error.message}</span> : null}{row.operationId && row.undoAvailable ? <><span className="ml-2 text-secondary">{row.undoExpiresAt ? `Undo until ${new Date(row.undoExpiresAt).toLocaleString()}` : 'Undo available; no time cutoff returned'}</span><button type="button" disabled={working || undoStepUp.busy || (Boolean(row.undoExpiresAt) && Date.parse(row.undoExpiresAt!) <= undoClock)} className="ml-2 font-bold text-primary underline" onClick={() => void checkJobRowUndo(row.operationId!, row.unitId)}>Review and undo</button></> : null}</div>)}</div>{job.rows.some((row) => row.state === 'failed') ? <Button type="button" variant="secondary" className="mt-3" disabled={working || conflict} onClick={selectVisibleFailedJobRows}>Select failed rows on this page for reviewed retry</Button> : null}</div> : null}
-    {cancelJobReview && job ? <ModalPortal><div className="fixed inset-0 z-[1500] flex items-center justify-center bg-black/50 p-4"><section role="dialog" aria-modal="true" aria-labelledby="grid-cancel-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h3 id="grid-cancel-title" className="text-xl font-black">Request job cancellation?</h3><p className="mt-3 text-sm text-secondary">Cancellation is cooperative. {job.progress.completed} row(s) are already complete and will not be reversed.</p><div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" disabled={working} onClick={() => setCancelJobReview(false)}>Keep job running</Button><Button type="button" loading={working} loadingLabel="Requesting..." disabled={working} onClick={() => void cancelJob()}>Request cancellation</Button></div></section></div></ModalPortal> : null}
-    {review ? <ModalPortal><div className="fixed inset-0 z-[1500] flex items-center justify-center bg-black/50 p-4"><section role="dialog" aria-modal="true" aria-labelledby="grid-review-title" className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl"><p className="text-xs font-bold uppercase tracking-widest text-secondary">Review before submit</p><h3 id="grid-review-title" className="mt-2 text-xl font-black">{review.kind === 'job' ? 'Queue durable bulk job?' : 'Apply unit-grid edit?'}</h3><p className="mt-3 text-sm text-secondary">{review.rowCount} selected unit(s) · Project version {review.request.expectedProjectVersion}</p><ul aria-label="Selected units and versions" className="mt-2 max-h-32 overflow-y-auto rounded-lg bg-surface-container-low p-3 text-xs">{review.targets.map((target) => <li key={target.id}>{target.label} · unit version {target.version}</li>)}</ul><p className="mt-2 break-words rounded-lg bg-surface-container-low p-3 text-sm">{review.summary}</p><p className="mt-3 text-xs text-secondary">Each selected row is bound to the version currently displayed. If a version conflict is returned, refresh and review the changes again before submitting.</p><div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" disabled={working} onClick={() => setReview(null)}>Keep editing</Button><Button type="button" loading={working} loadingLabel="Submitting..." disabled={working || conflict} onClick={() => void confirmReview()}>{review.kind === 'job' ? 'Queue job' : 'Apply changes'}</Button></div></section></div></ModalPortal> : null}
+    {conflict ? <div role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some project or unit details changed while you were editing. Your selections and entries are saved here. <button type="button" className="font-bold underline" onClick={async () => { const latest = await execute(); if (latest) setConflict(false); }}>Load the latest details</button></div> : null}
+    {lastOperation ? <div className="mt-5 rounded-lg bg-surface-container-low p-4 text-sm"><h3 className="font-bold">Unit changes · {statusLabel(lastOperation.state)}</h3><p>{lastOperation.rowCount} units updated.</p>{lastOperation.undoExpiresAt ? <p className="mt-1 text-xs text-secondary">Time to restore ends {new Date(lastOperation.undoExpiresAt).toLocaleString()}.</p> : null}{lastOperation.undoAvailable ? <Button type="button" variant="secondary" disabled={working || (Boolean(lastOperation.undoExpiresAt) && (!Number.isFinite(Date.parse(lastOperation.undoExpiresAt!)) || Date.parse(lastOperation.undoExpiresAt!) <= undoClock))} onClick={() => void beginUndo(lastOperation.id, lastOperation.undoExpiresAt)}>{lastOperation.undoExpiresAt && Number.isFinite(Date.parse(lastOperation.undoExpiresAt)) && Date.parse(lastOperation.undoExpiresAt) <= undoClock ? 'The time to restore has passed' : 'Restore this change'}</Button> : null}{lastOperation.undoAvailable && !lastOperation.undoExpiresAt ? <p className="mt-1 text-xs text-secondary">You can try to undo this change. We will check whether you can restore it when you continue.</p> : null}</div> : null}
+    {job ? <div className="mt-5 rounded-lg bg-surface-container-low p-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Updates · {statusLabel(job.state)}</h3><div className="flex gap-2"><Button type="button" variant="secondary" disabled={working} onClick={() => void refreshJob()}>Refresh progress</Button><Button type="button" variant="ghost" disabled={working} onClick={dismissJob}>Close progress details</Button>{!terminalJobStates.has(job.state) ? <Button type="button" variant="secondary" disabled={working} onClick={() => setCancelJobReview(true)}>Stop remaining updates</Button> : null}</div></div><p className="mt-2 text-xs text-secondary">{job.progress.completed} completed · {job.progress.failed} failed · {job.progress.cancelled} cancelled · {job.progress.remaining} remaining</p><p className="mt-1 text-[11px] text-secondary">Created {new Date(job.createdAt).toLocaleString()}{job.startedAt ? ` · Started ${new Date(job.startedAt).toLocaleString()}` : ''}{job.completedAt ? ` · Finished ${new Date(job.completedAt).toLocaleString()}` : ''}</p>{job.state === 'queued' ? <p role="status" className="mt-2 text-xs text-secondary">These updates are waiting to start.</p> : null}{jobPollingPaused && !terminalJobStates.has(job.state) ? <p role="status" className="mt-2 text-xs text-amber-800">Automatic progress updates have stopped. Refresh to check again.</p> : null}{job.state === 'partially_completed' ? <p className="mt-2 text-xs font-semibold text-amber-800">Some units were updated and others were not. Review each unit before trying again.</p> : null}<div className="mt-3 space-y-2">{job.rows.map((row) => <div key={`${row.index}:${row.unitId}`} className="rounded bg-white p-2 text-xs"><span className="font-bold">Unit · {statusLabel(row.state)}</span>{row.error ? <span className="ml-2 text-error">{plainLanguageText(row.error.message)}</span> : null}{row.operationId && row.undoAvailable ? <><span className="ml-2 text-secondary">{row.undoExpiresAt ? `Restore until ${new Date(row.undoExpiresAt).toLocaleString()}` : 'You may be able to restore this change'}</span><button type="button" disabled={working || undoStepUp.busy || (Boolean(row.undoExpiresAt) && Date.parse(row.undoExpiresAt!) <= undoClock)} className="ml-2 font-bold text-primary underline" onClick={() => void checkJobRowUndo(row.operationId!, row.unitId)}>Review and restore</button></> : null}</div>)}</div>{job.rows.some((row) => row.state === 'failed') ? <Button type="button" variant="secondary" className="mt-3" disabled={working || conflict} onClick={selectVisibleFailedJobRows}>Select units needing attention on this page</Button> : null}</div> : null}
+    {cancelJobReview && job ? <ModalPortal><div className="fixed inset-0 z-[1500] flex items-center justify-center bg-black/50 p-4"><section role="dialog" aria-modal="true" aria-labelledby="grid-cancel-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h3 id="grid-cancel-title" className="text-xl font-black">Stop remaining updates?</h3><p className="mt-3 text-sm text-secondary">Units already updated: {job.progress.completed}. Stopping will not undo those changes.</p><div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" disabled={working} onClick={() => setCancelJobReview(false)}>Keep updates running</Button><Button type="button" loading={working} loadingLabel="Requesting..." disabled={working} onClick={() => void cancelJob()}>Stop remaining updates</Button></div></section></div></ModalPortal> : null}
+    {review ? <ModalPortal><div className="fixed inset-0 z-[1500] flex items-center justify-center bg-black/50 p-4"><section role="dialog" aria-modal="true" aria-labelledby="grid-review-title" className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl"><p className="text-xs font-bold uppercase tracking-widest text-secondary">Review your changes</p><h3 id="grid-review-title" className="mt-2 text-xl font-black">{review.kind === 'job' ? 'Start these updates?' : 'Apply these unit changes?'}</h3><p className="mt-3 text-sm text-secondary">{review.rowCount} selected unit(s)</p><ul aria-label="Selected units" className="mt-2 max-h-32 overflow-y-auto rounded-lg bg-surface-container-low p-3 text-xs">{review.targets.map((target) => <li key={target.id}>{target.label}</li>)}</ul><p className="mt-2 break-words rounded-lg bg-surface-container-low p-3 text-sm">{review.summary}</p><p className="mt-3 text-xs text-secondary">These changes use the details currently shown. If anything has changed, refresh and review the latest details before submitting.</p><div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" disabled={working} onClick={() => setReview(null)}>Keep editing</Button><Button type="button" loading={working} loadingLabel="Submitting..." disabled={working || conflict} onClick={() => void confirmReview()}>{review.kind === 'job' ? 'Start updates' : 'Apply changes'}</Button></div></section></div></ModalPortal> : null}
     <StepUpDialog challenge={undoStepUp.challenge} busy={working || undoStepUp.busy} error={undoStepUp.error} onCancel={undoStepUp.cancel} onSubmit={completeUndo} />
   </section>;
 };

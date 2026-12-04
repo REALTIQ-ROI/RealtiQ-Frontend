@@ -45,7 +45,7 @@ const NotificationDigest = () => {
       });
       const isPartial = result.httpStatus === 207;
       setNeedsReview(result.httpStatus !== 202);
-      const outcome = isPartial ? 'Some dispatches failed.' : result.httpStatus === 202 ? 'Dispatch accepted.' : `Request returned status ${result.httpStatus}.`;
+      const outcome = isPartial ? 'Some dispatches failed.' : result.httpStatus === 202 ? 'Your notifications are being sent.' : `We could not send the notifications. Please try again later.`;
       setMessage(`${outcome} ${result.recipientCount} recipients and ${result.propertyCount} properties were considered. Delivery is not confirmed by this request.`);
       if (isPartial) toast.error('Some digest dispatches failed. Review delivery status before retrying.');
       else if (result.httpStatus === 202) toast.success('Digest dispatch accepted.');

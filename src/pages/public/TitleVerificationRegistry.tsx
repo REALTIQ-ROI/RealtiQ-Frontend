@@ -101,7 +101,7 @@ const TitleVerificationRegistry = () => {
       <PublicLayout>
         <main className="mx-auto max-w-3xl px-6 py-16 text-center">
           <h1 className="text-3xl font-bold">Title registry record not found</h1>
-          <p className="mt-3 text-secondary">{error ?? 'We could not load this public verification ID.'}</p>
+          <p className="mt-3 text-secondary">{error ?? 'We could not load this public verification reference.'}</p>
           <Link className="mt-6 inline-flex font-bold text-primary hover:underline" to="/properties">Browse properties</Link>
         </main>
       </PublicLayout>
@@ -162,8 +162,8 @@ const TitleVerificationRegistry = () => {
           <section className="rounded-xl bg-white p-6 shadow-sm">
             <h2 className="text-xl font-bold">Public Verification</h2>
             <dl className="mt-5 grid gap-4">
-              <PublicReferenceRow label="Public verification ID" value={record.publicVerificationId} />
-              <PublicReferenceRow label="Public verification URL" value={record.publicVerificationUrl} />
+              <PublicReferenceRow label="Public verification reference" value={record.publicVerificationId} />
+              <PublicReferenceRow label="Verification page link" value={record.publicVerificationUrl} />
 
               {/* Technical hashes hidden from buyer-facing registry. */}
               {/* <PublicReferenceRow label="SHA-256 document hash" value={record.documentHash} /> */}
@@ -188,7 +188,7 @@ const TitleVerificationRegistry = () => {
 
             <section>
               <h2>Registry Public Key</h2>
-              <pre>{publicKey?.publicKey || 'Public key not configured.'}</pre>
+              <p>{publicKey?.publicKey ? 'Public verification details are available.' : 'Public verification details are not available right now.'}</p>
             </section>
 
             <section>

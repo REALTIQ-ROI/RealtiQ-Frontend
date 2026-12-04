@@ -99,7 +99,7 @@ const BuyerDashboard = () => {
         <div className="bg-primary-container p-6 rounded-xl text-white">
           <p className="text-xs font-bold uppercase tracking-widest text-on-primary-container">Confirmed ownership records</p>
           <p className="mt-3 text-4xl font-black tracking-tighter">{buyerProperties.length}</p>
-          <p className="text-sm text-white/80 mt-2">Only records returned with the server status “owned” are counted.</p>
+          <p className="text-sm text-white/80 mt-2">Only confirmed property ownership is counted here.</p>
         </div>
       </section>
 

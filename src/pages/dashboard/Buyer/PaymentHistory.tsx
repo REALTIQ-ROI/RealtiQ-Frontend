@@ -124,7 +124,7 @@ const PaymentHistory = () => {
           <h3 className="text-3xl font-bold text-primary">{paidCount}</h3>
           <div className="mt-4 flex items-center gap-2 text-green-600 text-sm font-medium">
             <span className="material-symbols-outlined text-sm">trending_up</span>
-            <span>Records returned by the payment API</span>
+            <span>Payments recorded for your account</span>
           </div>
         </div>
         <div className="bg-surface-container-low p-8 rounded-xl">
@@ -136,7 +136,7 @@ const PaymentHistory = () => {
           </div>
         </div>
         <div className="bg-surface-container-low p-8 rounded-xl border border-dashed border-outline-variant/30">
-          <p className="font-semibold text-secondary uppercase tracking-widest mb-2 text-xs">Payment records returned</p>
+          <p className="font-semibold text-secondary uppercase tracking-widest mb-2 text-xs">Payment records shown</p>
           <h3 className="text-3xl font-bold text-primary">{payments.length}</h3>
           <div className="mt-4 flex items-center gap-2 text-secondary text-sm font-medium">
             <span className="material-symbols-outlined text-sm">receipt_long</span>
@@ -295,7 +295,7 @@ const PaymentHistory = () => {
               account_balance_wallet
             </span>
             <h4 className="text-white text-xl font-bold mb-2">Transaction Security</h4>
-            <p className="text-on-primary-container text-sm max-w-xs mx-auto">A provider return does not confirm a payment until the server records it.</p>
+            <p className="text-on-primary-container text-sm max-w-xs mx-auto">A returning from payment does not confirm it. We’ll check the payment status before updating your account.</p>
           </div>
         </div>
       </section>

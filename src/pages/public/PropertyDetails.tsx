@@ -89,6 +89,18 @@ const BOOKABLE_TOUR_TYPES = [
   { value: 'live_guided_video_tour', label: 'Live guided video tour' },
 ] as const;
 
+const liveTourAvailabilityMessage = (state: string) => ({
+  seller_not_enabled: 'Live video is not offered for this listing.',
+  provider_unavailable: 'Live video is temporarily unavailable.',
+  provider_unhealthy: 'Live video is temporarily unavailable.',
+  provider_stale: 'Live video availability is being checked.',
+  scheduler_disabled: 'Live video bookings are paused.',
+  scheduler_unhealthy: 'Live video bookings are temporarily unavailable.',
+  scheduler_not_running: 'Live video bookings are not available right now.',
+  scheduler_starting: 'Live video bookings are starting.',
+  provider_unverified: 'Live video availability is being checked.',
+}[state] ?? 'Live video bookings are temporarily unavailable.');
+
 const PropertyDetails = () => {
   const { id = '' } = useParams();
   const location = useLocation();
@@ -411,7 +423,7 @@ const PropertyDetails = () => {
 
   const handleTourRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!property?._id || !selectedAvailability?.calendarId || !Number.isInteger(selectedAvailability.calendarVersion) || !selectedSlot) { toast.error('Choose a current available slot returned for this property.'); return; }
+    if (!property?._id || !selectedAvailability?.calendarId || !Number.isInteger(selectedAvailability.calendarVersion) || !selectedSlot) { toast.error('Choose one of the available appointment times for this property.'); return; }
 
     if (!user) {
       navigate('/login');
@@ -1019,7 +1031,7 @@ const PropertyDetails = () => {
                   </label>
                   <button type='submit' disabled={!property.coordinates || loadingNearby || !nearbyRadiusKm} className='rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-on-primary disabled:opacity-50'>{loadingNearby ? 'Searching…' : 'Search nearby'}</button>
                 </form>
-                <p className='text-xs text-secondary'>The server checks the current supported search radius. Enter a distance; no radius is assumed.</p>
+                <p className='text-xs text-secondary'>Enter a distance to search nearby.</p>
                 {nearbyError ? <div role='alert' className='rounded-lg bg-amber-50 p-3 text-sm text-amber-950'>{nearbyError}</div> : null}
                 {loadingNearby ? (
                   <LoadingState label='Loading nearby properties...' />
@@ -1115,13 +1127,13 @@ const PropertyDetails = () => {
               <h2 className='text-2xl font-bold mb-4'>Viewing appointments</h2>
               <Card className='p-5'>
                 {typeof effectiveCanonicalValue(property, 'openHouseSchedule') === 'string' || Array.isArray(effectiveCanonicalValue(property, 'openHouseSchedule')) ? <p role='status' className='mb-4 rounded-lg bg-surface-container-low p-3 text-sm'>Open House: {typeof effectiveCanonicalValue(property, 'openHouseSchedule') === 'string' ? String(effectiveCanonicalValue(property, 'openHouseSchedule')) : (effectiveCanonicalValue(property, 'openHouseSchedule') as string[]).filter((value) => typeof value === 'string').join(' · ')} · Open House is walk-in and does not require an appointment.</p> : null}
-                {!isAuthenticated ? <p className='text-sm text-secondary'>Sign in with a buyer profile to see current appointment availability for this property.</p> : !activeProfile ? <p role='status' className='text-sm text-secondary'>Select your buyer profile to check viewing availability.</p> : !isBuyerProfile ? <p className='text-sm text-secondary'>Select a buyer profile to see current appointment availability for this property.</p> : availabilityLoading ? <LoadingState label='Checking current viewing availability…' /> : availableTourTypes.length === 0 ? <div role='status' className='space-y-2 text-sm text-secondary'><p>Appointment booking is not currently available for this listing.</p>{BOOKABLE_TOUR_TYPES.map((item) => { const response = availabilityByType[item.value]; const readiness = response?.liveVideoReadiness; return availabilityErrors[item.value] || response?.reasonCode || item.value === 'live_guided_video_tour' && readiness?.state && readiness.state !== 'ready' ? <p key={item.value}>{item.label}: {availabilityErrors[item.value] ?? (readiness?.reasonCode ? readiness.reasonCode.replaceAll('_', ' ') : readiness ? `service ${readiness.state.replaceAll('_', ' ')}` : response?.reasonCode)}</p> : null; })}<Button type='button' variant='secondary' onClick={() => void refreshTourAvailability()}>Refresh availability</Button></div> : <form className='grid grid-cols-1 gap-4 md:grid-cols-2' onSubmit={(event) => void handleTourRequest(event)}>
+                {!isAuthenticated ? <p className='text-sm text-secondary'>Sign in with a buyer profile to see current appointment availability for this property.</p> : !activeProfile ? <p role='status' className='text-sm text-secondary'>Select your buyer profile to check viewing availability.</p> : !isBuyerProfile ? <p className='text-sm text-secondary'>Select a buyer profile to see current appointment availability for this property.</p> : availabilityLoading ? <LoadingState label='Checking current viewing availability…' /> : availableTourTypes.length === 0 ? <div role='status' className='space-y-2 text-sm text-secondary'><p>Appointment booking is not currently available for this listing.</p>{BOOKABLE_TOUR_TYPES.map((item) => { const response = availabilityByType[item.value]; const readiness = response?.liveVideoReadiness; return availabilityErrors[item.value] || response?.reasonCode || item.value === 'live_guided_video_tour' && readiness?.state && readiness.state !== 'ready' ? <p key={item.value}>{item.label}: {item.value === 'live_guided_video_tour' && readiness?.state ? liveTourAvailabilityMessage(readiness.state) : 'Booking is unavailable right now. Please try again later.'}</p> : null; })}<Button type='button' variant='secondary' onClick={() => void refreshTourAvailability()}>Refresh availability</Button></div> : <form className='grid grid-cols-1 gap-4 md:grid-cols-2' onSubmit={(event) => void handleTourRequest(event)}>
                   <label htmlFor='tour-request-type' className='block text-xs font-bold uppercase tracking-widest text-secondary'>Appointment type<select id='tour-request-type' className='mt-2 w-full rounded-lg bg-surface-container-low px-4 py-3 text-sm' value={tourType} onChange={(event) => { setTourType(event.target.value as (typeof BOOKABLE_TOUR_TYPES)[number]['value']); setSelectedSlotId(''); }}><option value=''>Choose appointment type</option>{availableTourTypes.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
                   <label htmlFor='tour-request-slot' className='block text-xs font-bold uppercase tracking-widest text-secondary'>Available time<select id='tour-request-slot' className='mt-2 w-full rounded-lg bg-surface-container-low px-4 py-3 text-sm' value={selectedSlotId} onChange={(event) => setSelectedSlotId(event.target.value)} disabled={!selectedAvailability?.slots.length}><option value=''>Choose an available time</option>{selectedAvailability?.slots.map((slot) => <option key={slot.slotId} value={slot.slotId}>{new Date(slot.startsAt).toLocaleString()} – {new Date(slot.endsAt).toLocaleTimeString()}</option>)}</select>{selectedAvailability?.state === 'available' && selectedAvailability.slots.length === 0 ? <span className='mt-1 block text-xs normal-case text-secondary'>There are no free time slots in the current availability window.</span> : null}</label>
-                  {tourType === 'live_guided_video_tour' && selectedAvailability?.liveVideoReadiness ? <p role='status' className='text-xs text-secondary md:col-span-2'>Live-video service: {selectedAvailability.liveVideoReadiness.state.replaceAll('_', ' ')}{selectedAvailability.liveVideoReadiness.reasonCode ? ` · ${selectedAvailability.liveVideoReadiness.reasonCode.replaceAll('_', ' ')}` : ''}. Booking is available only while the service reports ready.</p> : null}
+                  {tourType === 'live_guided_video_tour' && selectedAvailability?.liveVideoReadiness ? <p role='status' className='text-xs text-secondary md:col-span-2'>{selectedAvailability.liveVideoReadiness.state === 'ready' ? 'Live video is ready to book.' : liveTourAvailabilityMessage(selectedAvailability.liveVideoReadiness.state)}</p> : null}
                   <label className='block text-xs font-bold uppercase tracking-widest text-secondary md:col-span-2'>On-platform note <input type='text' maxLength={1000} value={tourNotes} onChange={(event) => setTourNotes(event.target.value)} placeholder='Add an optional note' className='mt-2 w-full rounded-lg bg-surface-container-low px-4 py-3 text-sm normal-case' /></label>
                   {availabilityErrors[tourType] ? <p role='alert' className='text-sm text-error md:col-span-2'>{availabilityErrors[tourType]}</p> : null}
-                  <div className='md:col-span-2'><Button type='submit' disabled={requestingTour || !selectedSlotId || !selectedAvailability?.calendarId || typeof selectedAvailability.calendarVersion !== 'number'} className='w-full'>{requestingTour ? 'Submitting…' : 'Request this viewing'}</Button><p className='mt-2 text-xs text-secondary'>Your request is pending until the seller confirms it. The selected slot and current calendar version are checked again by the server.</p></div>
+                  <div className='md:col-span-2'><Button type='submit' disabled={requestingTour || !selectedSlotId || !selectedAvailability?.calendarId || typeof selectedAvailability.calendarVersion !== 'number'} className='w-full'>{requestingTour ? 'Submitting…' : 'Request this viewing'}</Button><p className='mt-2 text-xs text-secondary'>Your request is pending until the seller confirms it. We will check the selected time against the latest calendar before confirming it.</p></div>
                 </form>}
               </Card>
             </div>

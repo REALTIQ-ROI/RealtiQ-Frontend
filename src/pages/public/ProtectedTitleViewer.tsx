@@ -41,7 +41,7 @@ const ProtectedTitleViewer = () => {
     titleDocumentService.fetchViewerContent(state.session.contentUrl)
       .then(({ blob, contentType: responseType, submissionVersion }) => {
         if (!active) return;
-        if (typeof state.session.documentVersion === 'number' && state.session.documentVersion !== submissionVersion) throw new Error('The protected document changed before the viewer loaded. Return to the property and refresh access status.');
+        if (typeof state.session.documentVersion === 'number' && state.session.documentVersion !== submissionVersion) throw new Error('This document changed before it opened. Return to the property and refresh your access.');
         if (responseType !== 'application/pdf' && !responseType.startsWith('image/')) {
           throw new Error('This protected file type cannot be displayed.');
         }
@@ -92,7 +92,7 @@ const ProtectedTitleViewer = () => {
         {!state?.session ? (
           <div className="rounded-xl border border-outline-variant/20 p-8 text-center">
             <p className="font-bold">No active viewer session is available.</p>
-            <p className="mt-2 text-sm text-secondary">Return to the property and check access before explicitly opening a new session. One-time access may already have been consumed.</p>
+            <p className="mt-2 text-sm text-secondary">Return to the property and check your access before opening the document again. You may have already used your one-time view.</p>
           </div>
         ) : expired ? (
           <div className="rounded-xl border border-outline-variant/20 p-8 text-center">

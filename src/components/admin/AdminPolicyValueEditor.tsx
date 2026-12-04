@@ -56,7 +56,7 @@ const AdminPolicyValueEditor = ({ fields, value, onChange, disabled = false, enu
       return <fieldset key={path.join('.')} className="space-y-3 rounded-lg border border-outline-variant/20 p-3">
         <legend className="px-1 text-sm font-semibold">{field.label}{field.minItems ? ` (${field.minItems}–${field.maxItems ?? 'many'})` : ''}</legend>
         {help ? <p id={helpId} className="text-xs text-secondary">{help}</p> : null}
-        {field.lengthFrom ? <p className="text-xs text-secondary">Enter exactly {Number.isInteger(count) ? count : 'the configured attempt count'} item{count === 1 ? '' : 's'}; the list follows {humanize(field.lengthFrom)}.</p> : null}
+        {field.lengthFrom ? <p className="text-xs text-secondary">Enter {Number.isInteger(count) ? `exactly ${count}` : 'the number of'} item{count === 1 ? '' : 's'} to match {humanize(field.lengthFrom)}.</p> : null}
         {!entries.length ? <p className="text-sm text-secondary">No entries added.</p> : null}
         {entries.map((_, index) => {
           const itemPath = [...path, index];

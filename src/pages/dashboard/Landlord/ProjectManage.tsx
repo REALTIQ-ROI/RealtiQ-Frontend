@@ -12,6 +12,7 @@ import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { projectService, type ProjectPublicationRequest, type UnitGridJob } from '../../../services/projectService';
 import { virtualTourService } from '../../../services/virtualTourService';
 import { ApiRequestError } from '../../../lib/axios';
+import { apiErrorMessage } from '../../../utils/apiErrorMessage';
 import { projectPublicationReadinessView } from '../../../utils/projectPublicationReadiness';
 import type { ProjectDetail, Property, VirtualTourProvider } from '../../../types';
 import { formatPriceRange, labelize } from '../../../utils/projectFormatters';
@@ -40,6 +41,18 @@ const projectUnitName = (unit: Property, index: number): string => {
     .find((value): value is string => typeof value === 'string' && Boolean(value.trim()));
   return candidate ?? `Unit ${index + 1}`;
 };
+
+const readableFieldName = (field: string): string => field
+  .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+  .replace(/[._\[\]-]+/g, ' ')
+  .trim()
+  .replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+const publicationIssue = (field: string): string => `Review ${readableFieldName(field) || 'the project details'} before publishing.`;
+const gridJobStateLabels: Record<string, string> = { queued: 'Waiting to start', processing: 'In progress', completed: 'Completed', partially_completed: 'Partly completed', failed: 'Could not be completed', cancelled: 'Cancelled' };
+const gridJobActionLabels: Record<string, string> = { availability: 'Change availability', field_edit: 'Edit details', price_adjustment: 'Adjust asking price' };
+const gridJobStateLabel = (state: string): string => gridJobStateLabels[state] ?? 'Status unavailable';
+const gridJobActionLabel = (action: string): string => gridJobActionLabels[action] ?? 'Property updates';
 
 const ProjectManage = () => {
   const { activeProfile } = useAuth();
@@ -143,7 +156,7 @@ const ProjectManage = () => {
           }
         },
       });
-    } catch (raw) { setPublicationError(raw instanceof ApiRequestError && raw.code ? `${raw.message} (${raw.code})` : raw instanceof Error ? raw.message : 'Unable to start publication challenge.'); }
+    } catch (raw) { setPublicationError(apiErrorMessage(raw, 'Unable to start publishing. Refresh the project and try again.')); }
     finally { setPublishing(false); }
   };
 
@@ -282,7 +295,7 @@ const ProjectManage = () => {
               <div className="flex flex-wrap gap-2">
                 <Link to={`/dashboard/landlord/projects/${project._id}/edit`} className="rounded-lg bg-surface-container-low px-4 py-3 text-sm font-bold text-primary">Edit</Link>
                 <Link to={`/dashboard/landlord/projects/${project._id}/imports`} className="rounded-lg bg-primary px-4 py-3 text-sm font-bold text-on-primary">Bulk Upload Properties</Link>
-                <Button type="button" variant="secondary" title="Downloads the unfiltered project-scoped server CSV, subject to the server export limit; it is not limited to the visible grid page or selected rows." loading={exportingGrid} onClick={() => void exportGrid()}>Export project unit grid (CSV)</Button>
+                <Button type="button" variant="secondary" title="Downloads the project units allowed by the current export limit and filters, not only the visible page or selected rows." loading={exportingGrid} onClick={() => void exportGrid()}>Export project unit grid (CSV)</Button>
                 <Button type="button" onClick={() => setPublicationOpen((value) => !value)}>Publication</Button>
               </div>
             </header>
@@ -291,13 +304,13 @@ const ProjectManage = () => {
 
             {publicationOpen ? <section className="rounded-xl border border-outline-variant/10 bg-white p-5" id="project-publication">
               <h2 className="text-xl font-black">Project publication</h2>
-              <p className="mt-1 text-sm text-secondary">The server checks each selected unit's current readiness. Publish all ready leaves blocked units unpublished; selected publication checks every chosen unit.</p>
+              <p className="mt-1 text-sm text-secondary">Each selected unit’s latest readiness is checked before publishing. Publish all ready leaves blocked units unpublished; selected publication checks every chosen unit.</p>
               <div className="mt-4 flex flex-wrap gap-3 text-sm"><label className="flex items-center gap-2"><input type="radio" name="publication-mode" disabled={Boolean(publicationStepUp.challenge)} checked={publicationMode === 'publish_all_ready'} onChange={() => setPublicationMode('publish_all_ready')} />Publish all ready units</label><label className="flex items-center gap-2"><input type="radio" name="publication-mode" disabled={Boolean(publicationStepUp.challenge)} checked={publicationMode === 'publish_selected'} onChange={() => setPublicationMode('publish_selected')} />Publish selected units</label><label className="flex items-center gap-2"><input type="radio" name="publication-mode" disabled={Boolean(publicationStepUp.challenge)} checked={publicationMode === 'save_draft'} onChange={() => setPublicationMode('save_draft')} />Save as draft / unpublish</label></div>
               {publicationMode === 'publish_selected' ? <div className="mt-3 max-h-44 space-y-1 overflow-y-auto rounded-lg bg-surface-container-low p-3 text-xs">{units.map((unit, index) => <label key={unit._id} className="flex items-center gap-2"><input type="checkbox" disabled={Boolean(publicationStepUp.challenge)} checked={publicationUnitIds.includes(unit._id)} onChange={(event) => setPublicationUnitIds((current) => event.target.checked ? [...current, unit._id] : current.filter((id) => id !== unit._id))} />{projectUnitName(unit, index)}</label>)}{!units.length ? <p>No loaded units available to select.</p> : null}</div> : null}
-              <Button type="button" className="mt-4" disabled={publishing || publicationStepUp.busy || Boolean(publicationStepUp.challenge) || typeof project.version !== 'number'} onClick={() => void startPublication()}>{publicationMode === 'save_draft' ? 'Start unpublish challenge' : 'Start publication challenge'}</Button>
+              <Button type="button" className="mt-4" disabled={publishing || publicationStepUp.busy || Boolean(publicationStepUp.challenge) || typeof project.version !== 'number'} onClick={() => void startPublication()}>{publicationMode === 'save_draft' ? 'Save changes and unpublish' : 'Continue to publishing'}</Button>
               {publicationError || (!publicationStepUp.challenge && publicationStepUp.error) ? <p role="alert" className="mt-3 text-sm text-error">{publicationError ?? publicationStepUp.error}</p> : null}
-              {readinessView ? <div role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><h3 className="font-bold">Publication readiness returned by the backend</h3>{readinessView.projectBlockers.length ? <div className="mt-2"><p className="font-semibold">Project blockers</p><ul className="list-disc pl-5">{readinessView.projectBlockers.map((item, index) => <li key={`${item.field}:${item.code}:${index}`}>{item.field}: {item.code}</li>)}</ul></div> : null}{readinessView.units.length ? <div className="mt-2"><p className="font-semibold">Unit blockers</p><ul className="list-disc pl-5">{readinessView.units.map((unit, index) => <li key={unit.unitId}>{projectUnitNameById(unit.unitId, index)}: {unit.blockers.map((item) => `${item.field}: ${item.code}`).join(' · ')}</li>)}</ul></div> : null}<div className="mt-3 flex flex-wrap gap-3"><Link className="font-bold underline" to={`/dashboard/landlord/projects/${project._id}/edit`}>Edit project details</Link><a className="font-bold underline" href="#unit-grid">Review unit grid</a></div></div> : null}
-              {(publicationResult ?? project.publication) ? <div className="mt-4 rounded-lg bg-surface-container-low p-3 text-sm"><p className="font-bold">Publication result</p><p>{(publicationResult ?? project.publication)?.publishedUnitCount ?? 0} published · {(publicationResult ?? project.publication)?.blockedUnitCount ?? 0} blocked</p>{(publicationResult ?? project.publication)?.blockedUnits?.map((unit, index) => <p key={unit.unitId} className="mt-1 text-xs text-amber-800">{projectUnitNameById(unit.unitId, index)}: {unit.blockers.map((item) => `${item.field} ${item.code}`).join(' · ')}</p>)}</div> : null}
+              {readinessView ? <div role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><h3 className="font-bold">Check these details before publishing</h3>{readinessView.projectBlockers.length ? <div className="mt-2"><p className="font-semibold">Project details to review</p><ul className="list-disc pl-5">{readinessView.projectBlockers.map((item, index) => <li key={`${item.field}:${item.code}:${index}`}>{publicationIssue(item.field)}</li>)}</ul></div> : null}{readinessView.units.length ? <div className="mt-2"><p className="font-semibold">Unit details to review</p><ul className="list-disc pl-5">{readinessView.units.map((unit, index) => <li key={unit.unitId}>{projectUnitNameById(unit.unitId, index)}: {unit.blockers.map((item) => publicationIssue(item.field)).join(' ')}</li>)}</ul></div> : null}<div className="mt-3 flex flex-wrap gap-3"><Link className="font-bold underline" to={`/dashboard/landlord/projects/${project._id}/edit`}>Edit project details</Link><a className="font-bold underline" href="#unit-grid">Review units</a></div></div> : null}
+              {(publicationResult ?? project.publication) ? <div className="mt-4 rounded-lg bg-surface-container-low p-3 text-sm"><p className="font-bold">Publishing update</p><p>{(publicationResult ?? project.publication)?.publishedUnitCount ?? 0} published · {(publicationResult ?? project.publication)?.blockedUnitCount ?? 0} could not be published</p>{(publicationResult ?? project.publication)?.blockedUnits?.map((unit, index) => <p key={unit.unitId} className="mt-1 text-xs text-amber-800">{projectUnitNameById(unit.unitId, index)}: {unit.blockers.map((item) => publicationIssue(item.field)).join(' ')}</p>)}</div> : null}
             </section> : null}
 
             <div className="grid gap-4 md:grid-cols-4">
@@ -330,7 +343,7 @@ const ProjectManage = () => {
             <UnitTypeManagement project={project} onChanged={async () => { await refreshProject(); }} />
 
             <section className="space-y-5 rounded-xl border border-outline-variant/10 bg-white p-5">
-              <div><h2 className="text-xl font-black">Protected project and unit media</h2><p className="mt-1 text-sm text-secondary">Project and unit-type files stay private until the server confirms their access policy and canonical association.</p></div>
+              <div><h2 className="text-xl font-black">Protected project and unit media</h2><p className="mt-1 text-sm text-secondary">Project and unit-type files stay private until their access settings and project links are confirmed.</p></div>
               <ProtectedMediaSection resourceKind="project" resourceId={project._id} title={project.name} sellerMode project={project} onProjectUpdated={() => { void refreshProject(); }} />
               {protectedUnitTypes.map((unitType, index) => {
                 const unitTypeName = String(unitType.effectiveFields.unitTypeName ?? unitType.canonicalFields.unitTypeName ?? `Unit type ${index + 1}`);
@@ -343,13 +356,13 @@ const ProjectManage = () => {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-xl font-black">Child property units</h2>
-                  <p className="text-sm text-secondary">Create or edit a property and choose this project to attach it as a unit. Use the canonical grid above for effective values, provenance and bulk actions.</p>
+                  <p className="text-sm text-secondary">Create or edit a property and choose this project to attach it as a unit. Use the table above to see the values used for each unit and make changes to several units at once.</p>
                 </div>
                 <Link to={canAddProperty ? `/dashboard/landlord/add-property?projectId=${project._id}` : '/dashboard/landlord/settings'} className="rounded-lg bg-primary px-4 py-3 text-sm font-bold text-on-primary">
                   {canAddProperty ? 'Add unit' : 'Select a Developer profile to add units'}
                 </Link>
               </div>
-              <p className="mt-3 rounded-lg bg-surface-container-low p-3 text-xs text-secondary">Select a project unit type when creating each unit. Project unit identity is stored as a unit number and must match the canonical unit identifier.</p>
+              <p className="mt-3 rounded-lg bg-surface-container-low p-3 text-xs text-secondary">Select a project unit type when creating each unit. Each unit is identified by its unit number. Use a number accepted by this project.</p>
               {units.length ? (
                 <div className="mt-5 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
                   {units.map((property) => <div key={property._id} className="space-y-2"><div className="flex justify-end"><Link className="text-xs font-bold text-primary underline" to={`/dashboard/landlord/edit-property/${property._id}`}>Edit unit</Link></div><PropertyCard property={property} /></div>)}
@@ -370,14 +383,14 @@ const ProjectManage = () => {
               ) : null}
             </section>
             <section className="rounded-xl border border-outline-variant/10 bg-white p-5">
-              <h2 className="text-xl font-black">Unit-grid job progress</h2>
-              <p className="mt-1 text-sm text-secondary">Look up a previous grid job by its server ID. Each row outcome, including partial success and conflicts, remains visible. Cancellation stops remaining work cooperatively.</p>
-              <div className="mt-4 flex flex-wrap gap-2"><input aria-label="Unit-grid job ID" value={jobIdInput} onChange={(event) => setJobIdInput(event.target.value)} className="min-w-[220px] flex-1 rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder="Grid job ID" /><Button type="button" variant="secondary" disabled={!jobIdInput.trim() || jobLoading} onClick={() => void loadGridJob(jobIdInput)}>Load job</Button>{monitoredJobId ? <Button type="button" variant="secondary" disabled={jobLoading} onClick={() => void loadGridJob(monitoredJobId)}>Refresh</Button> : null}</div>
+              <h2 className="text-xl font-black">Unit update progress</h2>
+              <p className="mt-1 text-sm text-secondary">Enter the update reference to view progress. Completed changes remain in place if you cancel the rest.</p>
+              <div className="mt-4 flex flex-wrap gap-2"><input aria-label="Unit update reference" value={jobIdInput} onChange={(event) => setJobIdInput(event.target.value)} className="min-w-[220px] flex-1 rounded-lg border border-outline-variant/20 px-3 py-2 text-sm" placeholder="Enter update reference" /><Button type="button" variant="secondary" disabled={!jobIdInput.trim() || jobLoading} onClick={() => void loadGridJob(jobIdInput)}>View update</Button>{monitoredJobId ? <Button type="button" variant="secondary" disabled={jobLoading} onClick={() => void loadGridJob(monitoredJobId)}>Refresh</Button> : null}</div>
               {jobError ? <p role="alert" className="mt-3 text-sm text-red-700">{jobError}</p> : null}
               {jobLoading ? <p className="mt-3 text-sm text-secondary">Loading job progress…</p> : null}
-              {gridJob ? <div className="mt-4 rounded-lg bg-surface-container-low p-4 text-sm"><p className="font-bold capitalize">{gridJob.action.replaceAll('_', ' ')} · {gridJob.state.replaceAll('_', ' ')}</p><p className="mt-1 text-xs text-secondary">{gridJob.progress.completed} completed · {gridJob.progress.failed} failed · {gridJob.progress.cancelled} cancelled · {gridJob.progress.remaining} remaining</p>{gridJob.state === 'partially_completed' ? <p className="mt-2 text-xs font-semibold text-amber-800">Some rows committed and others did not.</p> : null}<div className="mt-3 space-y-2">{gridJob.rows.map((row) => <div key={`${row.index}:${row.unitId}`} className="rounded bg-white p-2 text-xs"><span className="font-bold">{projectUnitNameById(row.unitId, row.index)} · {row.state}</span>{row.error ? <span className="ml-2 text-error">{row.error.code}: {row.error.message}</span> : null}{row.operationId ? <span className="ml-2 text-secondary">Operation {row.operationId}</span> : null}</div>)}</div></div> : null}
+              {gridJob ? <div className="mt-4 rounded-lg bg-surface-container-low p-4 text-sm"><p className="font-bold capitalize">{gridJobActionLabel(gridJob.action)} · {gridJobStateLabel(gridJob.state)}</p><p className="mt-1 text-xs text-secondary">{gridJob.progress.completed} completed · {gridJob.progress.failed} failed · {gridJob.progress.cancelled} cancelled · {gridJob.progress.remaining} remaining</p>{gridJob.state === 'partially_completed' ? <p className="mt-2 text-xs font-semibold text-amber-800">Some updates finished, while others did not.</p> : null}<div className="mt-3 space-y-2">{gridJob.rows.map((row) => <div key={`${row.index}:${row.unitId}`} className="rounded bg-white p-2 text-xs"><span className="font-bold">{projectUnitNameById(row.unitId, row.index)} · {gridJobStateLabel(row.state)}</span>{row.error ? <span className="ml-2 text-error">{plainLanguageText(row.error.message)}</span> : null}</div>)}</div></div> : null}
               {monitoredJobId ? <div className="mt-3 flex flex-wrap items-center gap-3">{gridJob && !['completed', 'partially_completed', 'failed', 'cancelled'].includes(gridJob.state) ? <Button type="button" variant="secondary" disabled={jobLoading} onClick={() => void cancelGridJob()}>Cancel remaining work</Button> : null}<label className="flex items-center gap-2 text-xs text-secondary"><input type="checkbox" checked={autoRefreshJob} onChange={(event) => setAutoRefreshJob(event.target.checked)} />Refresh every 10 seconds</label></div> : null}
-              <p className="mt-3 text-xs text-secondary">Use the canonical grid above to start a new job and request version-safe undo with an authenticator challenge.</p>
+              <p className="mt-3 text-xs text-secondary">Use the unit grid above to start a job. Undo is available for a limited time and requires authenticator confirmation.</p>
             </section>
           </div>
         ) : null}

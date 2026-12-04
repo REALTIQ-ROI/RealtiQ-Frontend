@@ -63,7 +63,7 @@ export interface ViewingAssignee {
 export const tourService = {
   async requestTour(payload: TourRequestPayload): Promise<TourRequestResponse> {
     if (!['private_showing', 'show_home', 'live_guided_video_tour'].includes(payload.type as string)) {
-      throw new Error('Only a current server-returned viewing slot can be booked. Open House is walk-in and paid tours are unavailable.');
+      throw new Error('Choose an available viewing time for this property. Open House is walk-in and paid tours are unavailable.');
     }
     const { data } = await api.post<TourRequestResponse>('/tour', payload);
     return data;

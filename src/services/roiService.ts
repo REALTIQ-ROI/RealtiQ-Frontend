@@ -183,7 +183,7 @@ export const roiService = {
       '/admin/roi/assumptions',
       payload,
     );
-    if (status !== 201) throw new Error('The server did not confirm a saved assumption record. Refresh to check the active values.');
+    if (status !== 201) throw new Error('Your assumptions could not be confirmed as saved. Refresh to check the latest values.');
     return data;
   },
 

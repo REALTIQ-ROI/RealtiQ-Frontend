@@ -11,13 +11,12 @@ import { useAsync } from '../../../hooks/useAsync';
 import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ApiRequestError } from '../../../lib/axios';
+import { apiErrorMessage } from '../../../utils/apiErrorMessage';
 import { projectService, type CreateProjectRequest, type UpdateProjectRequest } from '../../../services/projectService';
 import type { ProjectDetail } from '../../../types';
 import { buildProjectEditPatch } from '../../../utils/projectEditPatch';
 
-const apiErrorText = (raw: unknown): string => raw instanceof ApiRequestError && raw.code
-  ? `${raw.message} (${raw.code})`
-  : raw instanceof Error ? raw.message : 'Unable to save project.';
+const apiErrorText = (raw: unknown): string => apiErrorMessage(raw, 'Unable to save project.');
 
 const projectFieldErrors = (raw: unknown): Record<string, string> => raw instanceof ApiRequestError
   ? Object.fromEntries((raw.fieldErrors ?? []).filter((item) => item.path && item.msg).map((item) => [item.path!.replace(/^canonicalFields\./, ''), item.msg!]))
@@ -117,12 +116,12 @@ const ProjectEditor = () => {
           <h1 className="text-4xl font-black tracking-tight">{isEdit ? 'Edit Project' : 'Create Project'}</h1>
           <p className="mt-2 text-sm text-secondary">This project is managed under the currently selected Developer profile. You can save an incomplete draft and complete its inventory and readiness later.</p>
         </header>
-        {!canManageProjects ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h2 className="font-bold">Select a Developer profile</h2><p className="mt-1">Project creation and management require a selected Developer profile. The server checks current profile eligibility and permissions on every request.</p><Link to="/dashboard/landlord/settings" className="mt-3 inline-block font-bold underline">Open profile settings</Link></section> : null}
+        {!canManageProjects ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h2 className="font-bold">Select a Developer profile</h2><p className="mt-1">Project creation and management require a selected Developer profile. Your selected profile must be eligible and have permission for this action.</p><Link to="/dashboard/landlord/settings" className="mt-3 inline-block font-bold underline">Open profile settings</Link></section> : null}
         {loading ? <LoadingState label="Loading project..." /> : null}
         {error && canManageProjects ? <ErrorState message={error} onRetry={() => void execute()} /> : null}
         {canManageProjects && !loading && !error ? (
           <>
-            {isEdit ? <p className="mb-4 text-sm text-secondary">Changes are saved against the current project version. If the server requires additional verification, the same request is protected by a one-use authenticator challenge.</p> : null}
+            {isEdit ? <p className="mb-4 text-sm text-secondary">Changes are saved against the latest project details. You may be asked to confirm sensitive changes with a one-time code.</p> : null}
             {submitError || (!stepUp.challenge && stepUp.error) ? <p role="alert" className="mb-4 rounded-lg bg-error-container p-4 text-sm text-on-error-container">{submitError ?? stepUp.error}</p> : null}
             {versionConflict ? <button type="button" className="mb-4 text-sm font-bold text-primary underline" onClick={() => setConfirmReload(true)}>Reload latest project and discard draft</button> : null}
             {submitError?.includes('current project version') ? <button type="button" className="mb-4 text-sm font-bold text-primary underline" onClick={() => void execute()}>Refresh project data</button> : null}
@@ -135,7 +134,7 @@ const ProjectEditor = () => {
         if (!result.ok) return false;
         return true;
       }} />
-      {confirmReload ? <ActionConfirmModal title="Discard this unsaved project draft?" description="Reload the latest project version from the server. Changes you have not saved on this screen will be lost." confirmLabel="Reload latest project" tone="danger" onClose={() => setConfirmReload(false)} onConfirm={() => window.location.reload()} /> : null}
+      {confirmReload ? <ActionConfirmModal title="Discard this unsaved project draft?" description="Reload the latest project details. Changes you have not saved on this screen will be lost." confirmLabel="Reload latest project" tone="danger" onClose={() => setConfirmReload(false)} onConfirm={() => window.location.reload()} /> : null}
     </LandlordPortalLayout>
   );
 };

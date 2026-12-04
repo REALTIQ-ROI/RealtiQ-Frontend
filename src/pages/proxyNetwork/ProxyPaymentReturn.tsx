@@ -105,7 +105,7 @@ const ProxyPaymentReturn = () => {
               loading: false,
               error: true,
               reference,
-              message: 'Payment is verified, but its checkout record could not be matched. Keep this reference for reconciliation and do not start another checkout.',
+              message: 'Payment is verified, but its checkout record could not be matched. Keep this reference for a payment status review. Do not start another checkout.',
               actionLabel: isBuyer ? 'Checkout history' : 'Back to Service Cart',
               actionTo: isBuyer ? '/dashboard/buyer/cart-checkouts' : '/cart',
             });
@@ -145,7 +145,7 @@ const ProxyPaymentReturn = () => {
           setState({
             loading: false,
             error: true,
-            message: 'Payment was verified, but market-analytics access was not returned as active. Keep this payment reference if you need to contact support.',
+            message: 'Payment was verified, but market-analytics access was not provided as active. Keep this payment reference if you need to contact support.',
             actionLabel: 'Browse Properties',
             actionTo: '/properties',
           });

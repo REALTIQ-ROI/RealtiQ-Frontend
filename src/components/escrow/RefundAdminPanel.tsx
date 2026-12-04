@@ -59,7 +59,7 @@ const RefundAdminPanel = ({
         return false;
       }
       toast.info(result.value.status === 202
-        ? 'Buyer refund is pending provider confirmation. Do not submit another refund while it is processing.'
+        ? 'We are waiting for the payment service to confirm the refund. Do not request another refund while this one is processing.'
         : 'Refund response received. The current escrow state has been refreshed.');
       await onChanged();
       return true;
@@ -80,7 +80,7 @@ const RefundAdminPanel = ({
           Open refund detail request
         </a>
       ) : null}
-      {processing ? <p role="status" className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Provider confirmation is pending. Do not retry this financial action until RealtIQ receives confirmation.</p> : null}
+      {processing ? <p role="status" className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">We are waiting for the payment service to confirm this action. Do not try again until the status changes.</p> : null}
       {terminal ? <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">RealtIQ has confirmed that the buyer refund is complete.</p> : null}
       {!processing && !terminal ? (
         <button type="button" disabled={pending || stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void process()} className="mt-4 rounded-lg bg-red-700 px-4 py-3 font-bold text-white disabled:opacity-50">

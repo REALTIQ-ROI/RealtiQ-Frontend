@@ -313,7 +313,7 @@ export const AdminInspectorList = () => {
                       ) : (
                         <span className="font-bold">{user?.name || "Inspection Partner"}</span>
                       )}
-                      {!profileId ? <p role="status" className="mt-1 text-xs text-error">Profile details are unavailable because this record has no profile ID.</p> : null}
+                      {!profileId ? <p role="status" className="mt-1 text-xs text-error">This partner's profile details are unavailable. Return to the review list and open the record again.</p> : null}
                       {profileId && !canReadProtectedVerificationDetail ? <p className="mt-1 text-xs text-secondary">Protected KYC details require verification-review access.</p> : null}
                       <p className="text-xs text-secondary">{user?.email}</p>
                     </td>
@@ -382,7 +382,7 @@ export const AdminInspectorDetailPage = () => {
   const resource = useProxyResource(
     (signal) => validProfileId
       ? proxyNetworkService.getAdminInspector(profileId, signal)
-      : Promise.reject(new Error("The selected Inspection Partner profile ID is missing. Return to the review queue and open the record again.")),
+      : Promise.reject(new Error("This Inspection Partner profile is unavailable. Return to the review list and open the record again.")),
     [profileId],
   );
   const stepUp = useBoundStepUp<unknown>();
@@ -477,7 +477,7 @@ export const AdminInspectorDetailPage = () => {
     return (
       <AdminLayout>
         <main className="mx-auto max-w-6xl px-4 py-12 sm:px-8">
-          <ErrorState message="This Inspection Partner link does not contain a valid profile ID. Return to the review queue and reopen the record." />
+          <ErrorState message="This Inspection Partner page is unavailable. Return to the review list and open the record again." />
           <Link to="/admin/proxy-inspectors" className="font-bold underline">Return to review queue</Link>
         </main>
       </AdminLayout>
@@ -537,7 +537,7 @@ export const AdminInspectorDetailPage = () => {
         if (/conflict|changed|stale/i.test(result.error ?? "")) await resource.reload();
         return false;
       }
-      toast.success(`${protectedActionLabel} was confirmed by the server. Profile state refreshed.`);
+      toast.success(`${protectedActionLabel} was confirmed. Your profile details are up to date.`);
       await resource.reload();
       return true;
     } finally {
@@ -653,9 +653,6 @@ export const AdminInspectorDetailPage = () => {
             <section className="rounded-2xl bg-white p-6 shadow-sm">
               <h2 className="text-xl font-black">Professional profile and account</h2>
               <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div><dt className="text-xs font-bold text-secondary">Profile ID</dt><dd className="break-all">{profile._id}</dd></div>
-                <div><dt className="text-xs font-bold text-secondary">Profile ID alias</dt><dd className="break-all">{profile.id || "—"}</dd></div>
-                <div><dt className="text-xs font-bold text-secondary">Account ID</dt><dd className="break-all">{user?._id || "—"}</dd></div>
                 <div><dt className="text-xs font-bold text-secondary">Professional title</dt><dd>{profile.professionalTitle || "—"}</dd></div>
                 <div><dt className="text-xs font-bold text-secondary">Years of experience</dt><dd>{profile.yearsOfExperience ?? "—"}</dd></div>
                 <div><dt className="text-xs font-bold text-secondary">Availability</dt><dd>{formatLabel(profile.availabilityStatus)}</dd></div>
@@ -694,11 +691,11 @@ export const AdminInspectorDetailPage = () => {
                 </button>
               </div>
               <p className="mt-2 text-xs text-secondary">
-                KYC details are shown only in this authorized staff view. Document bytes and provider URLs are not included in this response; protected files are fetched on demand through the authenticated viewer route.
+                Private identity details are visible only to staff who are authorised to review them. Open a document when you need to check it.
               </p>
               {!kyc ? (
                 <p role="status" className="mt-3 rounded-lg bg-surface-container-low p-3 text-sm text-secondary">
-                  The admin Inspection Partner detail response did not include KYC details for this profile.
+                  Identity details are not available for this profile.
                 </p>
               ) : null}
               {documentError ? <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{documentError}</p> : null}
@@ -722,15 +719,15 @@ export const AdminInspectorDetailPage = () => {
                 <div><dt className="text-xs font-bold text-secondary">Reviewed</dt><dd>{formatAdminDate(kyc?.reviewedAt)}</dd></div>
                 <div><dt className="text-xs font-bold text-secondary">Minimum verified</dt><dd>{formatAdminDate(kyc?.minimumVerifiedAt)}</dd></div>
               </dl>
-              <h3 className="mt-6 font-bold">KYC evidence checks</h3>
-              {kyc?.evidence?.length ? <ul className="mt-3 grid gap-3 sm:grid-cols-2">{kyc.evidence.map((evidence, index) => <li key={`${evidence.kind}-${index}`} className="rounded-xl bg-surface-container-low p-4"><p className="font-bold">{formatLabel(evidence.kind)} · {formatLabel(evidence.status)}</p><dl className="mt-2 grid gap-1 text-xs"><div><dt className="inline font-bold">Checked: </dt><dd className="inline">{formatAdminDate(evidence.checkedAt)}</dd></div><div><dt className="inline font-bold">Expires: </dt><dd className="inline">{formatAdminDate(evidence.expiresAt)}</dd></div><div><dt className="inline font-bold">Policy version: </dt><dd className="inline">{evidence.policyVersion || "—"}</dd></div></dl></li>)}</ul> : <p className="mt-2 text-sm text-secondary">No KYC evidence checks were returned.</p>}
+              <h3 className="mt-6 font-bold">Identity checks</h3>
+              {kyc?.evidence?.length ? <ul className="mt-3 grid gap-3 sm:grid-cols-2">{kyc.evidence.map((evidence, index) => <li key={`${evidence.kind}-${index}`} className="rounded-xl bg-surface-container-low p-4"><p className="font-bold">{formatLabel(evidence.kind)} · {formatLabel(evidence.status)}</p><dl className="mt-2 grid gap-1 text-xs"><div><dt className="inline font-bold">Checked: </dt><dd className="inline">{formatAdminDate(evidence.checkedAt)}</dd></div><div><dt className="inline font-bold">Expires: </dt><dd className="inline">{formatAdminDate(evidence.expiresAt)}</dd></div><div><dt className="inline font-bold">Policy version: </dt><dd className="inline">{evidence.policyVersion || "—"}</dd></div></dl></li>)}</ul> : <p className="mt-2 text-sm text-secondary">No identity checks are available yet.</p>}
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 {privateDocuments.map(({ key, label, document, mimeType }) => {
                   const access = document?.contentAccess;
                   return <article key={key} className="rounded-xl border border-outline-variant/20 p-4">
                     <h3 className="font-bold">{label}</h3>
                     <p className="mt-1 text-sm">{document?.submitted ? "Submitted" : "Not submitted"}</p>
-                    {access?.status === "protected_route" ? <button type="button" disabled={documentLoadingKey === key} onClick={() => void openPrivateDocument(key, label, access, mimeType)} className="mt-3 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary disabled:opacity-60">{documentLoadingKey === key ? "Loading protected file…" : "View protected file"}</button> : access?.status === "withheld" ? <p className="mt-2 text-xs text-secondary">File access is withheld ({access.reasonCode}).</p> : <p className="mt-2 text-xs text-secondary">No file-access status was returned.</p>}
+                    {access?.status === "protected_route" ? <button type="button" disabled={documentLoadingKey === key} onClick={() => void openPrivateDocument(key, label, access, mimeType)} className="mt-3 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary disabled:opacity-60">{documentLoadingKey === key ? "Loading protected file…" : "View protected file"}</button> : access?.status === "withheld" ? <p className="mt-2 text-xs text-secondary">This file is not available for review.</p> : <p className="mt-2 text-xs text-secondary">File availability could not be checked.</p>}
                   </article>;
                 })}
               </div>
@@ -769,7 +766,7 @@ export const AdminInspectorDetailPage = () => {
                                 : "description"}
                           </span>
                         </div>
-                        {access.status === "protected_route" ? <button type="button" disabled={documentLoadingKey === `professional-${document.index}`} onClick={() => void openPrivateDocument(`professional-${document.index}`, label, access, document.mimeType)} className="mt-4 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary disabled:opacity-60">{documentLoadingKey === `professional-${document.index}` ? "Loading protected file…" : "View protected file"}</button> : <p className="mt-3 text-xs text-secondary">File access is withheld ({access.reasonCode}).</p>}
+                        {access.status === "protected_route" ? <button type="button" disabled={documentLoadingKey === `professional-${document.index}`} onClick={() => void openPrivateDocument(`professional-${document.index}`, label, access, document.mimeType)} className="mt-4 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary disabled:opacity-60">{documentLoadingKey === `professional-${document.index}` ? "Loading protected file…" : "View protected file"}</button> : <p className="mt-3 text-xs text-secondary">This file is not available for review.</p>}
                       </li>
                     );
                   })}
@@ -780,7 +777,7 @@ export const AdminInspectorDetailPage = () => {
                 </p>
               )}
               <p className="mt-3 text-xs text-secondary">
-                {kyc?.documentAccessNotice || "Document access is re-authorized by the protected endpoint. Upload or verification status alone does not grant access to file bytes."}
+                {kyc?.documentAccessNotice || "Access to a document is checked each time. Uploading or verifying it does not mean you can view the file."}
               </p>
             </section>
             <section className="rounded-2xl bg-white p-6 shadow-sm">
@@ -795,9 +792,6 @@ export const AdminInspectorDetailPage = () => {
                   <div><dt className="text-xs font-bold text-secondary">Masked account number</dt><dd>{resource.data.payoutAccount.maskedAccountNumber}</dd></div>
                   <div><dt className="text-xs font-bold text-secondary">Verified account name</dt><dd>{resource.data.payoutAccount.verifiedAccountName}</dd></div>
                   <div><dt className="text-xs font-bold text-secondary">Verified</dt><dd>{formatAdminDate(resource.data.payoutAccount.verifiedAt)}</dd></div>
-                  <div><dt className="text-xs font-bold text-secondary">Payout account ID</dt><dd className="break-all">{resource.data.payoutAccount._id || "—"}</dd></div>
-                  <div><dt className="text-xs font-bold text-secondary">Payout account user ID</dt><dd className="break-all">{resource.data.payoutAccount.user || "—"}</dd></div>
-                  <div><dt className="text-xs font-bold text-secondary">Payout account profile ID</dt><dd className="break-all">{resource.data.payoutAccount.profile || "—"}</dd></div>
                   <div><dt className="text-xs font-bold text-secondary">Payout account created</dt><dd>{formatAdminDate(resource.data.payoutAccount.createdAt)}</dd></div>
                   <div><dt className="text-xs font-bold text-secondary">Payout account updated</dt><dd>{formatAdminDate(resource.data.payoutAccount.updatedAt)}</dd></div>
                 </dl>
@@ -824,12 +818,12 @@ export const AdminInspectorDetailPage = () => {
                 <ul className="mt-5 grid gap-2 sm:grid-cols-2">
                   {resource.data.reviews.map((review) => <li key={review.id} className="rounded-lg border border-outline-variant/20 p-3"><span className="font-bold">Rating: {review.rating}</span><span className="ml-2 break-all text-xs text-secondary">Review {review.id}</span></li>)}
                 </ul>
-              ) : <p className="mt-4 text-sm text-secondary">No review entries were returned.</p>}
+              ) : <p className="mt-4 text-sm text-secondary">No review updates are available yet.</p>}
             </section>
           </div>
           <aside className="h-fit rounded-2xl bg-white p-5 shadow-sm">
             <h2 className="font-black">Profile actions</h2>
-            <p className="mt-2 text-xs text-secondary">The server checks current staff access. Protected decisions use a one-use authenticator challenge bound to the exact action and profile.</p>
+            <p className="mt-2 text-xs text-secondary">Your staff access is checked before each decision. Sensitive actions need a fresh two-step confirmation for this task and profile.</p>
             {!canReviewIdentity && !canManageNetwork ? <p className="mt-4 rounded-lg bg-surface-container-low p-3 text-sm text-secondary">This staff profile has read access to the Inspection Partner details, but no management action is available.</p> : null}
             {canReviewIdentity && profile.verificationStatus === "under_review" ? (
               <div className="mt-4 space-y-3">

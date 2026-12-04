@@ -59,7 +59,7 @@ const OwnerRow = ({ owner }: { owner: User }) => (
       <div className="text-[10px] text-secondary font-medium">Joined Date</div>
     </td>
     <td className="px-6 py-5">
-      <span className="text-sm font-semibold capitalize">{owner.accountStatus || 'Not returned'}</span>
+      <span className="text-sm font-semibold capitalize">{owner.accountStatus || 'not provided'}</span>
     </td>
     <td className="px-6 py-5">
       <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${

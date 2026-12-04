@@ -112,7 +112,7 @@ const ValuationPage = () => {
             {property?.title ?? 'Property valuation'}
           </h1>
           <p className={'mt-2 text-sm text-secondary'}>
-            Automated research estimate based only on evidence returned by
+            Automated research estimate based only on information provided by
             RealtIQ. It is not a certified appraisal, offer, guarantee, or title
             opinion.
           </p>

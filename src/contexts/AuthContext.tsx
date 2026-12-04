@@ -129,7 +129,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         localStorage.getItem('token') === session.token && localStorage.getItem('activeProfileId') === profileId;
       if (!stillCurrent) return null;
       if (nextAccess.accountId !== session.userId || nextAccess.profileId !== profileId) {
-        throw new Error('The server access projection does not match the current account and staff profile. Sign in again or select an authorized staff profile.');
+        throw new Error('Your staff access details no longer match this profile. Sign in again or choose an authorized staff profile.');
       }
       setAdminAccess(nextAccess);
       setAdminAccessNotAssigned(!nextAccess.staffDepartments.length && !nextAccess.capabilities.length);

@@ -67,9 +67,9 @@ export const buildLandlordKycProgress = ({
       label: 'Review profile details',
       state: profileStepComplete ? 'complete' : 'current',
       detail: caseSubmitted
-        ? 'The server accepted the profile draft for KYC review.'
+        ? 'Your profile details have been saved for KYC review.'
         : hasOnboardingDraft && intakeMissingCount === 0
-          ? 'The required profile details returned by the server are complete.'
+          ? 'Your required profile details are complete.'
           : hasOnboardingDraft
             ? `Complete ${missingProfileDetails} before adding evidence.`
           : 'Load and review the current profile setup draft before moving to evidence.',
@@ -82,7 +82,7 @@ export const buildLandlordKycProgress = ({
         ? 'The submitted case contains the evidence accepted for review.'
         : profileStepComplete
           ? availableEvidenceCount > 0
-            ? `${availableEvidenceCount} available file${availableEvidenceCount === 1 ? '' : 's'} loaded. The server checks route-specific evidence requirements when you submit.`
+            ? `${availableEvidenceCount} available file${availableEvidenceCount === 1 ? '' : 's'} loaded. Your identity route determines which documents you need to submit.`
             : 'Upload the private evidence required for your profile and identity route.'
           : `${availableEvidenceCount} available file${availableEvidenceCount === 1 ? '' : 's'} exist, but this step follows profile review.`,
     },
@@ -91,9 +91,9 @@ export const buildLandlordKycProgress = ({
       label: 'Submit KYC for review',
       state: submissionStepComplete ? 'complete' : evidenceStepComplete ? 'current' : 'upcoming',
       detail: caseSubmitted
-        ? `Case ${latestCase?.id} was submitted. Its server status is ${latestCase?.state.replaceAll('_', ' ')}.`
+        ? `Your case was submitted. Current status: ${latestCase?.state.replaceAll('_', ' ')}.`
         : evidenceStepComplete
-          ? 'Choose the required identity route and evidence, then submit with your authenticator.'
+          ? 'Choose your identity route and add the required documents, then submit for review.'
           : 'This step opens after profile review and private evidence are complete.',
     },
     {
@@ -105,13 +105,13 @@ export const buildLandlordKycProgress = ({
           ? 'needs_action'
           : 'upcoming',
       detail: approved
-        ? 'KYC approval is confirmed by the current server status.'
+        ? 'Your KYC approval is confirmed.'
         : caseState === 'submitted' || caseState === 'under_review'
           ? 'Your case is waiting for an authorized reviewer.'
           : caseState === 'rejected'
-            ? 'Review the decision and rejection codes before taking the next allowed step.'
+            ? 'Review the reason for the decision before taking the next step.'
             : caseState === 'withdrawn' || caseState === 'superseded' || caseState === 'expired'
-              ? `The latest case is ${caseState}. Review its history before submitting again, if allowed.`
+              ? `Your latest case is ${caseState}. Review its history before submitting again, if allowed.`
               : 'A reviewer decision appears here after a case is submitted.',
     },
   ];
@@ -124,22 +124,22 @@ export const buildLandlordKycProgress = ({
 
   if (approved) {
     summary = 'Your KYC has been approved. This status comes from the current profile or case response.';
-    nextAction = 'No further KYC action is required unless the server later changes your verification status.';
+    nextAction = 'No further KYC action is needed unless your verification status changes.';
   } else if (caseState === 'submitted' || caseState === 'under_review') {
     summary = `Your KYC case is ${caseState.replaceAll('_', ' ')}. The reviewer decision is not complete yet.`;
-    nextAction = 'Wait for the authorized review, or open the case details and history for the latest status.';
+    nextAction = 'Wait for the authorized review, or open the case details and history to see the latest status.';
   } else if (caseState === 'rejected') {
     summary = 'The latest KYC case was rejected. KYC is not approved.';
-    nextAction = 'Open the case details and history, review the returned rejection codes, and correct the required items before taking another allowed step.';
+    nextAction = 'Open the case details and history, review the reasons for the decision, and correct the required items before taking another step.';
   } else if (caseSubmitted) {
     summary = `The latest KYC case is ${latestCase?.state.replaceAll('_', ' ')}. KYC is not confirmed as approved.`;
-    nextAction = 'Open the case details and history to see the authoritative status and next permitted action.';
+    nextAction = 'Open the case details and history to see the latest status and next step.';
   } else if (latestCase) {
-    summary = `The latest KYC case returned an unrecognized status: ${latestCase.state.replaceAll('_', ' ')}. KYC is not confirmed as approved.`;
-    nextAction = 'Refresh the case list, then review its authoritative status and history before taking another action.';
+    summary = `Your latest KYC case has an unfamiliar status: ${latestCase.state.replaceAll('_', ' ')}. KYC approval is not confirmed.`;
+    nextAction = 'Refresh the case list, then review the latest status and history before taking another action.';
   } else if (!hasOnboardingDraft) {
-    summary = 'The onboarding draft is unavailable, so KYC readiness cannot be assessed yet.';
-    nextAction = 'Refresh this page to reload the current profile draft before submitting KYC.';
+    summary = 'Your profile details could not be loaded, so KYC readiness cannot be checked yet.';
+    nextAction = 'Refresh this page to load your profile details before submitting KYC.';
   } else if (intakeMissingCount > 0) {
     summary = `The profile draft still needs: ${missingProfileDetails}.`;
     nextAction = `Complete and save ${missingProfileDetails} in the Profile draft below before moving to evidence.`;
@@ -148,7 +148,7 @@ export const buildLandlordKycProgress = ({
       ? `KYC has not been submitted. Profile review is complete and ${availableEvidenceCount} available evidence file${availableEvidenceCount === 1 ? ' is' : 's are'} ready to review.`
       : 'KYC has not been submitted. Profile review is complete; add private evidence to continue.';
     nextAction = evidenceStepComplete
-      ? 'Choose the applicable identity route, select the evidence required by the server, and submit a verification case.'
+      ? 'Choose your identity route, add the required documents, and submit your case for review.'
       : 'Add the private evidence required for your profile and identity route before submitting the case.';
   }
 

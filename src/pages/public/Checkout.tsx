@@ -12,7 +12,7 @@ const Checkout = () => {
       <PageNotice
         title={propertyId ? 'Outright checkout unavailable' : 'Checkout'}
         description={propertyId
-          ? 'Property checkout requires the server checkout and step-up challenge contract before payment can start. Your property selection has been retained.'
+          ? 'We could not start payment for this property. Your selection has been kept. Please try again or contact support.'
           : 'Select a property before starting checkout.'}
         actionLabel={propertyId ? 'Open Property' : 'Browse Properties'}
         actionTo={propertyId ? `/properties/${encodeURIComponent(propertyId)}` : '/properties'}

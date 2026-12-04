@@ -7,6 +7,7 @@ import { useAsync } from '../../../hooks/useAsync';
 import { projectService, type ProjectImportListResponse } from '../../../services/projectService';
 import type { ProjectImportSession } from '../../../types';
 import { formatDate, labelize } from '../../../utils/projectFormatters';
+import { plainLanguageText } from '../../../utils/apiErrorMessage';
 
 const rowStatusClass = (status: string) =>
   status === 'imported' || status === 'valid'
@@ -37,9 +38,9 @@ const AdminPropertyImports = () => {
           {!loading && !error && session ? (
             <>
               <header className="rounded-xl bg-white p-6">
-                <p className="text-xs font-bold uppercase tracking-widest text-secondary">{session.originalFileName || session.importSessionId}</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-secondary">{session.originalFileName || 'Uploaded property file'}</p>
                 <h1 className="mt-2 text-3xl font-black">Property import inspection</h1>
-                <p className="mt-2 text-sm text-secondary">{session.project.name || session.project.id} - {labelize(session.status)} - uploaded {formatDate(session.uploadedAt)}</p>
+                <p className="mt-2 text-sm text-secondary">{session.project.name || 'Project details unavailable'} - {labelize(session.status)} - uploaded {formatDate(session.uploadedAt)}</p>
               </header>
               <section className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {Object.entries(session.summary).map(([key, value]) => <div key={key} className="rounded-xl bg-white p-4"><p className="text-[10px] font-bold uppercase tracking-widest text-secondary">{labelize(key)}</p><p className="mt-1 text-2xl font-black">{value}</p></div>)}
@@ -60,7 +61,7 @@ const AdminPropertyImports = () => {
                             <ul className="mt-2 space-y-1">
                               {[...row.errors.map((message) => ({ ...message, severity: 'error' as const })), ...row.warnings.map((message) => ({ ...message, severity: 'warning' as const }))].map((message, index) => (
                                 <li key={`${row.rowNumber}:${message.code}:${index}`} className={message.severity === 'error' ? 'text-red-800' : 'text-amber-800'}>
-                                  {message.severity === 'error' ? 'Error' : 'Warning'}{message.field ? ` · ${message.field}` : ''}{message.code ? ` (${message.code})` : ''}: {message.message}
+                                  {message.severity === 'error' ? 'Error' : 'Warning'}{message.field ? ` · ${message.field.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('.', ' ')}` : ''}: {plainLanguageText(message.message)}
                                 </li>
                               ))}
                             </ul>
@@ -98,7 +99,7 @@ const AdminPropertyImports = () => {
               <tbody className="divide-y divide-outline-variant/10">
                 {list.map((item) => (
                   <tr key={item._id}>
-                    <td className="p-4 font-bold">{item.originalFileName || item._id}</td>
+                    <td className="p-4 font-bold">{item.originalFileName || 'Property import'}</td>
                     <td className="p-4">{labelize(item.status)}</td>
                     <td className="p-4">{item.importedRows}/{item.totalRows} imported</td>
                     <td className="p-4">{formatDate(item.uploadedAt)}</td>

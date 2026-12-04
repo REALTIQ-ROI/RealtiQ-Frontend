@@ -78,7 +78,7 @@ const PaymentDetails = () => {
     try {
       const result = await paymentService.verifyPayment(payment.reference);
       // A verification response is not a substitute for the current authorized
-      // payment projection. The server record remains the display authority.
+      // payment projection. Payment details shown here are the latest confirmed information.
       const refreshedPayment = await paymentService.getPaymentById(payment._id);
       setPayment(refreshedPayment);
       if (result.verified) {
@@ -247,8 +247,8 @@ const PaymentDetails = () => {
               {[
                 { label: 'Payment Reference', value: payment.reference, mono: true },
                 { label: 'Amount', value: formatPaymentMajor(payment.amount, payment.currency) },
-                { label: 'Currency', value: payment.currency ?? 'Not returned' },
-                { label: 'Purpose', value: payment.purpose ?? 'Not returned' },
+                { label: 'Currency', value: payment.currency ?? 'not provided' },
+                { label: 'Purpose', value: payment.purpose ?? 'not provided' },
                 { label: 'Status', value: payment.status.toUpperCase() },
                 { label: 'Transaction Date', value: formatDate(payment.createdAt) },
               ].map((row) => (
@@ -332,7 +332,7 @@ const PaymentDetails = () => {
               </div>
               <div>
                 <h4 className="text-sm font-bold text-white">Secured Transaction</h4>
-                <p className="text-xs opacity-70">The server confirms payment status from the original provider reference.</p>
+                <p className="text-xs opacity-70">Payment status is checked against the original payment reference.</p>
               </div>
             </div>
           </div>

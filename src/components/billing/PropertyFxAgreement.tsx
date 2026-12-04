@@ -2,9 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { fxAgreementService, type FxAgreement } from '../../services/fxAgreementService';
 import { formatMoneyMinor } from '../../utils/moneyMinor';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 
 const isCurrentConfirmed = (agreement: FxAgreement) =>
   agreement.status === 'confirmed' && !agreement.consumedAt && Date.parse(agreement.expiresAt) > Date.now();
+const agreementStatusLabel = (status: string) => ({
+  proposed: 'Waiting for the other party', confirmed: 'Agreed', consumed: 'Used for payment', expired: 'Expired',
+}[status] ?? 'Status unavailable');
 
 /** A buyer and seller agree on an NGN amount; the server derives the rate. */
 type FxPanelProps = ({ propertyId: string; installment?: never } | { propertyId?: never; installment: { id: string; scheduleItemId: string; listedAmountMinor: number } }) & { onSelect: (id: string | null) => void };
@@ -38,7 +42,7 @@ const PropertyFxAgreement = ({ propertyId, installment, onSelect }: FxPanelProps
       setSelectedId(current?.id ?? '');
       onSelect(current?.id ?? null);
     } catch (raw) {
-      if (version === requestVersion.current) { setAgreements([]); setSelectedId(''); onSelect(null); setError(raw instanceof Error ? raw.message : 'Unable to load FX agreements.'); }
+      if (version === requestVersion.current) { setAgreements([]); setSelectedId(''); onSelect(null); setError(apiErrorMessage(raw, 'Unable to load currency agreements.')); }
     } finally { if (version === requestVersion.current) setLoading(false); }
   }, [profileId, resourceKey, propertyId, installment, scheduleItemId, selectedId, onSelect]);
 
@@ -56,7 +60,7 @@ const PropertyFxAgreement = ({ propertyId, installment, onSelect }: FxPanelProps
       setError('Enter the agreed positive whole NGN amount.'); return;
     }
     if (installment && (!installment.scheduleItemId || !Number.isSafeInteger(installment.listedAmountMinor) || installment.listedAmountMinor <= 0)) {
-      setError('The current USD installment amount or schedule item is unavailable. Refresh the plan.'); return;
+      setError('The current US dollar instalment amount or payment due date is unavailable. Refresh the plan.'); return;
     }
     if (busy || !window.confirm('Propose this NGN amount to the seller? The seller must confirm it before payment.')) return;
     operationKey.current ??= `fx_${crypto.randomUUID()}`;
@@ -66,36 +70,36 @@ const PropertyFxAgreement = ({ propertyId, installment, onSelect }: FxPanelProps
         ? { installmentId: installment.id, scheduleItemId: installment.scheduleItemId, listedAmountMinor: installment.listedAmountMinor, payableAmountMinor: amount * 100, operationKey: operationKey.current }
         : { propertyId: propertyId!, payableAmountMinor: amount * 100, operationKey: operationKey.current };
       const result = await fxAgreementService.propose(body);
-      setNotice(`Proposal ${result.agreement.status.replaceAll('_', ' ')}. The seller must confirm the current terms before payment.`);
+      setNotice(`Your proposal is ${agreementStatusLabel(result.agreement.status).toLowerCase()}. The seller must agree before payment.`);
       await refresh();
-    } catch (raw) { setError(raw instanceof Error ? raw.message : 'The proposal could not be confirmed. Refresh before retrying with the same proposal.'); }
+    } catch (raw) { setError(apiErrorMessage(raw, 'The proposal could not be sent. Refresh before trying again.')); }
     finally { setBusy(false); }
   };
 
   const confirm = async (agreement: FxAgreement) => {
-    if (busy || !window.confirm(`Confirm the server-returned NGN amount ${formatMoneyMinor(agreement.payableAmountMinor, 'NGN')} for this USD listing?`)) return;
+    if (busy || !window.confirm(`Confirm this NGN amount for the USD listing: ${formatMoneyMinor(agreement.payableAmountMinor, 'NGN')}?`)) return;
     setBusy(true); setError(''); setNotice('');
     try {
       const result = await fxAgreementService.confirm(agreement.id, agreement.version);
-      setNotice(`Agreement status: ${result.status}. Refresh the listing before continuing to payment.`);
+      setNotice(`Agreement status: ${agreementStatusLabel(result.status)}. Refresh the listing before continuing to payment.`);
       await refresh();
-    } catch (raw) { setError(raw instanceof Error ? raw.message : 'The agreement changed. Refresh before deciding again.'); }
+    } catch (raw) { setError(apiErrorMessage(raw, 'The agreement details changed. Refresh before deciding again.')); }
     finally { setBusy(false); }
   };
 
   if (!profileId || (user?.role !== 'buyer' && user?.role !== 'owner')) return null;
-  return <section className="rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-4" aria-label="USD payment agreement">
-    <h3 className="font-bold">USD {installment ? 'installment' : 'listing'} payment agreement</h3>
-    <p className="mt-1 text-sm text-secondary">Buyer and seller must agree on the NGN payable amount. The server derives the rate and confirms the current {installment ? 'schedule item' : 'listing'}; an agreement expires at the end of the Lagos day.</p>
+  return <section className="rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-4" aria-label="US dollar payment agreement">
+    <h3 className="font-bold">US dollar {installment ? 'instalment' : 'listing'} payment agreement</h3>
+    <p className="mt-1 text-sm text-secondary">The buyer and seller must agree on the amount payable in NGN. The amount is based on the current {installment ? 'payment due' : 'listing'} and this agreement expires at the end of the day in Lagos.</p>
     <button type="button" className="mt-2 text-sm font-bold underline" disabled={loading || busy} onClick={() => void refresh()}>{loading ? 'Loading agreements…' : 'Refresh agreements'}</button>
     {error ? <p role="alert" className="mt-2 text-sm text-error">{error}</p> : null}
     {notice ? <p role="status" className="mt-2 text-sm">{notice}</p> : null}
     {user?.role === 'buyer' ? <div className="mt-3 flex flex-wrap items-end gap-2"><label className="text-sm font-bold">Agreed amount (whole NGN)<input type="number" min="1" step="1" value={amountNgn} onChange={(event) => { setAmountNgn(event.target.value); operationKey.current = null; }} className="mt-1 block rounded-lg border p-2" /></label><button type="button" disabled={busy || loading} onClick={() => void propose()} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary disabled:opacity-50">Propose amount</button></div> : null}
     {agreements.length ? <ul className="mt-4 space-y-2">{agreements.map((agreement) => <li key={agreement.id} className="rounded-lg bg-surface-container-low p-3 text-sm">
-      <strong>{formatMoneyMinor(agreement.payableAmountMinor, 'NGN')}</strong> · {agreement.status.replaceAll('_', ' ')} · server rate {agreement.rateNgnPerUsd} NGN/USD · expires {new Date(agreement.expiresAt).toLocaleString('en-NG')}
+      <strong>{formatMoneyMinor(agreement.payableAmountMinor, 'NGN')}</strong> · {agreementStatusLabel(agreement.status)} · agreed rate ₦{agreement.rateNgnPerUsd.toLocaleString('en-NG')} per US$1 · expires {new Date(agreement.expiresAt).toLocaleString('en-NG')}
       {agreement.buyerProfileId === profileId && isCurrentConfirmed(agreement) && (!installment || agreement.scheduleItemId === scheduleItemId) ? <label className="ml-3 inline-flex items-center gap-2"><input type="radio" name={`fx-${resourceKey}`} checked={selectedId === agreement.id} onChange={() => { setSelectedId(agreement.id); onSelect(agreement.id); }} />Use this confirmed agreement</label> : null}
       {agreement.sellerProfileId === profileId && agreement.status === 'proposed' && !agreement.consumedAt && Date.parse(agreement.expiresAt) > Date.now() && (!installment || agreement.scheduleItemId === scheduleItemId) ? <button type="button" disabled={busy} onClick={() => void confirm(agreement)} className="ml-3 font-bold underline disabled:opacity-50">Confirm as seller</button> : null}
-    </li>)}</ul> : !loading ? <p className="mt-3 text-sm text-secondary">No FX agreements returned for this profile and listing.</p> : null}
+    </li>)}</ul> : !loading ? <p className="mt-3 text-sm text-secondary">There are no currency agreements for this profile and listing yet.</p> : null}
   </section>;
 };
 

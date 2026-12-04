@@ -30,14 +30,14 @@ const AdminCartCheckoutDetail = () => {
 
   const beginRetry = async () => {
     if (!canManageFinance || !data || !canRetry(data) || retrying || retryStepUp.busy || retryStepUp.challenge) return;
-    if (!window.confirm('Retry eligible allocations for this already paid checkout? This does not start another payment.')) return;
+    if (!window.confirm('Retry services that did not start for this paid checkout? This will not charge the buyer again.')) return;
     const body = {};
     setRetryMessage('');
     await retryStepUp.begin({
       method: 'POST',
       path: `/api/admin/cart-checkouts/${encodeURIComponent(checkoutId)}/retry-allocations`,
       body,
-      label: 'Retry eligible paid checkout allocations',
+      label: 'Refresh services for this paid checkout',
       execute: (challengeId) => cartService.adminRetryCartAllocations(checkoutId, challengeId),
     });
   };
@@ -47,9 +47,9 @@ const AdminCartCheckoutDetail = () => {
     try {
       const result = await retryStepUp.complete(code);
       if (!result.ok) return false;
-      setRetryMessage('The retry request was accepted. Refreshing authoritative allocation states…');
+      setRetryMessage('The update was accepted. Refreshing service statuses…');
       await execute();
-      setRetryMessage('Allocation states were refreshed from the server. Pending or failed rows remain visible until the server confirms a terminal result.');
+      setRetryMessage('Service statuses have been refreshed. Incomplete services remain listed until they finish or need attention.');
       return true;
     } finally {
       setRetrying(false);
@@ -67,27 +67,27 @@ const AdminCartCheckoutDetail = () => {
             <section className="rounded-xl border border-outline-variant/10 bg-white p-6">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-secondary">{data.checkout.paymentReference || data.checkout.checkoutId}</p>
+                  <p className="text-xs font-bold uppercase tracking-widest text-secondary">{data.checkout.paymentReference || 'Payment reference unavailable'}</p>
                   <h1 className="mt-2 text-3xl font-black">{formatNgn(data.checkout.totalAmount)}</h1>
                   {data.user ? <p className="mt-2 text-sm text-secondary">{data.user.name} - {data.user.email}</p> : null}
-                  {data.payment ? <p className="mt-1 text-xs text-secondary">Payment {data.payment._id} - {data.payment.status}</p> : null}
+                  {data.payment ? <p className="mt-1 text-xs text-secondary">Payment status: {checkoutStatusLabel(data.payment.status)}</p> : null}
                 </div>
                 <div className="flex flex-wrap gap-3">
                   <span className={`h-fit rounded-full px-3 py-1 text-xs font-bold ${checkoutStatusClasses(data.checkout.status)}`}>
                     {checkoutStatusLabel(data.checkout.status)}
                   </span>
                   {canManageFinance && canRetry(data) ? (
-                    <button type="button" disabled={retrying || retryStepUp.busy || Boolean(retryStepUp.challenge)} onClick={() => void beginRetry()} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60">Retry eligible allocations with authenticator</button>
+                    <button type="button" disabled={retrying || retryStepUp.busy || Boolean(retryStepUp.challenge)} onClick={() => void beginRetry()} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60">Retry service setup after confirming with your authenticator app</button>
                   ) : null}
                 </div>
               </div>
             </section>
-            {canManageFinance && canRetry(data) ? <p role="note" className="text-sm text-secondary">Retry is available only while the payment is server-reported paid and eligible allocation rows remain. The retry does not charge the buyer again.</p> : null}
+            {canManageFinance && canRetry(data) ? <p role="note" className="text-sm text-secondary">Retry is available only after payment is confirmed and eligible items remain. The retry does not charge the buyer again.</p> : null}
             {retryMessage ? <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{retryMessage}</p> : null}
             {retryStepUp.error && !retryStepUp.challenge ? <p role="alert" className="rounded-lg bg-error-container p-3 text-sm text-on-error-container">{retryStepUp.error}</p> : null}
             <section className="rounded-xl border border-outline-variant/10 bg-white">
               <div className="border-b border-outline-variant/10 p-5">
-                <h2 className="text-xl font-black">Allocation items</h2>
+                <h2 className="text-xl font-black">Services in this checkout</h2>
               </div>
               <div className="divide-y divide-outline-variant/10">
                 {data.checkout.items.map((item) => (
@@ -95,7 +95,7 @@ const AdminCartCheckoutDetail = () => {
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div>
                         <p className="text-xs font-bold uppercase tracking-widest text-secondary">{cartItemTypeLabel(item.type)}</p>
-                        <h3 className="mt-1 font-bold">{item.description || item.resourceId}</h3>
+                        <h3 className="mt-1 font-bold">{item.description || 'Service details unavailable'}</h3>
                         {item.failureReason ? <p className="mt-2 text-sm text-amber-800">{item.failureReason}</p> : null}
                       </div>
                       <div className="flex items-center gap-3">

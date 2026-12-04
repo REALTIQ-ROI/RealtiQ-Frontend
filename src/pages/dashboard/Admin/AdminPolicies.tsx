@@ -77,6 +77,11 @@ const policyValueForDisplay = (key: AdminPolicyKey, value: AdminPolicyJsonValue 
     : {};
 };
 
+const policyStateLabels: Record<string, string> = { unconfigured: 'Not set up yet', configured: 'Active', approved: 'Approved', pending: 'Waiting for review', prepared: 'Sent for review', rejected: 'Declined', unavailable: 'Unavailable', ready: 'Ready' };
+const policyStateLabel = (state: string) => policyStateLabels[state] ?? 'Status unavailable';
+const departmentLabels: Record<string, string> = { executive: 'Executive / Super Admin', sales_partnerships: 'Sales & Partnerships', customer_support: 'Customer Support', trust_safety: 'Trust & Safety', legal_verification: 'Legal & Verification', escrow_operations: 'Escrow Operations', finance: 'Finance', listings_quality: 'Listings Quality', third_party_network: 'Third-Party Network', technical: 'Technical', data_market_intelligence: 'Data & Market Intelligence', marketing_growth: 'Marketing & Growth', compliance_data_protection: 'Compliance & Data Protection', internal_audit: 'Internal Audit' };
+const departmentLabel = (id: string) => departmentLabels[id] ?? 'Assigned team';
+
 const safeDate = (value?: string | null) => {
   if (!value) return 'Not recorded';
   const parsed = new Date(value);
@@ -125,11 +130,10 @@ const PolicyValueDisplay = ({ value }: { value: AdminPolicyJsonValue | null }) =
 
 const errorText = (error: unknown) => {
   if (error instanceof ApiRequestError) {
-    const code = error.code ? ` (${error.code})` : '';
     const requestId = error.requestId ? ` · Support reference: ${error.requestId}` : '';
-    return `${error.message}${code}${requestId}`;
+    return `${error.message}${requestId}`;
   }
-  return error instanceof Error ? error.message : 'The policy request could not be completed.';
+  return error instanceof Error ? error.message : 'This setting could not be changed. Please try again.';
 };
 
 const requestIdSuffix = (error: unknown) => error instanceof ApiRequestError && error.requestId
@@ -414,7 +418,7 @@ const PolicyEditor = ({
         const raw = inputs[key];
         const number = typeof raw === 'string' && raw.trim() ? Number(raw) : NaN;
         if (!Number.isInteger(number) || number < 1 || number > 36500) {
-          periodErrors.push(`${label}: enter a whole number of days from 1 to 36,500, or choose Use environment default.`);
+          periodErrors.push(`${label}: enter a whole number of days from 1 to 36,500, or choose Use website default.`);
         }
         valueDraft[key] = typeof raw === 'string' ? raw : '';
       }
@@ -437,8 +441,8 @@ const PolicyEditor = ({
     if (policyKey === 'verification_case_review') {
       if (verificationRecipientDirectoryStatus !== 'ready') {
         setFormError(verificationRecipientDirectoryStatus === 'restricted'
-          ? 'The eligible administrator directory is available to Executive admins only. Ask an Executive admin to prepare this policy revision.'
-          : 'Load the eligible administrator directory before submitting this policy revision.');
+          ? 'The eligible administrator directory is available to Executive admins only. Ask an Executive admin to prepare this policy change.'
+          : 'Load the eligible administrator directory before submitting this policy change.');
         return;
       }
       if (!verificationRecipientCandidates.length) {
@@ -453,14 +457,14 @@ const PolicyEditor = ({
       }
     }
     if (!policy || !Number.isInteger(policy.revision) || policy.revision < 0) {
-      setFormError('The current policy revision is unavailable. Refresh before submitting.'); return;
+      setFormError('The current policy details are unavailable. Refresh before submitting.'); return;
     }
     if (policy.value && hasSensitiveFields(policy.value)) {
-      setFormError('This policy contains sensitive fields and is read-only in this editor.'); return;
+      setFormError('This setting contains private information and cannot be changed here.'); return;
     }
     const schemaDrift = findPolicySchemaDrift(metadata.fields, policy.value);
     if (schemaDrift.length) {
-      setFormError(`The active value contains fields this editor does not recognize (${schemaDrift.join(', ')}). Refresh or ask the policy owner to reconcile the schema before editing.`);
+      setFormError('This setting includes choices this page cannot change. Refresh or contact your system administrator before continuing.');
       return;
     }
     const reason = draft.reason.trim();
@@ -472,7 +476,7 @@ const PolicyEditor = ({
     if (policyKey === 'map_display_provider') {
       const provider = isObject(value) ? value.provider : undefined;
       if (!mapConfig || typeof provider !== 'string' || !availableMapProviders.some((option) => option.id === provider)) {
-        setFormError('Select a map renderer supported by the server and configured for this website.');
+        setFormError('Choose a map service available for this website.');
         return;
       }
     }
@@ -481,13 +485,13 @@ const PolicyEditor = ({
 
   const requestDecision = (revision: AdminPolicyRevision, decision: 'approved' | 'rejected') => {
     const verb = decision === 'approved' ? 'approve' : 'reject';
-    if (!window.confirm(`Are you sure you want to ${verb} this ${metadata.label} revision? The server checks authority and records the decision.`)) return;
+    if (!window.confirm(`Are you sure you want to ${verb} this ${metadata.label} change? Your access is checked and the decision is recorded.`)) return;
     void onDecision(policyKey, revision, decision);
   };
 
-  if (panel.loading && !policy) return <LoadingState label={`Loading ${metadata.label} policy...`} />;
-  if (panel.policyError && !policy) return <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800" role="alert"><p>{panel.policyError}</p><Button type="button" variant="secondary" className="mt-3" onClick={() => onRetry(policyKey)}>Retry policy and history</Button></div>;
-  if (!policy) return <div className="rounded-2xl border border-outline-variant/15 bg-white p-5" role="status">No policy response is available.</div>;
+  if (panel.loading && !policy) return <LoadingState label={`Loading ${metadata.label} settings...`} />;
+  if (panel.policyError && !policy) return <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800" role="alert"><p>{panel.policyError}</p><Button type="button" variant="secondary" className="mt-3" onClick={() => onRetry(policyKey)}>Try again</Button></div>;
+  if (!policy) return <div className="rounded-2xl border border-outline-variant/15 bg-white p-5" role="status">These settings are temporarily unavailable.</div>;
 
   const currentHasSecret = policy.value !== null && hasSensitiveFields(policy.value);
   const schemaDrift = findPolicySchemaDrift(metadata.fields, policy.value);
@@ -504,104 +508,101 @@ const PolicyEditor = ({
       <div>
         <p className="policy-detail-eyebrow">{metadata.category}</p>
         <h2 id={`${policyKey}-heading`}>{metadata.label}</h2>
-        <p className="policy-detail-key">{policyKey}</p>
         <div className="policy-detail-meta">
-          {metadata.department ? <span>{metadata.department.replaceAll('_', ' ')}</span> : null}
-          <span>{canManage ? 'Revision access' : 'View access'}</span>
+          {metadata.department ? <span>{departmentLabel(metadata.department)}</span> : null}
+          <span>{canManage ? 'Can edit settings' : 'View only'}</span>
         </div>
       </div>
       <div className="policy-detail-summary">
-        <span className="policy-detail-status" data-state={policy.state}>{policy.state}</span>
-        <p>Approved revision <strong>{policy.revision}</strong></p>
+        <span className="policy-detail-status" data-state={policy.state}>{policyStateLabel(policy.state)}</span>
       </div>
     </header>
-    <nav className="policy-detail-nav" aria-label="Policy detail sections">
-      <a href="#policy-current">Current policy</a>
+    <nav className="policy-detail-nav" aria-label="Setting details">
+      <a href="#policy-current">Current settings</a>
       <a href="#policy-editor">{canManage ? 'Edit values' : 'Access details'}</a>
-      <a href="#policy-history">Revision history</a>
+      <a href="#policy-history">Change history</a>
     </nav>
 
     {panel.policyError ? <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{panel.policyError}</div> : null}
     <div className="policy-detail-grid">
       <div id="policy-current" className="policy-detail-card policy-detail-current space-y-3">
-        <h3 className="font-bold">Current active policy</h3>
-        <p className="text-sm">State: <strong className="capitalize">{policy.state}</strong></p>
-        <p className="text-sm">Approved revision: <strong>{policy.revision}</strong></p>
+        <h3 className="font-bold">Current settings</h3>
+        <p className="text-sm">Status: <strong>{policyStateLabel(policy.state)}</strong></p>
         {policy.approvedAt ? <p className="text-sm">Approved/effective: {safeDate(policy.approvedAt)}</p> : null}
-        {policyKey === 'retention' ? <section className="space-y-3 rounded-lg border border-outline-variant/15 bg-surface-container-low p-4" aria-label="Effective retention periods">
-          <div><h3 className="font-bold">Effective retention periods</h3><p className="mt-1 text-xs text-secondary">These are the current values used by the backend. The source and environment fallback are returned by the server.</p></div>
+        {policyKey === 'retention' ? <section className="space-y-3 rounded-lg border border-outline-variant/15 bg-surface-container-low p-4" aria-label="Retention periods in use">
+          <div><h3 className="font-bold">Retention periods in use</h3><p className="mt-1 text-xs text-secondary">These are the current values. Each value and its website default are shown.</p></div>
           {policy.effectiveRetentionPeriods?.length ? <dl className="grid gap-3 sm:grid-cols-2">{retentionPeriodFields.map(({ key, label }) => {
             const period = policy.effectiveRetentionPeriods?.find((item) => item.key === key);
-            return <div key={key} className="rounded-lg bg-white p-3 text-sm"><dt className="font-bold">{label}</dt><dd className="mt-1"><strong>{period ? `${period.value} ${period.unit}` : 'Unavailable'}</strong>{period ? ` · Source: ${period.source === 'database' ? 'Console value (database)' : 'Environment'}` : null}</dd>{period ? <dd className="mt-1 text-xs text-secondary">Environment default: {period.environmentDefault} {period.unit} · <code>{period.environmentVariable}</code></dd> : null}</div>;
-          })}</dl> : <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Effective period values have not been returned. Refresh the policy before changing retention periods.</p>}
+            return <div key={key} className="rounded-lg bg-white p-3 text-sm"><dt className="font-bold">{label}</dt><dd className="mt-1"><strong>{period ? `${period.value} ${period.unit}` : 'Unavailable'}</strong>{period ? ` · Set by: ${period.source === 'database' ? 'Saved setting' : 'Website default'}` : null}</dd>{period ? <dd className="mt-1 text-xs text-secondary">Website default: {period.environmentDefault} {period.unit}</dd> : null}</div>;
+          })}</dl> : <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">We could not load the current retention periods. Refresh before changing them.</p>}
         </section> : null}
-        {policyKey === 'map_display_provider' && mapConfig ? <div className="rounded-lg bg-surface-container-low p-4 text-sm" aria-label="Effective map renderer">
-          <p>Active renderer: <strong>{mapConfig.supportedProviders.find((provider) => provider.id === mapConfig.provider)?.label ?? mapConfig.provider}</strong></p>
-          <p className="mt-1 text-xs text-secondary">{mapConfig.selectionSource === 'default' ? 'Backend default · no explicit policy selected' : `Selected by Console policy · revision ${mapConfig.policyRevision}`}</p>
+        {policyKey === 'map_display_provider' && mapConfig ? <div className="rounded-lg bg-surface-container-low p-4 text-sm" aria-label="Map currently in use">
+          <p>Map service in use: <strong>{mapConfig.supportedProviders.find((provider) => provider.id === mapConfig.provider)?.label ?? 'Selected map'}</strong></p>
+          <p className="mt-1 text-xs text-secondary">{mapConfig.selectionSource === 'default' ? 'Website default · no saved choice yet' : 'Selected in the saved map settings'}</p>
         </div> : null}
         {policyKey === 'map_display_provider' && mapConfigStatus !== 'ready' ? <div role={mapConfigStatus === 'error' ? 'alert' : 'status'} className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-          <p>{mapConfigStatus === 'loading' ? 'Loading the effective map renderer…' : 'The effective map renderer could not be confirmed. Map changes are unavailable until it can be reloaded.'}</p>
-          {mapConfigStatus === 'error' ? <Button type="button" variant="secondary" className="mt-2" onClick={onRetryMapConfig}>Retry map configuration</Button> : null}
+          <p>{mapConfigStatus === 'loading' ? 'Checking which map is in use…' : 'We could not check which map is active. Try again before changing it.'}</p>
+          {mapConfigStatus === 'error' ? <Button type="button" variant="secondary" className="mt-2" onClick={onRetryMapConfig}>Check map setting again</Button> : null}
         </div> : null}
         {policyKey === 'map_display_provider'
           ? policy.state === 'unconfigured' ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{metadata.unconfiguredNote}</p> : null
           : policy.state === 'unconfigured'
-            ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{metadata.unconfiguredNote ?? 'No approved value is configured. No default values are supplied here.'}</p>
+            ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{metadata.unconfiguredNote ?? 'This setting has not been set up yet, and no starting values are available.'}</p>
             : <div className="max-h-80 overflow-auto rounded-lg bg-surface-container-low p-4 text-sm" aria-label={`${metadata.label} current values`}><PolicyValueDisplay value={policyValueForDisplay(policyKey, policy.value)} /></div>}
         {currentHasSecret ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Sensitive fields are redacted. Editing is disabled to avoid resubmitting redacted values.</p> : null}
-        <p className="text-xs text-secondary">A configured Console policy does not by itself confirm that external providers, credentials, datasets, or runtime services are available.</p>
+        <p className="text-xs text-secondary">Saving a setting does not by itself confirm that connected services, access details, or data sources are ready.</p>
       </div>
 
       {canManage ? <form id="policy-editor" className="policy-detail-card policy-detail-form space-y-3" noValidate onSubmit={(event) => void submitRevision(event)}>
         <div>
-          <h3 className="font-bold">Edit policy values</h3>
-          <p className="mt-1 text-sm text-secondary">Prepare a new revision below. You’ll confirm your identity with your authenticator before submitting.</p>
+          <h3 className="font-bold">Edit setting values</h3>
+          <p className="mt-1 text-sm text-secondary">Make a change below. Confirm it with your authenticator app before saving.</p>
         </div>
         {metadata.note ? <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{metadata.note}</p> : null}
-        {!schemaAvailable ? <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{currentHasSecret ? 'This policy contains sensitive fields and is read-only in this editor.' : `The active value contains fields not represented by this editor: ${schemaDrift.join(', ')}. Refresh or ask the policy owner to reconcile the schema before editing.`}</p> : null}
+        {!schemaAvailable ? <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{currentHasSecret ? 'This setting contains private information and cannot be changed here.' : 'This setting includes choices this page cannot change. Refresh or contact your system administrator before continuing.'}</p> : null}
         {policyKey === 'verification_case_review' ? <section className="space-y-2 rounded-lg border border-outline-variant/15 bg-surface-container-low p-4" aria-label="Eligible senior Trust and Safety administrators">
-          <div><h4 className="font-bold">Senior Trust &amp; Safety recipients</h4><p className="mt-1 text-xs leading-5 text-secondary">Select active Executive Admin accounts. Each option shows the staff departments returned by the directory; their account IDs are submitted to the backend for eligibility validation.</p></div>
+          <div><h4 className="font-bold">Senior Trust &amp; Safety recipients</h4><p className="mt-1 text-xs leading-5 text-secondary">Select active Executive Admin accounts. Each option shows the staff departments used to confirm eligibility.</p></div>
           {verificationRecipientDirectoryStatus === 'loading' ? <LoadingState label="Loading Executive administrators…" /> : null}
-          {verificationRecipientDirectoryStatus === 'restricted' ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">The staff directory is available to Executive admins only. Ask an Executive admin to select the recipients for this revision.</p> : null}
+          {verificationRecipientDirectoryStatus === 'restricted' ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">The staff directory is available to Executive admins only. Ask an Executive admin to select the recipients for this policy change.</p> : null}
           {verificationRecipientDirectoryStatus === 'error' ? <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800"><p>Executive administrator candidates could not be loaded. {verificationRecipientDirectoryError}</p><Button type="button" variant="secondary" className="mt-2" onClick={() => void loadVerificationRecipientCandidates()}>Retry Executive administrators</Button></div> : null}
-          {verificationRecipientDirectoryStatus === 'ready' && !verificationRecipientCandidates.length ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">No active Executive Admin accounts were returned by the staff directory.</p> : null}
-          {verificationRecipientDirectoryStatus === 'ready' && verificationRecipientCandidates.length > 0 ? <p role="status" className="text-sm">{verificationRecipientCandidates.length} active Executive Admin candidate{verificationRecipientCandidates.length === 1 ? '' : 's'} returned. Choose between 1 and 50 unique recipients.</p> : null}
+          {verificationRecipientDirectoryStatus === 'ready' && !verificationRecipientCandidates.length ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">There are no active Executive Admin accounts available.</p> : null}
+          {verificationRecipientDirectoryStatus === 'ready' && verificationRecipientCandidates.length > 0 ? <p role="status" className="text-sm">{verificationRecipientCandidates.length} active Executive Admin account{verificationRecipientCandidates.length === 1 ? '' : 's'} available. Choose between 1 and 50 unique recipients.</p> : null}
           {verificationRecipientDirectoryStatus === 'ready' && selectedVerificationRecipientIds.some((identityId) => typeof identityId === 'string' && identityId && !availableVerificationRecipientIds.has(identityId)) ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">A previously saved recipient is no longer in the staff directory. Replace or remove that selection before submitting.</p> : null}
-          {selectedExecutiveCandidatesWithoutTrustSafety ? <p role="note" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">The selected Executive admin has no direct Trust &amp; Safety assignment. The current backend policy validator requires both department assignments and may reject this selection.</p> : null}
+          {selectedExecutiveCandidatesWithoutTrustSafety ? <p role="note" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">This person is not assigned to Trust &amp; Safety. Choose someone with both Executive and Trust &amp; Safety access.</p> : null}
           {verificationRecipientDirectoryStatus === 'ready' && verificationRecipientCandidates.length > 0 ? <Button type="button" variant="secondary" onClick={() => void loadVerificationRecipientCandidates()}>Refresh Executive admins</Button> : null}
         </section> : null}
         {policyKey === 'retention' ? <section className="space-y-4 rounded-lg border border-outline-variant/15 p-4" aria-label="Editable retention periods">
-          <div><h4 className="font-bold">Retention period settings</h4><p className="mt-1 text-xs leading-5 text-secondary">Choose the environment default or set a Console value for each period. Periods use whole days from 1 to 36,500. An inactive-account period triggers an administrator review suggestion; reaching a period does not automatically delete every record. Legal holds and the approved deletion workflow still apply.</p></div>
-          {!retentionPeriodsReady ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">The backend did not return all effective retention periods with valid sources and defaults. Refresh this policy before editing period settings.</p> : null}
+          <div><h4 className="font-bold">Retention period settings</h4><p className="mt-1 text-xs leading-5 text-secondary">Use the website default or set a saved value for each period. Periods use whole days from 1 to 36,500. An inactive-account period triggers an administrator review suggestion; reaching a period does not automatically delete every record. Legal holds and the approved deletion process still apply.</p></div>
+          {!retentionPeriodsReady ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">We could not load all current retention periods. Refresh before changing them.</p> : null}
           {retentionPeriodFields.map(({ key, label, help }) => {
             const period = policy.effectiveRetentionPeriods?.find((item) => item.key === key);
             const mode = retentionModeFor(draft.value, key);
             const helpId = `retention-${key}-help`;
             return <div key={key} className="grid gap-3 rounded-lg bg-surface-container-low p-3 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.8fr)] sm:items-start">
-              <div><h5 className="text-sm font-bold">{label}</h5><p id={helpId} className="mt-1 text-xs leading-5 text-secondary">{help}</p><p className="mt-2 text-xs text-secondary">Currently active: <strong>{period ? `${period.value} days` : 'Unavailable'}</strong> · {period ? (period.source === 'database' ? 'Console value' : 'Environment default') : 'Source unavailable'}</p>{period ? <p className="mt-1 text-xs text-secondary">Environment default: {period.environmentDefault} days · <code>{period.environmentVariable}</code></p> : null}</div>
-              <div><label className="block text-xs font-bold" htmlFor={`retention-mode-${key}`}>Period source<select id={`retention-mode-${key}`} aria-label={`${label} period source`} aria-describedby={helpId} className="mt-1 w-full rounded-lg border border-outline-variant/30 bg-white px-3 py-2 text-sm font-normal" disabled={retentionPeriodDisabled || !period} value={mode} onChange={(event) => updateRetentionChoice(key, event.target.value === 'console' ? 'console' : 'environment')}><option value="environment">Use environment default{period ? ` (${period.environmentDefault} days)` : ''}</option><option value="console">Set a Console value</option></select></label>
-                {mode === 'console' ? <label className="mt-2 block text-xs font-bold" htmlFor={`retention-value-${key}`}>Console value (days)<input id={`retention-value-${key}`} aria-label={`${label} Console value in days`} aria-describedby={helpId} type="number" min={1} max={36500} step={1} inputMode="numeric" className="mt-1 w-full rounded-lg border border-outline-variant/30 bg-white px-3 py-2 text-sm font-normal" disabled={retentionPeriodDisabled} value={retentionInputFor(draft.value, key)} onChange={(event) => updateRetentionInput(key, event.target.value)} /></label> : null}
+              <div><h5 className="text-sm font-bold">{label}</h5><p id={helpId} className="mt-1 text-xs leading-5 text-secondary">{help}</p><p className="mt-2 text-xs text-secondary">Currently active: <strong>{period ? `${period.value} days` : 'Unavailable'}</strong> · {period ? (period.source === 'database' ? 'Saved setting' : 'Website default') : 'Could not confirm the source'}</p>{period ? <p className="mt-1 text-xs text-secondary">Website default: {period.environmentDefault} days</p> : null}</div>
+              <div><label className="block text-xs font-bold" htmlFor={`retention-mode-${key}`}>How should this period be set?<select id={`retention-mode-${key}`} aria-label={`${label} setting`} aria-describedby={helpId} className="mt-1 w-full rounded-lg border border-outline-variant/30 bg-white px-3 py-2 text-sm font-normal" disabled={retentionPeriodDisabled || !period} value={mode} onChange={(event) => updateRetentionChoice(key, event.target.value === 'console' ? 'console' : 'environment')}><option value="environment">Use website default{period ? ` (${period.environmentDefault} days)` : ''}</option><option value="console">Set a saved value</option></select></label>
+                {mode === 'console' ? <label className="mt-2 block text-xs font-bold" htmlFor={`retention-value-${key}`}>Saved value (days)<input id={`retention-value-${key}`} aria-label={`${label} saved value in days`} aria-describedby={helpId} type="number" min={1} max={36500} step={1} inputMode="numeric" className="mt-1 w-full rounded-lg border border-outline-variant/30 bg-white px-3 py-2 text-sm font-normal" disabled={retentionPeriodDisabled} value={retentionInputFor(draft.value, key)} onChange={(event) => updateRetentionInput(key, event.target.value)} /></label> : null}
               </div>
             </div>;
           })}
         </section> : null}
-        {policyKey === 'map_display_provider' && !availableMapProviders.length && mapConfigStatus === 'ready' ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No supported map renderer has a browser SDK credential configured for this deployment. Ask the site operator to configure a restricted public browser key.</p> : null}
+        {policyKey === 'map_display_provider' && !availableMapProviders.length && mapConfigStatus === 'ready' ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No map option is ready to choose because this website has not been connected to a map service. Ask the site administrator to finish setup.</p> : null}
         <AdminPolicyValueEditor fields={policyEditorFields} value={draft.value} onChange={updateValue} disabled={protectedBusy || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))} enumOptions={policyKey === 'map_display_provider' ? { provider: mapProviderOptions } : policyKey === 'verification_case_review' ? verificationRecipientEnumOptions : undefined} />
         <label className="block text-sm font-semibold">Reason<textarea aria-label="Reason" required className="mt-1 w-full rounded-lg border border-outline-variant/30 px-3 py-2" rows={3} maxLength={500} value={draft.reason} onChange={(event) => updateReason(event.target.value)} /><span className="mt-1 block text-xs font-normal text-secondary">{draft.reason.trim().length}/500 characters</span></label>
         {formError ? <p role="alert" className="text-sm text-red-700">{formError}</p> : null}
-        {panel.validationErrors.length ? <ul role="alert" aria-label="Server validation errors" className="list-disc space-y-1 rounded-lg bg-red-50 p-3 pl-8 text-sm text-red-800">{panel.validationErrors.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul> : null}
-        {panel.needsReview ? <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><input className="mt-1" type="checkbox" onChange={() => onAcknowledgeReview(policyKey)} /><span>I reviewed the refreshed current policy and revision history before preparing another revision.</span></label> : null}
+        {panel.validationErrors.length ? <ul role="alert" aria-label="Please review these fields" className="list-disc space-y-1 rounded-lg bg-red-50 p-3 pl-8 text-sm text-red-800">{panel.validationErrors.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul> : null}
+        {panel.needsReview ? <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><input className="mt-1" type="checkbox" onChange={() => onAcknowledgeReview(policyKey)} /><span>I reviewed the latest policy settings and change history before preparing another change.</span></label> : null}
         {panel.notice ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>{panel.notice}</p>{panel.notice.toLowerCase().includes('authenticator') ? <Link className="mt-2 inline-block font-bold text-primary underline" to="/dashboard/admin/settings">Open account security settings</Link> : null}</div> : null}
-        {panel.writeDenied ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">The backend denied policy write access for this selected staff profile. Policy changes are disabled.</p> : null}
-        <Button type={panel.writeDenied ? 'button' : 'submit'} loading={protectedBusy} disabled={panel.writeDenied || protectedBusy || panel.loading || panel.needsReview || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length)) || (policyKey === 'verification_case_review' && !verificationRecipientDirectoryReady)}>{panel.writeDenied ? 'Policy editing unavailable' : 'Submit policy revision'}</Button>
-      </form> : <div id="policy-editor" className="policy-detail-card policy-detail-readonly space-y-3"><span className="material-symbols-outlined" aria-hidden="true">lock</span><h3 className="font-bold">Read-only policy access</h3><p className="text-sm text-secondary">The current staff access projection permits viewing this policy but does not include policy revision authority.</p></div>}
+        {panel.writeDenied ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">This staff profile does not have permission to change this policy.</p> : null}
+        <Button type={panel.writeDenied ? 'button' : 'submit'} loading={protectedBusy} disabled={panel.writeDenied || protectedBusy || panel.loading || panel.needsReview || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length)) || (policyKey === 'verification_case_review' && !verificationRecipientDirectoryReady)}>{panel.writeDenied ? 'Policy changes unavailable' : 'Submit policy change'}</Button>
+      </form> : <div id="policy-editor" className="policy-detail-card policy-detail-readonly space-y-3"><span className="material-symbols-outlined" aria-hidden="true">lock</span><h3 className="font-bold">View-only policy access</h3><p className="text-sm text-secondary">Your staff profile can view this policy but does not have permission to change it.</p></div>}
     </div>
 
     <div id="policy-history" className="policy-detail-card policy-detail-history">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Revision history</h3><Button type="button" variant="secondary" disabled={panel.loading || panel.historyLoading} onClick={() => onRetry(policyKey)}>Refresh policy and history</Button></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Change history</h3><Button type="button" variant="secondary" disabled={panel.loading || panel.historyLoading} onClick={() => onRetry(policyKey)}>Refresh settings and history</Button></div>
       {panel.historyError ? <div role="alert" className="mt-3 text-sm text-red-700"><p>{panel.historyError}</p><Button type="button" variant="secondary" className="mt-2" onClick={() => onRetry(policyKey)}>Retry history</Button></div> : null}
-      {panel.historyLoading && panel.revisions.length === 0 ? <LoadingState label="Loading revision history..." /> : null}
-      {panel.revisions.length === 0 && !panel.historyLoading && !panel.loading ? <div className="policy-detail-empty"><span className="material-symbols-outlined" aria-hidden="true">history</span><p>No revisions have been returned for this policy.</p><span>Submitted revisions and their decisions will appear here.</span></div> : null}
+      {panel.historyLoading && panel.revisions.length === 0 ? <LoadingState label="Loading change history..." /> : null}
+      {panel.revisions.length === 0 && !panel.historyLoading && !panel.loading ? <div className="policy-detail-empty"><span className="material-symbols-outlined" aria-hidden="true">history</span><p>There is no change history for this policy yet.</p><span>Submitted changes and their decisions will appear here.</span></div> : null}
       <ol className="mt-3 space-y-3">
         {panel.revisions.map((revision) => {
           const isPending = revision.state === 'pending';
@@ -609,16 +610,16 @@ const PolicyEditor = ({
           const canPresentDecision = isPending && Boolean(currentIdentityId) && !currentPersonPrepared;
           return <li key={revision.id} className="policy-detail-revision">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2"><span className="policy-detail-status" data-state={revision.state}>{revision.state}</span><span className="text-xs text-secondary">Based on revision {revision.basedOnRevision}</span></div>
+              <div className="flex flex-wrap items-center gap-2"><span className="policy-detail-status" data-state={revision.state}>{policyStateLabel(revision.state)}</span><span className="text-xs text-secondary">Based on the previous policy setting</span></div>
               <span className="text-xs text-secondary">Submitted {safeDate(revision.createdAt)}</span>
             </div>
             <p className="mt-2 text-sm"><strong>Reason:</strong> {revision.reason}</p>
             <details className="mt-2"><summary className="cursor-pointer text-sm font-semibold">View submitted policy values</summary><div className="mt-2 max-h-60 overflow-auto rounded-lg bg-surface-container-low p-3 text-sm"><PolicyValueDisplay value={policyValueForDisplay(policyKey, revision.value)} /></div></details>
             {revision.approvedAt ? <p className="mt-2 text-xs text-secondary">Approved/effective {safeDate(revision.approvedAt)}</p> : null}
             {revision.rejectedAt ? <p className="mt-2 text-xs text-secondary">Rejected {safeDate(revision.rejectedAt)}</p> : null}
-            {isPending && currentPersonPrepared ? <p className="mt-3 text-sm text-secondary">Prepared by your account; a separate authorized decision maker must use the server decision workflow.</p> : null}
-            {isPending && !currentIdentityId ? <p className="mt-3 text-sm text-secondary">Decision controls are hidden because the signed-in identity could not be confirmed.</p> : null}
-            {canPresentDecision && canApprove && <div className="mt-3"><p className="mb-2 text-xs text-secondary">The backend remains authoritative for decision access and separation of duties.</p><div className="flex flex-wrap gap-2"><Button type="button" disabled={protectedBusy} onClick={() => requestDecision(revision, 'approved')}>Approve revision</Button><Button type="button" variant="secondary" disabled={protectedBusy} onClick={() => requestDecision(revision, 'rejected')}>Reject revision</Button></div></div>}
+            {isPending && currentPersonPrepared ? <p className="mt-3 text-sm text-secondary">You prepared this change. A different authorised person must approve or reject it.</p> : null}
+            {isPending && !currentIdentityId ? <p className="mt-3 text-sm text-secondary">Sign in again before making a decision.</p> : null}
+            {canPresentDecision && canApprove && <div className="mt-3"><p className="mb-2 text-xs text-secondary">A different authorized staff member must approve this change.</p><div className="flex flex-wrap gap-2"><Button type="button" disabled={protectedBusy} onClick={() => requestDecision(revision, 'approved')}>Approve change</Button><Button type="button" variant="secondary" disabled={protectedBusy} onClick={() => requestDecision(revision, 'rejected')}>Reject change</Button></div></div>}
           </li>;
         })}
       </ol>
@@ -645,19 +646,18 @@ const PolicyIndex = ({ policyKeys, panels, mapConfig, onSelect, onRefresh }: Pol
         const policy = panel.policy;
         return <li key={key} className="rounded-xl border border-outline-variant/15 bg-white p-4 shadow-sm">
           <div className="flex items-start justify-between gap-2">
-            <div><h3 className="font-bold">{metadata.label}</h3><p className="mt-1 break-all font-mono text-xs text-secondary">{key}</p>{metadata.department ? <p className="mt-1 text-xs text-secondary">Department: <span className="font-mono">{metadata.department}</span></p> : <p className="mt-1 text-xs text-secondary">Department assignment is checked by the backend.</p>}</div>
-            {policy ? <span className="rounded-full bg-surface-container-low px-2 py-1 text-xs font-semibold capitalize">{policy.state}</span> : null}
+            <div><h3 className="font-bold">{metadata.label}</h3>{metadata.department ? <p className="mt-1 text-xs text-secondary">Responsible team: <span>{metadata.department.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}</span></p> : <p className="mt-1 text-xs text-secondary">Your staff department determines whether you can view this setting.</p>}</div>
+            {policy ? <span className="rounded-full bg-surface-container-low px-2 py-1 text-xs font-semibold capitalize">{policyStateLabel(policy.state)}</span> : null}
           </div>
           {panel.loading && !policy ? <p className="mt-3 text-sm text-secondary">Loading current policy…</p> : null}
           {panel.policyError ? <div className="mt-3" role="alert"><p className="text-sm text-red-700">{panel.policyError}</p><Button type="button" variant="secondary" className="mt-2" onClick={() => onRefresh(key)}>Retry</Button></div> : null}
           {policy ? <>
-            <p className="mt-3 text-sm">Approved revision: <strong>{policy.revision}</strong></p>
             {policy.approvedAt ? <p className="mt-1 text-xs text-secondary">Effective {safeDate(policy.approvedAt)}</p> : null}
-            {key === 'map_display_provider' && mapConfig ? <p className="mt-2 text-sm">Active renderer: <strong>{mapConfig.supportedProviders.find((provider) => provider.id === mapConfig.provider)?.label ?? mapConfig.provider}</strong></p> : null}
+            {key === 'map_display_provider' && mapConfig ? <p className="mt-2 text-sm">Map service in use: <strong>{mapConfig.supportedProviders.find((provider) => provider.id === mapConfig.provider)?.label ?? 'Selected map'}</strong></p> : null}
             <div className="mt-2 line-clamp-4 break-words text-xs text-secondary">{key === 'map_display_provider'
-              ? policy.state === 'unconfigured' ? (metadata.unconfiguredNote ?? 'No explicit renderer is selected.') : 'The active renderer is shown from the public map configuration.'
-              : policy.state === 'unconfigured' ? (metadata.unconfiguredNote ?? 'No approved policy value is configured.') : policy.value === null ? 'No value returned.' : <PolicyValueDisplay value={policyValueForDisplay(key, policy.value)} />}</div>
-            <p className="mt-2 text-xs text-secondary">Revision access is checked by the backend for the selected staff profile.</p>
+              ? policy.state === 'unconfigured' ? (metadata.unconfiguredNote ?? 'No map setting has been saved yet.') : 'The map currently in use is shown above.'
+              : policy.state === 'unconfigured' ? (metadata.unconfiguredNote ?? 'No approved setting is available yet.') : policy.value === null ? 'No saved value is available.' : <PolicyValueDisplay value={policyValueForDisplay(key, policy.value)} />}</div>
+            <p className="mt-2 text-xs text-secondary">Your staff department determines which policy changes you can view.</p>
           </> : null}
           <Button type="button" variant="secondary" className="mt-4 w-full" disabled={!policy} onClick={() => onSelect(key)}>View and edit policy</Button>
         </li>;
@@ -801,17 +801,17 @@ const AdminPolicies = () => {
     const validationErrors = validationMessages(error);
     if (code === 'CONFLICT_POLICY_VERSION') {
       await refreshPolicy(key, true);
-      setPanels((current) => ({ ...current, [key]: { ...current[key], needsReview: true, notice: `The approved policy revision changed. The current policy and history were refreshed; review them before preparing again.${requestIdSuffix(error)}`, validationErrors } }));
+      setPanels((current) => ({ ...current, [key]: { ...current[key], needsReview: true, notice: `The approved setting changed. Review the current values and history before making another change.${requestIdSuffix(error)}`, validationErrors } }));
       return;
     }
     if (code === 'CONFLICT_POLICY_DECIDED') {
       await refreshPolicy(key, true);
-      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: `This revision was already decided. Refreshed history shows the server-recorded decision.${requestIdSuffix(error)}`, validationErrors } }));
+      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: `This change was already decided. The latest history is shown below.${requestIdSuffix(error)}`, validationErrors } }));
       return;
     }
     if (status === undefined || status >= 500) {
       await refreshPolicy(key, true);
-      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: `The ${action} result could not be confirmed. Policy and history were refreshed; inspect the server state before taking another action.${requestIdSuffix(error)}`, validationErrors } }));
+      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: `We could not confirm this change. The latest settings and history were refreshed; review them before taking another action.${requestIdSuffix(error)}`, validationErrors } }));
     } else {
       setPanels((current) => ({ ...current, [key]: { ...current[key], notice: errorText(error), validationErrors } }));
     }
@@ -834,7 +834,7 @@ const AdminPolicies = () => {
     });
     if (!started) {
       actionRef.current = null;
-      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: stepUp.getError() ?? 'The policy revision request could not start.' } }));
+      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: stepUp.getError() ?? 'The policy change request could not start.' } }));
     }
   };
 
@@ -873,21 +873,19 @@ const AdminPolicies = () => {
     actionRef.current = null;
     if (action.kind === 'prepare') setDraftResetVersion((version) => version + 1);
     const responseState = result.value.state;
-    const revisionLabel = action.key === 'retention'
-      ? `Retention policy revision ${result.value.basedOnRevision + 1}`
-      : `Revision ${result.value.id}`;
+    const changeLabel = action.key === 'retention' ? 'Retention settings' : 'Policy settings';
     let message = action.kind === 'prepare'
-      ? `${revisionLabel} was submitted. The server reports its state as “${responseState}”.`
-      : `${revisionLabel} is ${responseState} according to the server.`;
+      ? `${changeLabel} were submitted. Current status: ${policyStateLabel(responseState).toLowerCase()}.`
+      : `${changeLabel}: ${policyStateLabel(responseState).toLowerCase()}.`;
     setPanels((current) => ({ ...current, [action.key]: { ...current[action.key], notice: message } }));
     const refreshedMapConfig = await refreshPolicy(action.key, true);
     if (action.key === 'map_display_provider') {
       const submittedValue = isObject(result.value.value) ? result.value.value.provider : undefined;
       if (refreshedMapConfig && submittedValue === refreshedMapConfig.provider) {
         const label = refreshedMapConfig.supportedProviders.find((provider) => provider.id === refreshedMapConfig.provider)?.label ?? refreshedMapConfig.provider;
-        message = `The active map renderer is now ${label}, confirmed by the refreshed map configuration.`;
+        message = `The website is now using ${label}.`;
       } else {
-        message = 'The policy response was received, but the refreshed map configuration does not confirm the submitted renderer. Review the current policy and active map settings before trying again.';
+        message = 'Your choice was saved, but the website is not using it yet. Check the current map settings before trying again.';
       }
       setPanels((current) => ({ ...current, [action.key]: { ...current[action.key], notice: message } }));
     }
@@ -916,15 +914,15 @@ const AdminPolicies = () => {
     <section className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8" aria-labelledby="admin-policies-heading">
       <header>
         <p className="text-xs font-bold uppercase tracking-widest text-secondary">Platform administration</p>
-        <h1 id="admin-policies-heading" className="mt-1 text-3xl font-black">Policies</h1>
-        <p className="mt-2 max-w-3xl text-sm text-secondary">Review current policy values, revision history, and submit protected changes. The backend checks staff authority, selected profile, policy schema, and revision conflicts.</p>
+        <h1 id="admin-policies-heading" className="mt-1 text-3xl font-black">Console settings</h1>
+        <p className="mt-2 max-w-3xl text-sm text-secondary">Review current settings and past changes. Your staff access and the latest saved details are checked before a change is made.</p>
       </header>
       {!selectedKey ? <>
-        <p className="text-sm text-secondary">Choose a policy assigned to your current staff department to review its server state and revision history. Executive and Internal Audit access follows the backend policy-read rules.</p>
-        {accessiblePolicyKeys.length ? <PolicyIndex policyKeys={accessiblePolicyKeys} panels={panels} mapConfig={mapConfig} onSelect={selectPolicy} onRefresh={(key) => void refreshPolicy(key)} /> : <p role="status" className="rounded-xl border border-outline-variant/20 bg-white p-5 text-sm text-secondary">No policy is assigned to this staff department in the frontend contract registry. The backend remains authoritative.</p>}
+        <p className="text-sm text-secondary">Choose a setting available to your staff team to review its current values and past changes. Executive and Internal Audit access follows their assigned permissions.</p>
+        {accessiblePolicyKeys.length ? <PolicyIndex policyKeys={accessiblePolicyKeys} panels={panels} mapConfig={mapConfig} onSelect={selectPolicy} onRefresh={(key) => void refreshPolicy(key)} /> : <p role="status" className="rounded-xl border border-outline-variant/20 bg-white p-5 text-sm text-secondary">No settings are available for this staff team.</p>}
       </> : <>
         <div className="policy-detail-toolbar">
-          <Button type="button" variant="secondary" onClick={returnToIndex}>Back to policy index</Button>
+          <Button type="button" variant="secondary" onClick={returnToIndex}>Back to settings</Button>
           <Button type="button" variant="secondary" loading={Boolean(selectedPanel?.loading || selectedPanel?.historyLoading)} loadingLabel="Refreshing policy…" onClick={() => void refreshPolicy(selectedKey, true)}>Refresh {currentDescription}</Button>
         </div>
         <PolicyEditor
@@ -961,7 +959,7 @@ export const RetiredProfileSeatsPolicy = () => <AdminLayout>
     <section className="rounded-2xl border border-outline-variant/20 bg-white p-6 shadow-sm" role="status">
       <p className="text-xs font-bold uppercase tracking-widest text-secondary">Platform administration</p>
       <h1 className="mt-2 text-2xl font-black">This policy is no longer available</h1>
-      <p className="mt-3 text-sm text-secondary">Profile seat prices are managed through the active Profile billing catalogue. This retired policy has no current settings or revision history.</p>
+      <p className="mt-3 text-sm text-secondary">Team seat prices are managed with the current profile billing settings. This older page no longer has settings or change history.</p>
       <Link className="mt-5 inline-flex rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-on-primary" to="/dashboard/admin/policies">Return to policy list</Link>
     </section>
   </main>

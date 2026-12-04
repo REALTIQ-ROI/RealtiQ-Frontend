@@ -150,27 +150,27 @@ export const staffAccessChangeService = {
   },
   async createStaff(body: { name: string; email: string; departments: StaffDepartment[] }, challengeId: string): Promise<CreatedAdminStaff> {
     const { data, status } = await api.post<unknown>('/admin/staff', body, { headers: { 'X-Step-Up-Challenge': challengeId } });
-    if (status !== 201 || !isRecord(data) || !isRecord(data.staff) || data.staff.role !== 'admin') throw new Error('The server did not confirm the Admin staff account. Refresh the directory before trying again.');
+    if (status !== 201 || !isRecord(data) || !isRecord(data.staff) || data.staff.role !== 'admin') throw new Error('The new staff account could not be confirmed. Refresh the staff list before trying again.');
     const staff = parseAdminStaffRecord(data.staff);
-    if (typeof data.staff.firstLoginRequired !== 'boolean') throw new Error('The server response did not confirm the staff activation state. Refresh the directory before proceeding.');
+    if (typeof data.staff.firstLoginRequired !== 'boolean') throw new Error('The staff account’s activation status could not be confirmed. Refresh the staff list before continuing.');
     return { ...staff, firstLoginRequired: data.staff.firstLoginRequired };
   },
   async resendInvitation(identityId: string, challengeId: string): Promise<CreatedAdminStaff> {
     const path = `/admin/staff/${encodeURIComponent(identityId)}/resend-invitation`;
     const { data, status } = await api.post<unknown>(path, {}, { headers: { 'X-Step-Up-Challenge': challengeId } });
-    if (status !== 202 || !isRecord(data) || !isRecord(data.staff) || data.staff.role !== 'admin' || data.staff.identityId !== identityId) throw new Error('The server did not confirm the replacement invitation. Refresh the directory before trying again.');
+    if (status !== 202 || !isRecord(data) || !isRecord(data.staff) || data.staff.role !== 'admin' || data.staff.identityId !== identityId) throw new Error('The replacement invitation could not be confirmed. Refresh the staff list before trying again.');
     const staff = parseAdminStaffRecord(data.staff);
-    if (typeof data.staff.firstLoginRequired !== 'boolean') throw new Error('The server response did not confirm the staff activation state. Refresh the directory before proceeding.');
+    if (typeof data.staff.firstLoginRequired !== 'boolean') throw new Error('The staff account’s activation status could not be confirmed. Refresh the staff list before continuing.');
     return { ...staff, firstLoginRequired: data.staff.firstLoginRequired };
   },
   async prepare(body: { targetIdentityId: string; departments: StaffDepartment[] }, challengeId: string) {
     const { data } = await api.post<unknown>('/admin/staff-access-changes', body, { headers: { 'X-Step-Up-Challenge': challengeId } });
-    if (!isRecord(data) || !isStaffAccessChange(data.change)) throw new Error('The server did not return a supported staff access change. Refresh the queue before proceeding.');
+    if (!isRecord(data) || !isStaffAccessChange(data.change)) throw new Error('This staff access change could not be loaded. Refresh the queue before continuing.');
     return data.change;
   },
   async decide(id: string, body: { decision: 'approved' | 'rejected'; expectedVersion: number }, challengeId: string) {
     const { data } = await api.post<unknown>(`/admin/staff-access-changes/${encodeURIComponent(id)}/decision`, body, { headers: { 'X-Step-Up-Challenge': challengeId } });
-    if (!isRecord(data) || !isStaffAccessChange(data.change)) throw new Error('The server did not confirm the staff access decision. Refresh the queue before proceeding.');
+    if (!isRecord(data) || !isStaffAccessChange(data.change)) throw new Error('The staff access decision could not be confirmed. Refresh the queue before continuing.');
     return data.change;
   },
 };

@@ -17,7 +17,7 @@ const describeChange = (patch: CatalogueQueryChanges): string => {
   if (keys.some((key) => key === 'exactBedrooms' || key === 'bedrooms')) return 'Broaden the bedroom requirement';
   if (keys.some((key) => ['state', 'lga', 'area', 'estateName'].includes(key))) return 'Broaden the selected location';
   if (keys.some((key) => key === 'minPrice' || key === 'maxPrice')) return 'Expand the price range';
-  return 'Try the server suggested criteria';
+  return 'Try the suggested search settings';
 };
 
 interface CatalogueResultInsightsProps {
@@ -34,14 +34,14 @@ export default function CatalogueResultInsights({ diagnostics, onApplySuggestion
   return <section aria-label="Search suggestions">
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
       <h2 className="font-bold">No results for these criteria</h2>
-      <p className="mt-1 text-sm">The suggestions below come from the search service. Choose one to run a new search; your current criteria stay unchanged until then.</p>
+      <p className="mt-1 text-sm">Choose a suggestion to run a new search. Your current filters will stay as they are until then.</p>
       <ol className="mt-3 space-y-2">{suggestions.map((raw, index) => {
         const suggestion = isRecord(raw) ? raw : {};
         const patch = parseSuggestionPatch(suggestion.change);
         const matched = typeof suggestion.matched === 'number' && Number.isFinite(suggestion.matched) ? suggestion.matched : null;
         const unavailable = suggestion.state === 'fx_unconfigured';
         return <li key={`suggestion-${index}`} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white p-3 text-sm">
-          <span>{unavailable ? 'This price suggestion needs configured currency comparison.' : patch ? describeChange(patch) : 'A server suggestion is available but cannot be applied from this response.'}{matched !== null ? ` · about ${matched.toLocaleString()} matches` : ''}</span>
+          <span>{unavailable ? 'Price suggestions are unavailable because currency comparison is not set up.' : patch ? describeChange(patch) : 'A suggestion is available but cannot be applied right now.'}{matched !== null ? ` · about ${matched.toLocaleString()} matches` : ''}</span>
           {patch && onApplySuggestion ? <button type="button" className="font-bold text-primary underline" onClick={() => onApplySuggestion(patch)}>Try this search</button> : null}
         </li>;
       })}</ol>

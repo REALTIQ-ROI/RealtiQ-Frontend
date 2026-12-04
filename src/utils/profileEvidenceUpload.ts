@@ -74,7 +74,7 @@ export const evidenceUploadFieldLimitMessage = (metadata: BoundEvidenceMetadata,
   const fields = evidenceUploadTextFieldNames(metadata);
   if (fields.length <= MAX_EVIDENCE_UPLOAD_TEXT_FIELDS) return null;
   const profile = profileLabel ? `${profileLabel} ` : 'This profile ';
-  return `${profile}${metadata.purpose} evidence needs ${fields.length} text fields (${fields.join(', ')}), including its file digest. The backend accepts at most ${MAX_EVIDENCE_UPLOAD_TEXT_FIELDS}; review the current evidence contract before continuing.`;
+  return `${profile}${metadata.purpose.replaceAll('_', ' ')} document cannot be uploaded with the current form. Please contact support for help.`;
 };
 
 export const sha256File = async (file: File): Promise<string> => {

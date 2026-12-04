@@ -47,7 +47,7 @@ const AssumptionForm = ({ data, saving = false, refreshing = false, serverErrors
     <form className="space-y-6" onSubmit={(event) => void handleSubmit(event)} noValidate>
       <fieldset disabled={saving || refreshing} className="space-y-6 min-w-0">
         <legend className="text-xl font-bold mb-2">Market assumptions</legend>
-        <p className="text-sm text-secondary">Edit the values used by calculators and property scenarios. Blank market fields ask the server to use an available source when you save; unavailable sources require a manual value. Copying a source value changes only this draft.</p>
+        <p className="text-sm text-secondary">Edit the values used by calculators and property scenarios. Leave a market field blank to use an available data source when you save. If no data source is available, enter a value yourself. Copying a source value changes only this draft.</p>
         {marketFields.map((field) => {
           const observation = data.marketValues[field];
           return (

@@ -24,7 +24,7 @@ export const AdminAccessBoundary = ({ children }: { children: ReactNode }) => {
     <section className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm" role="status">
       <p className="text-xs font-bold uppercase tracking-widest text-amber-800">Admin Console</p>
       <h1 className="mt-2 text-2xl font-bold text-primary">Staff access is not assigned</h1>
-      <p className="mt-3 text-sm text-secondary">This admin account has no active staff department or console capability. An authorized deployment operator or Executive administrator must assign access.</p>
+      <p className="mt-3 text-sm text-secondary">This admin account has not been given staff access. Ask an Executive admin to assign access.</p>
       <button type="button" className="mt-5 rounded-lg border border-outline-variant/30 px-4 py-2 font-semibold" onClick={() => { logout(); void navigate('/auth/admin/login'); }}>Sign out</button>
     </section>
   </main>;
@@ -75,7 +75,7 @@ export const AdminCapabilityRoute = ({ capability, children, allowReadOnly = fal
     <section className="rounded-2xl border border-outline-variant/20 bg-white p-6" role="status">
       <p className="text-xs font-bold uppercase tracking-widest text-secondary">Department access</p>
       <h1 className="mt-2 text-2xl font-bold text-primary">This Admin Console section is unavailable</h1>
-      <p className="mt-3 text-sm text-secondary">The current server-issued access projection does not include the capability required for this section. Your role label alone does not grant access.</p>
+      <p className="mt-3 text-sm text-secondary">Your current staff profile does not have access to this section. Your account type alone does not grant access.</p>
       <Link className="mt-5 inline-flex font-semibold text-primary underline" to="/dashboard/admin">Return to your available Admin Console sections</Link>
     </section>
   </main>;

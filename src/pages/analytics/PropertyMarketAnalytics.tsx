@@ -225,7 +225,7 @@ const MarketHeatmap = ({
       ) : mapUnavailable ? (
         <div role="status" className="absolute inset-0 z-[500] flex flex-col items-center justify-center gap-3 bg-white/90 p-8 text-center text-sm text-secondary">
           <p>{!hasCredential(mapProvider!)
-            ? `${mapConfigState.config.supportedProviders.find((provider) => provider.id === mapProvider)?.label ?? mapProvider} is selected, but its browser SDK credential is not configured.`
+            ? `${mapConfigState.config.supportedProviders.find((provider) => provider.id === mapProvider)?.label ?? mapProvider} is selected, but the map is unavailable right now.`
             : `${mapConfigState.config.supportedProviders.find((provider) => provider.id === mapProvider)?.label ?? mapProvider} is unavailable. Market summaries and list results remain available.`}</p>
           {hasCredential(mapProvider!) ? <button type="button" className="font-bold text-primary underline" onClick={() => setMapRetryVersion((version) => version + 1)}>Retry map</button> : null}
         </div>
@@ -400,7 +400,7 @@ const PropertyMarketAnalytics = () => {
       }
       const redirect = response.redirectUrl || response.authorizationUrl;
       if (!redirect) {
-        toast.error('No checkout URL was returned.');
+        toast.error('The checkout link is not available right now.');
         return;
       }
       if (response.reference) sessionStorage.setItem('realtiq.analyticsPaymentReference', response.reference);
@@ -545,7 +545,7 @@ const PropertyMarketAnalytics = () => {
                         <span>{activeAreaLabel(area, index, matchingProperties)}</span>
                         <strong>{area.score}</strong>
                       </div>
-                    )) : <p className="text-sm text-secondary">No active areas returned.</p>}
+                    )) : <p className="text-sm text-secondary">No active areas are available right now.</p>}
                   </div>
                 </section>
                 <section className="rounded-xl border border-outline-variant/10 bg-white p-5">

@@ -140,7 +140,7 @@ const collectCaseEvidence = (snapshot: unknown, requiredChecks: unknown[] = []):
 const formatBlocker = (value: unknown): string => {
   if (typeof value === 'string') return humanize(value);
   const record = asRecord(value);
-  if (!record) return 'Resolve this server-reported requirement before approving the case.';
+  if (!record) return 'Complete this requirement before approving the case.';
   const message = asText(record.message) ?? asText(record.reason);
   if (message) return message;
   const field = asText(record.field);
@@ -148,7 +148,7 @@ const formatBlocker = (value: unknown): string => {
   if (field && code) return `${humanizeCheck(field)}: ${humanize(code)}`;
   if (field) return `${humanizeCheck(field)} needs attention.`;
   if (code) return humanize(code);
-  return 'Resolve this server-reported requirement before approving the case.';
+  return 'Complete this requirement before approving the case.';
 };
 
 const ManageKyc = () => {
@@ -256,9 +256,9 @@ const ManageKyc = () => {
       const fields = requiredCheckFields(current.requiredChecks).filter((field) => !removedApplicantOnlyCheckFields.has(field));
       setCheckInputs(Object.fromEntries(fields.map((field) => [field, { field }])));
       if (hasRemovedApplicantOnlyChecks(current.requiredChecks)) {
-        setError('The refreshed case detail still contains applicant-only checks that are no longer valid in the staff review contract. They were omitted from the checklist and approval is blocked. Refresh later or contact support.');
+        setError('This case includes checks that reviewers should not be asked to complete. Approval is paused. Refresh later or contact support.');
       } else if (initiallyHadRemovedChecks) {
-        setError('The case was refreshed because its first detail response contained applicant-only checks. Review the current server-provided document checklist before deciding.');
+        setError('The case was refreshed because its first detail response contained applicant-only checks. Review the current document checklist before deciding.');
       }
     } catch (raw) {
       if (requestId !== detailRequest.current || profileIdRef.current !== requestedProfileId) return;
@@ -296,13 +296,13 @@ const ManageKyc = () => {
     .find((result) => !result.check);
   const approvalDisabledReasons = !detail ? ['Select a verification case first.'] : [
     !canReview ? 'This staff profile can read verification cases but does not have verification decision authority.' : null,
-    detail.state === 'submitted' ? 'Claim this case first. Approval becomes available after the server confirms the case is under review.' : null,
+    detail.state === 'submitted' ? 'Claim this case first. You can approve the case after claiming it.' : null,
     detail.state !== 'submitted' && detail.state !== 'under_review' ? `Approval is unavailable while this case is ${humanize(detail.state).toLowerCase()}.` : null,
-    detail.approvalBlockers?.length ? 'Resolve the server-reported approval blockers above, then refresh this case.' : null,
-    malformedCheckList ? 'Refresh the case because the server returned an incomplete review checklist.' : null,
-    !fields.length ? 'Refresh the case because no approval checks were returned.' : null,
+    detail.approvalBlockers?.length ? 'Resolve the approval blockers above, then refresh this case.' : null,
+    malformedCheckList ? 'The review checklist is incomplete. Refresh the case before deciding.' : null,
+        !fields.length ? 'Refresh the case because no approval checks are available.' : null,
     firstIncompleteCheck ? (firstIncompleteCheck.error ?? `Complete ${checkLabel(firstIncompleteCheck.field)} before approving.`).replaceAll(firstIncompleteCheck.field, checkLabel(firstIncompleteCheck.field)) : null,
-    stepUp.busy || stepUp.challenge ? 'Finish or cancel the current authenticator confirmation first.' : null,
+    stepUp.busy || stepUp.challenge ? 'Finish or cancel your current authenticator check first.' : null,
   ].filter((reason): reason is string => Boolean(reason));
 
   useEffect(() => { if (canRead) void loadQueue(); }, [canRead, loadQueue]);
@@ -349,7 +349,7 @@ const ManageKyc = () => {
         if (!requestedProfileId || profileIdRef.current !== requestedProfileId || adminAccess?.profileId !== requestedProfileId) return;
         if (hasRemovedApplicantOnlyChecks(latest.requiredChecks)) {
           await loadCase(detail.id);
-          setError('A refreshed case-detail response still contained applicant-only checks that are no longer valid in the staff review contract. The case was reloaded; review the current server-provided checklist before trying again.');
+          setError('This case still includes checks that reviewers should not be asked to complete. The latest case is loaded; review it again before continuing.');
           return;
         }
         const latestFields = requiredCheckFields(latest.requiredChecks);
@@ -380,8 +380,8 @@ const ManageKyc = () => {
     let body: VerificationCaseDecision;
     if (kind === 'reject') body = { expectedVersion: decisionDetail.version, decision: 'rejected', reasonCodes: [reasonCode] };
     else {
-      if (!fields.length || malformedCheckList) { setError('The server did not return a complete review checklist. Refresh this case before deciding.'); return; }
-      if (decisionDetail.approvalBlockers?.length) { setError('The server reports approval blockers. Resolve them and refresh this case before deciding.'); return; }
+      if (!fields.length || malformedCheckList) { setError('The review checklist is incomplete. Refresh this case before deciding.'); return; }
+      if (decisionDetail.approvalBlockers?.length) { setError('There are approval blockers. Resolve them and refresh this case before deciding.'); return; }
       const checks: VerificationCaseCheck[] = [];
       for (const field of fields) {
         const input = checkInputs[field] ?? {};
@@ -393,7 +393,7 @@ const ManageKyc = () => {
     }
     await stepUp.begin({
       method: 'POST', path, body,
-      label: `${kind === 'approve' ? 'Approve' : 'Reject'} verification case ${detail.id}`,
+      label: `${kind === 'approve' ? 'Approve' : 'Decline'} this verification request`,
       execute: async (challengeId, exactBody) => {
         try {
           return await verificationCaseService.decideCase(decisionDetail.id, exactBody as VerificationCaseDecision, challengeId);
@@ -417,9 +417,9 @@ const ManageKyc = () => {
       }
       const errorCode = stepUp.errorCode ?? result.error?.match(/\(([A-Z][A-Z0-9_]+)\)$/)?.[1];
       if (errorCode === 'REVIEW_VERIFICATION_EXPIRY_REQUIRED') {
-        setError('The backend requires an expiry date for this evidence. Enter the future expiry shown on the document and retry. No non-expiring exception is currently configured.');
+        setError('This document must have a future expiry date. Enter the date shown on it and try again.');
       } else if (errorCode === 'FEATURE_POLICY_UNCONFIGURED') {
-        setError(`${result.error ?? 'A required verification policy is unconfigured.'} The decision was not confirmed; resolve the policy requirement and refresh the case before retrying.`);
+        setError(`${result.error ?? 'A required verification rule is not set up yet.'} The decision was not confirmed. Ask an administrator to review the setup, then refresh this case.`);
       } else if (result.error) setError(result.error);
       return false;
     }
@@ -486,10 +486,10 @@ const ManageKyc = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-4 py-3"><div className="flex items-center gap-3"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-100 text-sm font-extrabold text-indigo-800">{index + 1}</span><div><h4 className="font-bold text-primary">{checkTitle}</h4><p className="text-xs text-secondary">{isEvidenceDecisionCheck(field) ? 'Document review' : 'Applicant information check'}</p></div></div><span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${complete ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-600'}`}>{complete ? 'Details entered' : 'Needs review'}</span></div>
       <div className="grid gap-4 p-4 md:grid-cols-2">
         {evidenceItem ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-indigo-50 p-3 md:col-span-2"><div><p className="text-sm font-bold text-indigo-950">{evidencePurposeLabel(evidenceItem.purpose)}</p><p className="mt-0.5 text-xs text-indigo-800">Document submitted for this check</p></div><Button type="button" variant="secondary" disabled={openingEvidenceId !== null} aria-label={`Open ${checkTitle} document to review`} onClick={() => void openEvidence(evidenceItem)}>{openingEvidenceId === evidenceItem.id ? 'Opening…' : 'Open document to review'}</Button></div> : null}
-        <label className="text-sm font-semibold text-primary">Verification source<select disabled={!canReview} aria-label={`Decision source for ${checkTitle}`} className="mt-1.5 w-full rounded-xl border border-outline-variant/20 bg-white p-2.5 text-sm font-normal" value={input.source ?? ''} onChange={(event) => { setError(null); setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, source: (event.target.value || undefined) as VerificationCaseCheck['source'] | undefined } })); }}><option value="">Choose a source</option>{verificationSourcesForCheck(field).map((source) => <option key={source} value={source}>{humanize(source)}</option>)}</select>{isEvidenceDecisionCheck(field) && verificationSourcesForCheck(field).length < 3 ? <span className="mt-1 block text-xs font-normal text-secondary">For this evidence, use an official registry or approved provider.</span> : null}</label>
-        <label className="text-sm font-semibold text-primary">Private supporting reference{isScumlDecisionCheck(field) && input.applicability === 'required' ? ' · current SCUML certificate' : ''}<input disabled={!canReview} className="mt-1.5 w-full rounded-xl border border-outline-variant/20 p-2.5 text-sm font-normal" value={input.reference ?? ''} onChange={(event) => { setError(null); setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, reference: event.target.value } })); }} /><span className="mt-1 block text-xs font-normal text-secondary">Record the reference that supports your decision.</span></label>
-        {isEvidenceDecisionCheck(field) ? <label className="text-sm font-semibold text-primary">Document expiry date, if shown<input disabled={!canReview} type="datetime-local" className="mt-1.5 w-full rounded-xl border border-outline-variant/20 p-2.5 text-sm font-normal" value={input.expiresAt?.slice(0, 16) ?? ''} onChange={(event) => { setError(null); setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, expiresAt: event.target.value } })); }} /><span className="mt-1 block text-xs font-normal text-secondary">Enter the future date printed on the document. If expiry is required but not available, the server will explain why approval is blocked.</span></label> : null}
-        {isScumlDecisionCheck(field) ? <label className="text-sm font-semibold text-primary">SCUML applicability<select disabled={!canReview} aria-label="SCUML applicability" className="mt-1.5 w-full rounded-xl border border-outline-variant/20 p-2.5 text-sm font-normal" value={input.applicability ?? ''} onChange={(event) => { setError(null); setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, applicability: (event.target.value || undefined) as VerificationCaseCheck['applicability'] | undefined } })); }}><option value="">Choose applicability</option><option value="required">Required</option><option value="not_applicable">Not applicable</option></select><span className="mt-1 block text-xs font-normal text-secondary">Both options require a private supporting reference. If required, review the current certificate.</span></label> : null}
+        <label className="text-sm font-semibold text-primary">Where did you check?<select disabled={!canReview} aria-label={`Decision source for ${checkTitle}`} className="mt-1.5 w-full rounded-xl border border-outline-variant/20 bg-white p-2.5 text-sm font-normal" value={input.source ?? ''} onChange={(event) => { setError(null); setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, source: (event.target.value || undefined) as VerificationCaseCheck['source'] | undefined } })); }}><option value="">Choose a source</option>{verificationSourcesForCheck(field).map((source) => <option key={source} value={source}>{humanize(source)}</option>)}</select>{isEvidenceDecisionCheck(field) && verificationSourcesForCheck(field).length < 3 ? <span className="mt-1 block text-xs font-normal text-secondary">For this evidence, check an official register or an approved service.</span> : null}</label>
+        <label className="text-sm font-semibold text-primary">Reference used for this decision{isScumlDecisionCheck(field) && input.applicability === 'required' ? ' · current SCUML certificate' : ''}<input disabled={!canReview} className="mt-1.5 w-full rounded-xl border border-outline-variant/20 p-2.5 text-sm font-normal" value={input.reference ?? ''} onChange={(event) => { setError(null); setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, reference: event.target.value } })); }} /><span className="mt-1 block text-xs font-normal text-secondary">Enter the record number or document reference you used to reach your decision.</span></label>
+        {isEvidenceDecisionCheck(field) ? <label className="text-sm font-semibold text-primary">Document expiry date, if shown<input disabled={!canReview} type="datetime-local" className="mt-1.5 w-full rounded-xl border border-outline-variant/20 p-2.5 text-sm font-normal" value={input.expiresAt?.slice(0, 16) ?? ''} onChange={(event) => { setError(null); setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, expiresAt: event.target.value } })); }} /><span className="mt-1 block text-xs font-normal text-secondary">Enter the future date printed on the document. If expiry is required but not available, you’ll see why approval is blocked.</span></label> : null}
+        {isScumlDecisionCheck(field) ? <label className="text-sm font-semibold text-primary">Does this organisation need a SCUML certificate?<select disabled={!canReview} aria-label="SCUML certificate requirement" className="mt-1.5 w-full rounded-xl border border-outline-variant/20 p-2.5 text-sm font-normal" value={input.applicability ?? ''} onChange={(event) => { setError(null); setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, applicability: (event.target.value || undefined) as VerificationCaseCheck['applicability'] | undefined } })); }}><option value="">Choose an answer</option><option value="required">Yes, required</option><option value="not_applicable">No, not applicable</option></select><span className="mt-1 block text-xs font-normal text-secondary">Enter a reference for either answer. If required, check the current certificate.</span></label> : null}
         <details className="rounded-xl bg-slate-50 p-3 md:col-span-2"><summary className="cursor-pointer text-sm font-semibold text-secondary">Additional issuer or jurisdiction details, if applicable</summary><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-sm font-medium text-primary">Issuer name<input disabled={!canReview} className="mt-1 w-full rounded-lg border border-outline-variant/20 bg-white p-2 text-sm font-normal" value={input.issuerName ?? ''} onChange={(event) => setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, issuerName: event.target.value } }))} /></label><label className="text-sm font-medium text-primary">Jurisdiction state ID<input disabled={!canReview} className="mt-1 w-full rounded-lg border border-outline-variant/20 bg-white p-2 text-sm font-normal" value={input.jurisdictionStateId ?? ''} onChange={(event) => setCheckInputs((current) => ({ ...current, [field]: { ...current[field], field, jurisdictionStateId: event.target.value } }))} /></label></div></details>
       </div>
     </article>;
@@ -501,7 +501,7 @@ const ManageKyc = () => {
         <header className="rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-6 text-white shadow-sm md:p-8">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-200">Trust &amp; Safety · KYC review</p>
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight md:text-4xl">Verification cases</h1>
-          <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-200">Review the applicant’s submitted information and protected documents, record each required check, then make the case decision. Staff authority, reviewer assignment and separation of duties are enforced by the backend.</p>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-200">Review the applicant’s information and protected documents, complete each required check, then make a decision. Only assigned reviewers can decide a case, and they cannot approve their own work.</p>
         </header>
 
         {error ? <div role="alert" className="flex items-start justify-between gap-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"><p>{error}</p><button type="button" aria-label="Dismiss message" className="shrink-0 font-bold" onClick={() => setError(null)}>Dismiss</button></div> : null}
@@ -516,7 +516,6 @@ const ManageKyc = () => {
             <div className="max-h-[70vh] space-y-2 overflow-y-auto p-3">
               {queue?.cases.map((item) => <button type="button" key={item.id} aria-current={selectedId === item.id ? 'true' : undefined} onClick={() => void loadCase(item.id)} className={`w-full rounded-2xl border p-4 text-left transition ${selectedId === item.id ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100' : 'border-outline-variant/15 bg-white hover:border-indigo-300 hover:bg-slate-50'}`}>
                 <span className="flex items-start justify-between gap-3"><span className="font-bold capitalize text-primary">{humanize(item.kind)} <span className="text-secondary">·</span> {humanize(item.structure)}</span><span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold capitalize text-slate-700">{humanize(item.state)}</span></span>
-                <span className="mt-2 block text-xs text-secondary">Case {item.id.slice(0, 8)}… · v{item.version}</span>
                 {item.submittedAt ? <span className="mt-1 block text-xs text-secondary">Submitted {readableDate(item.submittedAt)}</span> : null}
               </button>)}
               {!queueLoading && !queue?.cases.length ? <p className="rounded-2xl border border-dashed border-outline-variant/30 p-5 text-sm text-secondary">No cases are waiting in this status.</p> : null}
@@ -533,17 +532,14 @@ const ManageKyc = () => {
                   <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Applicant</p><h2 className="mt-1 break-words text-2xl font-extrabold text-primary">{applicantName}</h2><p className="mt-1 text-sm capitalize text-secondary">{humanize(detail.kind)} · {humanize(detail.structure)}</p></div>
                   <div className="flex items-center gap-3"><span className={`rounded-full px-3 py-1.5 text-xs font-extrabold capitalize ${detail.state === 'approved' ? 'bg-emerald-100 text-emerald-800' : detail.state === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900'}`}>{humanize(detail.state)}</span><Button type="button" variant="secondary" disabled={detailLoading} onClick={() => void loadCase(detail.id)}>Refresh case</Button></div>
                 </div>
-                <div className="mt-5 grid gap-3 border-t border-outline-variant/10 pt-4 text-sm sm:grid-cols-3">
-                  <div><span className="block text-xs text-secondary">Case version</span><span className="mt-1 block font-semibold">{detail.version}</span></div>
-                  <div><span className="block text-xs text-secondary">Draft version submitted</span><span className="mt-1 block font-semibold">{detail.draftVersion}</span></div>
-                  <div><span className="block text-xs text-secondary">Submitted</span><span className="mt-1 block font-semibold">{readableDate(detail.submittedAt)}</span></div>
+                <div className="mt-5 border-t border-outline-variant/10 pt-4 text-sm">
+                  <span className="block text-xs text-secondary">Submitted</span><span className="mt-1 block font-semibold">{readableDate(detail.submittedAt)}</span>
                 </div>
-                <details className="mt-3 border-t border-outline-variant/10 pt-3"><summary className="cursor-pointer text-xs font-semibold text-secondary">Technical references</summary><div className="mt-2 grid gap-2 break-all text-xs text-secondary sm:grid-cols-2"><p>Case ID: {detail.id}</p><p>Profile ID: {detail.profileId}</p></div></details>
-                {detail.reviewDeadlineState ? <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-xs text-secondary">Review timing: {humanize(detail.reviewDeadlineState)}{detail.reviewDueAt ? ` · Due ${readableDate(detail.reviewDueAt)}` : ''}{detail.escalationDueAt ? ` · Escalation ${readableDate(detail.escalationDueAt)}` : ''}</p> : null}
+                {detail.reviewDeadlineState ? <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-xs text-secondary">Review timing: {humanize(detail.reviewDeadlineState)}{detail.reviewDueAt ? ` · Due ${readableDate(detail.reviewDueAt)}` : ''}{detail.escalationDueAt ? ` · Follow-up ${readableDate(detail.escalationDueAt)}` : ''}</p> : null}
               </div>
 
               <section aria-label="KYC review progress" className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
-                <div className="flex flex-wrap items-end justify-between gap-2"><div><h3 className="text-lg font-extrabold text-primary">Review process</h3><p className="mt-1 text-sm text-secondary">Each stage is confirmed by the server before the next action is available.</p></div><span className="text-xs font-bold capitalize text-secondary">Current status: {humanize(detail.state)}</span></div>
+                <div className="flex flex-wrap items-end justify-between gap-2"><div><h3 className="text-lg font-extrabold text-primary">Review process</h3><p className="mt-1 text-sm text-secondary">Each stage is checked before the next action becomes available.</p></div><span className="text-xs font-bold capitalize text-secondary">Current status: {humanize(detail.state)}</span></div>
                 <ol className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {['Case submitted', 'Reviewer assigned', 'Information and documents reviewed', 'Decision recorded'].map((label, index) => {
                     const complete = currentStep > index;
@@ -560,50 +556,49 @@ const ManageKyc = () => {
                     {applicantFields.map(([field, value]) => <div key={field} className="min-w-0 rounded-xl bg-slate-50 p-3"><dt className="text-xs text-secondary">{humanizeCheck(field)}</dt><dd className="mt-1 break-words text-sm font-semibold text-primary">{value}</dd></div>)}
                     {asText(identity?.route) ? <div className="flex flex-wrap justify-between gap-2 border-b border-outline-variant/10 pb-2"><dt className="text-sm text-secondary">Identity route</dt><dd className="text-sm font-semibold capitalize text-primary">{humanize(asText(identity?.route) ?? '')}</dd></div> : null}
                     {asText(identity?.country) ? <div className="flex flex-wrap justify-between gap-2 border-b border-outline-variant/10 pb-2"><dt className="text-sm text-secondary">Identity country</dt><dd className="text-sm font-semibold text-primary">{asText(identity?.country)}</dd></div> : null}
-                    {!applicantFields.length && !identity && !people.length ? <div className="sm:col-span-2"><dt className="text-sm text-secondary">Applicant information</dt><dd className="mt-1 text-sm text-primary">No additional applicant fields were returned.</dd></div> : null}
+                    {!applicantFields.length && !identity && !people.length ? <div className="sm:col-span-2"><dt className="text-sm text-secondary">Applicant information</dt><dd className="mt-1 text-sm text-primary">No additional applicant information is available.</dd></div> : null}
                   </dl>
                   {people.length ? <div className="mt-5 rounded-2xl bg-slate-50 p-4"><h4 className="text-sm font-bold text-primary">Declared people</h4><ul className="mt-2 space-y-2">{people.map((person, index) => { const data = asRecord(person); const name = asText(data?.name) ?? asText(data?.fullName); return <li key={`${name ?? 'person'}-${index}`} className="text-sm text-secondary">{name ?? `Declared person ${index + 1}`}{asText(data?.route) ? ` · ${humanize(asText(data?.route) ?? '')}` : ''}{asText(data?.country) ? ` · ${asText(data?.country)}` : ''}</li>; })}</ul></div> : null}
-                  <p className="mt-4 text-xs text-secondary">Draft version submitted: {detail.draftVersion}</p>
                 </section>
 
                 <section className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
-                  <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Submitted files</p><h3 className="mt-1 text-lg font-extrabold text-primary">Private evidence</h3><p className="mt-1 text-sm leading-5 text-secondary">Open a file through the protected review route. Access is checked again by the server.</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">{evidence.length} {evidence.length === 1 ? 'file' : 'files'}</span></div>
-                  {evidence.length ? <ul className="mt-4 space-y-3">{evidence.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline-variant/15 p-4"><div className="min-w-0"><p className="font-bold text-primary">{evidencePurposeLabel(item.purpose)}</p><p className="mt-1 text-xs text-secondary">Document submitted for this case</p></div><Button type="button" variant="secondary" disabled={openingEvidenceId !== null} aria-label={`View ${evidencePurposeLabel(item.purpose)} document`} onClick={() => void openEvidence(item)}>{openingEvidenceId === item.id ? 'Opening…' : 'View document'}</Button></li>)}</ul> : <div className="mt-4 rounded-2xl border border-dashed border-outline-variant/25 bg-slate-50 p-4"><p className="text-sm font-semibold text-primary">No document references were returned</p><p className="mt-1 text-sm text-secondary">This case detail did not include private evidence references, so there is no file the screen can safely open. Refresh the case or request Trust &amp; Safety support.</p></div>}
+                  <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Submitted files</p><h3 className="mt-1 text-lg font-extrabold text-primary">Private evidence</h3><p className="mt-1 text-sm leading-5 text-secondary">Open a file through the protected review route. Your access is checked again before the file opens.</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">{evidence.length} {evidence.length === 1 ? 'file' : 'files'}</span></div>
+                  {evidence.length ? <ul className="mt-4 space-y-3">{evidence.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline-variant/15 p-4"><div className="min-w-0"><p className="font-bold text-primary">{evidencePurposeLabel(item.purpose)}</p><p className="mt-1 text-xs text-secondary">Document submitted for this case</p></div><Button type="button" variant="secondary" disabled={openingEvidenceId !== null} aria-label={`View ${evidencePurposeLabel(item.purpose)} document`} onClick={() => void openEvidence(item)}>{openingEvidenceId === item.id ? 'Opening…' : 'View document'}</Button></li>)}</ul> : <div className="mt-4 rounded-2xl border border-dashed border-outline-variant/25 bg-slate-50 p-4"><p className="text-sm font-semibold text-primary">No documents are available for this case</p><p className="mt-1 text-sm text-secondary">Ask Trust &amp; Safety for help if you expected to see a submitted document here.</p></div>}
                 </section>
               </div>
 
               {detail.state === 'under_review' ? <section className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
-                <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Reviewer checklist</p><h3 className="mt-1 text-lg font-extrabold text-primary">Review submitted documents</h3><p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">The document checklist is built from the evidence submitted for this case. Applicant and case-level checks returned by the server are listed separately below.</p></div>
-                {malformedCheckList ? <p role="status" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">The case returned a check the screen cannot identify. Refresh the case; approval remains disabled until the full server checklist is available.</p> : null}
-                {detail.approvalBlockers?.length ? <div role="status" className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4"><h4 className="font-bold text-amber-950">Approval cannot proceed yet</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">{detail.approvalBlockers.map((blocker, index) => <li key={`${formatBlocker(blocker)}-${index}`}>{formatBlocker(blocker)}</li>)}</ul><p className="mt-2 text-xs text-amber-900">These requirements came from the backend. Resolve them and refresh before making a decision.</p></div> : null}
+                <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Reviewer checklist</p><h3 className="mt-1 text-lg font-extrabold text-primary">Review submitted documents</h3><p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">The document checklist is built from the evidence submitted for this case. The applicant’s documents and the case requirements are listed separately below.</p></div>
+                {malformedCheckList ? <p role="status" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">This case includes a checklist item we cannot display. Refresh the case before making a decision.</p> : null}
+                {detail.approvalBlockers?.length ? <div role="status" className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4"><h4 className="font-bold text-amber-950">Approval cannot proceed yet</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">{detail.approvalBlockers.map((blocker, index) => <li key={`${formatBlocker(blocker)}-${index}`}>{formatBlocker(blocker)}</li>)}</ul><p className="mt-2 text-xs text-amber-900">These checks are required for this case. Complete them and refresh before making a decision.</p></div> : null}
                 <div className="mt-5 rounded-2xl border border-outline-variant/15 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-bold text-primary">Document checks</h4><p className="mt-1 text-sm text-secondary">Review only documents submitted and referenced in this case.</p></div><span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-800">{documentFields.length} {documentFields.length === 1 ? 'document' : 'documents'}</span></div>
-                  {documentFields.length ? <div className="mt-4 space-y-4">{documentFields.map(renderCheckCard)}</div> : <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-secondary">No document-specific approval checks were returned. Use the case requirements below and follow any server-provided blockers.</p>}
+                  {documentFields.length ? <div className="mt-4 space-y-4">{documentFields.map(renderCheckCard)}</div> : <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-secondary">There are no document-specific checks. Review the case requirements below and resolve any listed issues.</p>}
                 </div>
-                {applicantCheckFields.length ? <details className="mt-4 rounded-2xl border border-outline-variant/15 p-4"><summary className="cursor-pointer list-inside text-sm font-bold text-primary">Additional applicant and case checks <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs">{applicantCheckFields.length}</span><span className="mt-1 block pl-5 text-xs font-normal text-secondary">These are not uploaded documents, but the backend requires them in the case decision.</span></summary><div className="mt-4 space-y-4">{applicantCheckFields.map(renderCheckCard)}</div></details> : null}
-                {!fields.length && !malformedCheckList ? <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-secondary">No approval checks were returned. Refresh the case before taking a decision.</p> : null}
+                {applicantCheckFields.length ? <details className="mt-4 rounded-2xl border border-outline-variant/15 p-4"><summary className="cursor-pointer list-inside text-sm font-bold text-primary">Additional applicant and case checks <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs">{applicantCheckFields.length}</span><span className="mt-1 block pl-5 text-xs font-normal text-secondary">These are additional checks about the applicant and case. Complete them before deciding.</span></summary><div className="mt-4 space-y-4">{applicantCheckFields.map(renderCheckCard)}</div></details> : null}
+                {!fields.length && !malformedCheckList ? <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-secondary">No approval checks are available. Refresh the case before making a decision.</p> : null}
                 <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-outline-variant/10 pt-4">
-                  {canReview ? <Button type="button" disabled={approvalDisabledReasons.length > 0} onClick={() => void runProtected('approve')}>Approve KYC with authenticator</Button> : null}
-                  {approvalDisabledReasons.length ? <ul role="status" className="space-y-1 text-xs text-secondary">{approvalDisabledReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p role="status" className="text-xs text-secondary">All required checks are filled. Approval will still be revalidated by the backend.</p>}
+                  {canReview ? <Button type="button" disabled={approvalDisabledReasons.length > 0} onClick={() => void runProtected('approve')}>Approve KYC after confirming with your authenticator app</Button> : null}
+                  {approvalDisabledReasons.length ? <ul role="status" className="space-y-1 text-xs text-secondary">{approvalDisabledReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p role="status" className="text-xs text-secondary">All required checks are filled. Your decision will be checked again before it is saved.</p>}
                 </div>
               </section> : detail.state === 'submitted' ? <section className="rounded-3xl border border-indigo-200 bg-indigo-50 p-5 shadow-sm md:p-6">
                 <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Claim required</p>
                 <h3 className="mt-1 text-lg font-extrabold text-primary">Start the review before completing checks</h3>
-                <p className="mt-2 max-w-3xl text-sm leading-5 text-secondary">The server has not assigned this case to a reviewer yet. Claim it before completing the review checklist. The checklist appears after the server confirms the case is under review.</p>
+                <p className="mt-2 max-w-3xl text-sm leading-5 text-secondary">This case has not been assigned to a reviewer yet. Claim it first. The review checklist will appear once the case is assigned.</p>
                 {canReview ? <Button type="button" className="mt-4" disabled={claiming || stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void runProtected('claim')}>{claiming ? 'Claiming case…' : 'Claim case to begin review'}</Button> : <p role="status" className="mt-4 text-sm text-secondary">This staff profile can read cases but cannot claim or review them.</p>}
               </section> : <section role="status" className="rounded-3xl border border-outline-variant/15 bg-slate-50 p-5 shadow-sm md:p-6">
                 <p className="text-xs font-bold uppercase tracking-wide text-secondary">Review checklist unavailable</p>
                 <h3 className="mt-1 text-lg font-extrabold text-primary">This case is {humanize(detail.state).toLowerCase()}</h3>
-                <p className="mt-2 text-sm leading-5 text-secondary">Reviewer checks and decision controls are shown only while the server reports the case is under review.</p>
+                <p className="mt-2 text-sm leading-5 text-secondary">The checklist and decision buttons appear only while you are reviewing the case.</p>
               </section>}
 
               {canReview && detail.state === 'under_review' ? <section className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
-                <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Case decision</p><h3 className="mt-1 text-lg font-extrabold text-primary">Reject this case</h3><p className="mt-1 text-sm text-secondary">Protected actions require an authenticator confirmation. The server checks your current authority and case assignment.</p></div>
-                <div className="mt-4 flex flex-wrap items-end gap-3"><label className="text-sm font-semibold text-primary">Rejection reason<select aria-label="Rejection reason" value={reasonCode} onChange={(event) => setReasonCode(event.target.value as 'DOCUMENT_UNREADABLE')} className="mt-1 block rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-normal"><option value="DOCUMENT_UNREADABLE">Document is unreadable</option></select></label><Button type="button" variant="secondary" disabled={detail.state !== 'under_review' || stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void runProtected('reject')}>Reject with authenticator</Button></div>
+                <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Case decision</p><h3 className="mt-1 text-lg font-extrabold text-primary">Reject this case</h3><p className="mt-1 text-sm text-secondary">Sensitive decisions need a fresh two-step confirmation. Your access and case assignment are checked before you decide.</p></div>
+                <div className="mt-4 flex flex-wrap items-end gap-3"><label className="text-sm font-semibold text-primary">Rejection reason<select aria-label="Rejection reason" value={reasonCode} onChange={(event) => setReasonCode(event.target.value as 'DOCUMENT_UNREADABLE')} className="mt-1 block rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-normal"><option value="DOCUMENT_UNREADABLE">Document is unreadable</option></select></label><Button type="button" variant="secondary" disabled={detail.state !== 'under_review' || stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void runProtected('reject')}>Reject after confirming with your authenticator app</Button></div>
               </section> : null}
 
               <section className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Audit trail</p><h3 className="mt-1 text-lg font-extrabold text-primary">Case history</h3></div>
-                <ol className="mt-4 space-y-3">{history?.events.map((event) => <li key={event.id} className="flex gap-3"><span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-indigo-500" aria-hidden="true" /><div className="min-w-0 flex-1 rounded-xl bg-slate-50 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-primary">{humanize(event.action)}</p><time className="text-xs text-secondary">{readableDate(event.at)}</time></div><p className="mt-1 text-xs text-secondary">Case version {event.version}</p></div></li>)}{!history?.events.length ? <li className="text-sm text-secondary">No history events have been returned.</li> : null}</ol>
+                <ol className="mt-4 space-y-3">{history?.events.map((event) => <li key={event.id} className="flex gap-3"><span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-indigo-500" aria-hidden="true" /><div className="min-w-0 flex-1 rounded-xl bg-slate-50 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-primary">{humanize(event.action)}</p><time className="text-xs text-secondary">{readableDate(event.at)}</time></div></div></li>)}{!history?.events.length ? <li className="text-sm text-secondary">No review history is available yet.</li> : null}</ol>
                 {history?.nextCursor ? <Button type="button" variant="secondary" className="mt-3" onClick={() => void loadMoreHistory()}>Load more history</Button> : null}
               </section>
             </> : null}
@@ -611,7 +606,7 @@ const ManageKyc = () => {
         </div>
 
         <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={stepUp.cancel} onSubmit={completeProtected} />
-        {filePreview ? <ModalPortal><div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 p-3 sm:p-6"><section role="dialog" aria-modal="true" aria-label="Protected case evidence" className="flex h-[92vh] w-full max-w-6xl flex-col rounded-2xl bg-white p-4 shadow-2xl"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/10 pb-3"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Protected document</p><h2 className="mt-1 font-bold text-primary">{filePreview.title}</h2><p className="mt-0.5 text-xs text-secondary">The content was retrieved through the authorized case evidence route.</p></div><Button type="button" variant="secondary" onClick={() => { URL.revokeObjectURL(filePreview.url); setFilePreview(null); }}>Close document</Button></div><div className="mt-3 min-h-0 flex-1"><AuthorizedFilePreview url={filePreview.url} mimeType={filePreview.mimeType} alt={filePreview.title} /></div></section></div></ModalPortal> : null}
+                {filePreview ? <ModalPortal><div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 p-3 sm:p-6"><section role="dialog" aria-modal="true" aria-label="Protected case evidence" className="flex h-[92vh] w-full max-w-6xl flex-col rounded-2xl bg-white p-4 shadow-2xl"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/10 pb-3"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Private document</p><h2 className="mt-1 font-bold text-primary">{filePreview.title}</h2><p className="mt-0.5 text-xs text-secondary">This file is available only to authorised reviewers.</p></div><Button type="button" variant="secondary" onClick={() => { URL.revokeObjectURL(filePreview.url); setFilePreview(null); }}>Close document</Button></div><div className="mt-3 min-h-0 flex-1"><AuthorizedFilePreview url={filePreview.url} mimeType={filePreview.mimeType} alt={filePreview.title} /></div></section></div></ModalPortal> : null}
       </main>
     </AdminLayout>
   );

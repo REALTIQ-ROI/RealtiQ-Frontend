@@ -73,7 +73,7 @@ const ProjectsMap = () => {
   useEffect(() => {
     if (mapProvider !== 'mapbox' || !containerRef.current || mapRef.current) return;
     if (!hasCredential('mapbox') || !configureMapbox()) {
-      setMapTilesError('Mapbox is selected, but its restricted browser SDK credential is not configured. Use list view to continue browsing projects.');
+      setMapTilesError('Mapbox is selected for this website, but the map is unavailable right now. Use list view to continue browsing projects.');
       return;
     }
     setMapTilesError('');
@@ -93,7 +93,7 @@ const ProjectsMap = () => {
   useEffect(() => {
     if (mapProvider !== 'google_maps' || !containerRef.current || googleMapRef.current) return undefined;
     if (!hasCredential('google_maps')) {
-      setMapTilesError('Google Maps is selected, but its restricted browser SDK credential is not configured. Use list view to continue browsing projects.');
+      setMapTilesError('Google Maps is selected for this website, but the map is unavailable right now. Use list view to continue browsing projects.');
       return undefined;
     }
     let disposed = false;
@@ -286,7 +286,7 @@ const ProjectsMap = () => {
         <FxDisplayControl className="mb-4" />
         {loading ? <LoadingState label="Loading project map..." /> : null}
         {error ? <ErrorState message={error} onRetry={() => setRefreshVersion((version) => version + 1)} /> : null}
-        {!loading && !error && activeMapResult?.truncated ? <p role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">The map returned the current configured limit of {activeMapResult.limit} project markers. Zoom in or narrow the map area to see a smaller result set.</p> : null}
+        {!loading && !error && activeMapResult?.truncated ? <p role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">The map is showing up to {activeMapResult.limit} projects at a time. Zoom in or narrow the area to see more.</p> : null}
         {!loading && !error && activeMapResult ? <CatalogueResultInsights diagnostics={activeMapResult.diagnostics} onApplySuggestion={(patch) => { const next = writeCatalogueQuery(patch, { base: searchParams, resetPage: true }); searchParamsRef.current = next; setSearchParams(next); }} /> : null}
         <div className="relative min-h-[640px] overflow-hidden rounded-xl bg-surface-container-low">
           <div ref={containerRef} className="absolute inset-0" />

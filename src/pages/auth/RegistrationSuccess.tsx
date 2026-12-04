@@ -44,7 +44,7 @@ const RegistrationSuccess = () => {
           {marketRedirect ? ' After verification, sign in to continue to Property Market Analysis payment.' : ''}
         </p>
         <p className="text-slate-400 text-xs leading-relaxed mb-8">
-          Registration requested a verification email, but this does not confirm provider delivery.
+          We could not confirm whether the verification email reached you. Check your inbox and spam folder, or request another email if it does not arrive.
         </p>
 
         {email ? <div className="mb-8 text-left"><EmailVerificationResend email={email} initialCooldownUntil={initialCooldownUntil} /></div> : null}

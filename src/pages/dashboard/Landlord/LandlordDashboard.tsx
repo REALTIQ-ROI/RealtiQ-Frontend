@@ -115,7 +115,7 @@ const LandlordDashboard = () => {
           <div className="bg-surface-container-lowest rounded-xl p-8">
             <h3 className="text-secondary text-sm font-semibold tracking-tight uppercase mb-1">Total Properties</h3>
             <p className="text-5xl font-extrabold text-primary tracking-tighter">{myProperties.length}</p>
-            <p className="text-sm text-secondary mt-2">{searchResults.length > 0 ? `${searchResults.length} matching search results` : 'All live properties from the API.'}</p>
+            <p className="text-sm text-secondary mt-2">{searchResults.length > 0 ? `${searchResults.length} matching search results` : 'All your current properties.'}</p>
           </div>
           <div className="bg-surface-container-lowest rounded-xl p-8">
             <h3 className="text-secondary text-sm font-semibold tracking-tight uppercase mb-1">Open Inquiries</h3>
@@ -207,7 +207,7 @@ const LandlordDashboard = () => {
                 <p className="text-xs text-secondary mt-2">{formatRelativeDate(latestPayment.createdAt)}</p>
               </Link>
             ) : null}
-            {!latestInquiry && !latestPayment ? <p className="text-sm text-secondary">No recent activity from the API yet.</p> : null}
+            {!latestInquiry && !latestPayment ? <p className="text-sm text-secondary">No recent activity yet.</p> : null}
 
             <div className="rounded-xl bg-surface-container-low p-4">
               <p className="text-xs font-bold uppercase tracking-widest text-secondary mb-2">Portfolio Insight</p>

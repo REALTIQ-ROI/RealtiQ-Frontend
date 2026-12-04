@@ -93,12 +93,12 @@ const TrustAppeals = () => {
     try {
       const result = await resolveStepUp.complete(code);
       if (!result.ok) {
-        setResolutionMessage(result.error ?? "The appeal decision was not accepted. Review the refreshed server state before another attempt.");
+        setResolutionMessage(result.error ?? "The appeal decision was not accepted. Review the latest appeal details before trying again.");
         await load();
         return false;
       }
       setResolutionDraft(null);
-      setResolutionMessage(`The appeal ${result.value.appeal.status} decision was recorded by the server.`);
+      setResolutionMessage(`The appeal ${result.value.appeal.status} decision was recorded.`);
       await load();
       return true;
     } finally { setResolutionBusy(false); }
@@ -119,7 +119,7 @@ const TrustAppeals = () => {
             Resolution details and reviewer data remain inside this admin-only
             queue.
           </p>
-          <p className={"mt-2 text-sm text-secondary"}>Appeal resolutions use the documented versioned server state and a fresh bound authenticator challenge. Trust recomputation remains unavailable until the no-body challenge binding is specified.</p>
+          <p className={"mt-2 text-sm text-secondary"}>Appeal decisions use the latest case details and require a fresh two-step confirmation. Trust recomputation remains unavailable until the no-body challenge binding is specified.</p>
         </header>
         <label className={"block max-w-xs text-sm font-bold"}>
           Status filter
@@ -200,7 +200,7 @@ const TrustAppeals = () => {
                       <button
                         type="button"
                         disabled
-                        title="The route is documented as bodyless, but the bound step-up contract does not define how its absent JSON body is represented."
+                        title="This review action is not available right now. Contact support if you need help."
                         className={
                           "rounded-lg bg-surface-container-low px-3 py-2 font-bold disabled:cursor-not-allowed disabled:opacity-60"
                         }
@@ -211,14 +211,14 @@ const TrustAppeals = () => {
                   </td>
                 </tr>
               {canManageTrust && resolutionDraft?.appeal.publicReference === appeal.publicReference ? <tr key="resolution-form" className="border-t bg-surface-container-low"><td colSpan={5} className="p-4"><form onSubmit={(event) => void prepareResolution(event)} className="grid gap-3 rounded-lg bg-white p-4 sm:grid-cols-2">
-                <div className="sm:col-span-2"><h3 className="font-bold">Resolve {appeal.publicReference}</h3><p className="mt-1 text-xs text-secondary">The current policy and independent-review rule are rechecked by the server. Stale decisions require a fresh review.</p></div>
+                <div className="sm:col-span-2"><h3 className="font-bold">Resolve {appeal.publicReference}</h3><p className="mt-1 text-xs text-secondary">Your access and the independent-review requirement are checked again before a decision. If the case has changed, review the latest details first.</p></div>
                 <label className="text-sm font-semibold">Decision<select className="mt-1 block w-full rounded border p-2" value={resolutionDraft.action} onChange={(event) => setResolutionDraft({ ...resolutionDraft, action: event.target.value as Exclude<AppealStatus, "open"> })}><option value="upheld">Uphold</option><option value="adjusted">Adjust</option><option value="dismissed">Dismiss</option></select></label>
                 <label className="text-sm font-semibold">Reason<textarea className="mt-1 block w-full rounded border p-2" value={resolutionDraft.reason} maxLength={2000} onChange={(event) => setResolutionDraft({ ...resolutionDraft, reason: event.target.value })} required rows={2} /></label>
                 {resolutionDraft.action === "adjusted" ? <><label className="text-sm font-semibold">Review at<input type="datetime-local" className="mt-1 block w-full rounded border p-2" value={resolutionDraft.reviewAt} onChange={(event) => setResolutionDraft({ ...resolutionDraft, reviewAt: event.target.value })} /></label><label className="text-sm font-semibold">Expires at<input type="datetime-local" className="mt-1 block w-full rounded border p-2" value={resolutionDraft.expiresAt} onChange={(event) => setResolutionDraft({ ...resolutionDraft, expiresAt: event.target.value })} /></label></> : null}
                 <label className="text-sm font-semibold">Badge (optional)<select className="mt-1 block w-full rounded border p-2" value={resolutionDraft.badge} onChange={(event) => setResolutionDraft({ ...resolutionDraft, badge: event.target.value })}><option value="">Keep current policy result</option>{["none", "bronze", "silver", "gold"].map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
                 <label className="text-sm font-semibold">Band (optional)<select className="mt-1 block w-full rounded border p-2" value={resolutionDraft.band} onChange={(event) => setResolutionDraft({ ...resolutionDraft, band: event.target.value })}><option value="">Keep current policy result</option>{["insufficient", "low", "standard", "strong", "excellent"].map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
                 <label className="text-sm font-semibold">Score (optional)<input type="number" min={0} max={100} step={1} className="mt-1 block w-full rounded border p-2" value={resolutionDraft.score} onChange={(event) => setResolutionDraft({ ...resolutionDraft, score: event.target.value })} /></label>
-                <div className="flex items-end justify-end gap-3"><button type="button" className="text-sm underline" onClick={() => setResolutionDraft(null)}>Cancel</button><button type="submit" disabled={resolveStepUp.busy || Boolean(resolveStepUp.challenge) || !resolutionDraft.reason.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Review with authenticator</button></div>
+                <div className="flex items-end justify-end gap-3"><button type="button" className="text-sm underline" onClick={() => setResolutionDraft(null)}>Cancel</button><button type="submit" disabled={resolveStepUp.busy || Boolean(resolveStepUp.challenge) || !resolutionDraft.reason.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Review after confirming with your authenticator app</button></div>
                 {resolutionMessage ? <p role="status" className="sm:col-span-2 text-sm text-amber-900">{resolutionMessage}</p> : null}
               </form></td></tr> : null}
                 </Fragment>

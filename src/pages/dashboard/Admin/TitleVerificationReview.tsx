@@ -333,7 +333,7 @@ const TitleVerificationReview = () => {
                     <dd>
                       {selectedDocument ? (
                         <span className="text-secondary">Protected viewer access is available from the property management panel.</span>
-                      ) : <span className="text-secondary">Document metadata unavailable</span>}
+                      ) : <span className="text-secondary">Document details unavailable</span>}
                     </dd>
                   </div>
                   <div><dt className="font-bold">Document type</dt><dd>{documentTypeLabel(selected.documentType)}</dd></div>
@@ -369,7 +369,7 @@ const TitleVerificationReview = () => {
                   {selected.status === 'published' && selected.publicVerificationId ? (
                     (() => {
                       const anchorStatus = selected.externalAnchor?.status ?? selected.externalAnchorStatus ?? 'not_requested';
-                      if (anchorStatus === 'not_configured') return <span className="self-center text-xs text-secondary">External anchoring is unavailable until the backend provider is configured.</span>;
+                      if (anchorStatus === 'not_configured') return <span className="self-center text-xs text-secondary">External verification is unavailable right now. Please try again later.</span>;
                       if (anchorStatus === 'failed') return <Button variant="ghost" disabled={stepUp.busy || Boolean(stepUp.challenge) || pendingAction === 'retry-anchor'} aria-busy={pendingAction === 'retry-anchor'} onClick={() => void retryExternalAnchor()}>
                         {pendingAction === 'retry-anchor' ? <><LoaderCircle className="mr-2 inline-block h-4 w-4 animate-spin align-middle" aria-hidden="true" />Retrying...</> : 'Retry External Anchor'}
                       </Button>;
@@ -380,13 +380,13 @@ const TitleVerificationReview = () => {
                     })()
                   ) : null}
                 </div> : <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">This staff profile has read-only access to title-verification records.</p>}
-                {canManageTitleVerification ? <p className="text-xs text-secondary">These staff actions use the current-profile TOTP challenge and send the exact request through the shared bound step-up flow. Department authority, reviewer independence and provider configuration remain server-checked.</p> : null}
+                {canManageTitleVerification ? <p className="text-xs text-secondary">These actions require confirmation with your authenticator app. Your department access and reviewer independence are checked before any decision is made.</p> : null}
                 <RegistryAuditDetails publicVerificationId={selected.publicVerificationId} />
                 <div>
                   <h3 className="font-bold">Audit Logs</h3>
                   <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
                     {logs.map((log) => <div key={log._id} className="rounded-lg bg-surface-container-low p-3 text-xs"><p className="font-bold">{log.action.replaceAll('_', ' ')}</p><p className="text-secondary">{formatDateTime(log.createdAt)}</p>{log.note ? <p className="mt-1">{log.note}</p> : null}</div>)}
-                    {!logs.length ? <p className="text-sm text-secondary">No audit logs returned.</p> : null}
+                    {!logs.length ? <p className="text-sm text-secondary">No activity has been recorded yet.</p> : null}
                   </div>
                 </div>
               </div>

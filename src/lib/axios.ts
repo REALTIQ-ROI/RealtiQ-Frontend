@@ -64,10 +64,10 @@ export class ApiRequestError extends Error {
   }
 }
 
-export const unexpectedStepUpRequiredMessage = (error: unknown, operation: string): string | null => {
+export const unexpectedStepUpRequiredMessage = (error: unknown, _operation: string): string | null => {
   if (!(error instanceof ApiRequestError) || error.code !== 'AUTH_STEP_UP_REQUIRED') return null;
-  const requestReference = error.requestId ? ` Request ID: ${error.requestId}.` : '';
-  return `${operation} was not retried. The backend requested step-up for an operation documented not to require it; this may indicate a deployment or API-contract mismatch.${requestReference}`;
+  const requestReference = error.requestId ? ` Support reference: ${error.requestId}. ` : '';
+  return `We could not complete this action. Refresh the page and try again, or contact support if the problem continues.${requestReference}`;
 };
 
 type ErrorObject = Record<string, unknown>;
@@ -76,6 +76,45 @@ const asObject = (value: unknown): ErrorObject | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
     ? value as ErrorObject
     : null;
+
+const plainLanguageMessage = (value: string): string => value
+  .replace(/\bwebhooks?\b/gi, 'payment update')
+  .replace(/\bJSON\s+(?:body|payload)\b/gi, 'information you sent')
+  .replace(/\bHTTP\s+\d{3}\b/gi, 'service')
+  .replace(/\b(?:MongoDB|ObjectId|UUID|DTO)\b/gi, 'reference')
+  .replace(/\brequest ID\b/gi, 'support reference')
+  .replace(/\bbackend\b/gi, 'service')
+  .replace(/\bAPI\b/gi, 'service')
+  .replace(/\bJSON\b/gi, 'information')
+  .replace(/\bHTTP\b/gi, 'service')
+  .replace(/\bserver\b/gi, 'service')
+  .replace(/\bendpoint\b/gi, 'service')
+  .replace(/\brequest body\b/gi, 'information you sent')
+  .replace(/\brequest payload\b/gi, 'information you sent')
+  .replace(/\bpayload\b/gi, 'details')
+  .replace(/\bmetadata\b/gi, 'details')
+  .replace(/\bschema\b/gi, 'field rules')
+  .replace(/\bcanonical\b/gi, 'current')
+  .replace(/\bpolicy revision\b/gi, 'policy change')
+  .replace(/\brevision conflict\b/gi, 'settings changed')
+  .replace(/\brevision\b/gi, 'change')
+  .replace(/\bcursor\b/gi, 'page details')
+  .replace(/\bdurable\b/gi, 'saved')
+  .replace(/\bmultipart\b/gi, 'file upload')
+  .replace(/\bSDK\b/gi, 'video service')
+  .replace(/\bprovider\b/gi, 'service')
+  .replace(/\bpermissions?\b/gi, 'access')
+  .replace(/\bauthorization\b/gi, 'access check')
+  .replace(/\bprecondition\b/gi, 'required information')
+  .replace(/\bidempotency key\b/gi, 'reference for this action')
+  .replace(/\bunconfigured\b/gi, 'not set up')
+  .replace(/\bconfigured\b/gi, 'set up')
+  .replace(/\bconfiguration\b/gi, 'setup')
+  .replace(/\breconciliation\b/gi, 'status check')
+  .replace(/\breconciled\b/gi, 'checked')
+  .replace(/\breconcile\b/gi, 'check the status of')
+  .replace(/\bversion conflict\b/gi, 'details changed')
+  .replace(/\bexpected version\b/gi, 'latest details');
 
 const responseHeader = (headers: unknown, name: string): string | undefined => {
   const headerObject = asObject(headers);
@@ -111,23 +150,23 @@ export const retryAfterDelayMs = (retryAfter?: string, now = Date.now()): number
 
 const fallbackMessage = (status: number, code?: string, hasFieldErrors = false): string => {
   if (code === 'FEATURE_PAID_TOUR_UNAVAILABLE') return 'Paid/live virtual tours are not available. No tour payment was initialized.';
-  if (code === 'PAYMENT_INITIALIZATION_OUTCOME_UNKNOWN' || code === 'PAYMENT_INITIALIZATION_PENDING') return 'The payment provider outcome is unresolved. Check the saved payment reference before taking another action.';
-  if (code === 'CONFLICT_SAVED_SEARCH_VERSION') return 'This saved search changed elsewhere. Review the latest server revision before applying your edits.';
-  if (hasFieldErrors || code === 'VALIDATION_FAILED') return 'The request contains invalid fields. Review the highlighted values and try again.';
-  if (status === 400) return 'The request could not be accepted. Review the submitted values and try again.';
-  if (status === 401) return 'Your session is missing, expired or no longer valid. Sign in again to continue.';
-  if (status === 403) return 'You do not have permission to perform this action with the current profile.';
+  if (code === 'PAYMENT_INITIALIZATION_OUTCOME_UNKNOWN' || code === 'PAYMENT_INITIALIZATION_PENDING') return 'We could not confirm the payment. Check its current status before trying again.';
+  if (code === 'CONFLICT_SAVED_SEARCH_VERSION') return 'This saved search changed elsewhere. Review the latest settings before applying your edits.';
+  if (hasFieldErrors || code === 'VALIDATION_FAILED') return 'Some information needs to be corrected. Review the highlighted fields and try again.';
+  if (status === 400) return 'This information could not be accepted. Review the values and try again.';
+  if (status === 401) return 'You have been signed out. Sign in again to continue.';
+  if (status === 403) return 'You do not have access to do this with the current profile.';
   if (status === 404) return 'This item is unavailable or cannot be accessed with the current profile.';
-  if (status === 409) return 'The server state changed. Refresh and review the current values before submitting again.';
+  if (status === 409) return 'This information changed while you were viewing it. Refresh and review the latest details before submitting again.';
   if (status === 410) return 'This operation is no longer available.';
-  if (status === 412) return 'The request precondition is no longer valid. Refresh and review the current state.';
-  if (status === 413) return 'The selected file or request is larger than the server allows. Choose a smaller file and try again.';
-  if (status === 415) return 'This file or request format is not supported.';
-  if (status === 422) return 'The server could not validate this request. Review the submitted values and try again.';
-  if (status === 429) return 'The server is rate-limiting this request. Check operation status before resubmitting.';
-  if (status === 503) return 'This service or configuration is temporarily unavailable. Keep your selections and check operation status before submitting again.';
-  if (status >= 500) return 'The server did not confirm this request. Refresh its latest status before retrying; it may have been processed.';
-  return 'The request could not be completed.';
+  if (status === 412) return 'This action is out of date. Refresh and review the latest information.';
+  if (status === 413) return 'The selected file is too large. Choose a smaller file and try again.';
+  if (status === 415) return 'This file format is not supported.';
+  if (status === 422) return 'Some of the information could not be accepted. Review the highlighted details and try again.';
+  if (status === 429) return 'There have been too many attempts. Wait a little, then check the latest status before trying again.';
+  if (status === 503) return 'This feature is temporarily unavailable. Please try again later.';
+  if (status >= 500) return 'We could not confirm whether this action was completed. Check its latest status before trying again; it may already have gone through.';
+  return 'This action could not be completed.';
 };
 
 /** Normalize only documented error-envelope fields. The raw response is never exposed to UI messages. */
@@ -135,12 +174,12 @@ export const normalizeApiError = (error: AxiosError<unknown>): Error => {
   if (axios.isCancel(error) || error.code === 'ERR_CANCELED') return error;
 
   if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
-    return new ApiRequestError('The request timed out. Check the latest server status before retrying; the request may have been processed.');
+    return new ApiRequestError('This action is taking longer than expected. Check its latest status before trying again; it may already have gone through.');
   }
 
   const response = error.response;
   if (!response) {
-    return new ApiRequestError('Unable to confirm a response from the server. Check the latest status before retrying; the request may have been processed.');
+    return new ApiRequestError('We could not confirm whether this action was completed. Check its latest status before trying again; it may already have gone through.');
   }
 
   const status = response.status;
@@ -160,8 +199,11 @@ export const normalizeApiError = (error: AxiosError<unknown>): Error => {
   ) {
     window.dispatchEvent(new Event('realtiq:admin-access-refresh'));
   }
-  const fieldErrors = normalizeFieldErrors(payload?.errors);
-  const responseMessage = typeof payload?.message === 'string' ? payload.message.trim() : '';
+  const fieldErrors = normalizeFieldErrors(payload?.errors)?.map((item) => ({
+    ...item,
+    ...(item.msg ? { msg: plainLanguageMessage(item.msg) } : {}),
+  }));
+  const responseMessage = typeof payload?.message === 'string' ? plainLanguageMessage(payload.message.trim()) : '';
   const fieldMessage = fieldErrors?.map((item) => item.msg).filter((item): item is string => Boolean(item?.trim())).join(' ');
   const retryDelay = status === 429 ? retryAfterDelayMs(retryAfter) : undefined;
   const retryGuidance = retryDelay && retryDelay > 0

@@ -85,18 +85,18 @@ export const loadZoomVideoSdk = (): Promise<ZoomVideoSdk> => {
 /** Read the signed token claims locally to catch mismatched/expired server responses before joining. */
 export const inspectVideoSdkSignature = (signature: string, expectedSdkKey: string): { expiresAt?: number } => {
   const payloadPart = signature.split('.')[1];
-  if (!payloadPart) throw new Error('The backend returned an invalid Video SDK signature.');
+  if (!payloadPart) throw new Error('The video connection could not be verified. Refresh the tour and try again.');
 
   try {
     const base64 = payloadPart.replaceAll('-', '+').replaceAll('_', '/');
     const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
     const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     const claims = JSON.parse(new TextDecoder().decode(bytes)) as { app_key?: unknown; exp?: unknown };
-    if (claims.app_key !== expectedSdkKey) throw new Error('The backend Video SDK key does not match its signed session token.');
-    if (typeof claims.exp !== 'number') throw new Error('The backend Video SDK token is missing its expiry.');
+    if (claims.app_key !== expectedSdkKey) throw new Error('The video connection details do not match this tour. Refresh the tour and try again.');
+    if (typeof claims.exp !== 'number') throw new Error('The video connection has expired. Refresh the tour and try again.');
     return { expiresAt: claims.exp };
   } catch (error) {
     if (error instanceof Error && error.message.includes('does not match')) throw error;
-    throw new Error('The backend returned an invalid Video SDK signature.');
+    throw new Error('The video connection could not be verified. Refresh the tour and try again.');
   }
 };

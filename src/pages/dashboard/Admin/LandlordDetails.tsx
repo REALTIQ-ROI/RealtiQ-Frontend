@@ -130,10 +130,9 @@ const LandlordDetails = () => {
               <div className="bg-surface-container-low rounded-xl p-8">
                 <h3 className="text-xl font-bold mb-6">Account Summary</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                  <p><strong>User ID:</strong> {user._id}</p>
-                  <p><strong>Account status:</strong> {user.accountStatus ?? 'Not returned'}</p>
-                  <p><strong>Email verification:</strong> {user.emailVerified === true ? 'Verified' : user.emailVerified === false ? 'Unverified' : 'Not returned'}</p>
-                  {user.role === 'owner' ? <p><strong>Owner verification:</strong> {user.ownerVerified === true ? 'Verified' : user.ownerVerified === false ? 'Unverified' : 'Not returned'}</p> : <p><strong>Verification:</strong> {isUserVerified(user) ? 'Verified' : 'Unverified'}</p>}
+                  <p><strong>Account status:</strong> {user.accountStatus ?? 'not provided'}</p>
+                  <p><strong>Email verification:</strong> {user.emailVerified === true ? 'Verified' : user.emailVerified === false ? 'Unverified' : 'not provided'}</p>
+                  {user.role === 'owner' ? <p><strong>Owner verification:</strong> {user.ownerVerified === true ? 'Verified' : user.ownerVerified === false ? 'Unverified' : 'not provided'}</p> : <p><strong>Verification:</strong> {isUserVerified(user) ? 'Verified' : 'Unverified'}</p>}
                   {user.role === 'owner' ? <p><strong>Trust badge:</strong> {user.trustBadge ?? 'none'}</p> : null}
                   <p><strong>Email:</strong> {user.email || 'No email on file'}</p>
                   <p><strong>Phone:</strong> {user.phone || 'No phone on file'}</p>

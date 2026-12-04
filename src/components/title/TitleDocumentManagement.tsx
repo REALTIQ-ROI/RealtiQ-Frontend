@@ -71,7 +71,7 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
   const submitDocument = async (event: FormEvent) => {
     event.preventDefault();
     if (sold || !file || uploadOutcomeUnknown || uploadStepUp.busy || uploadStepUp.challenge) return;
-    if (!documentTypeOptions.some((option) => option.value === documentType)) { toast.error('Choose a current title document type from the backend dictionary.'); return; }
+    if (!documentTypeOptions.some((option) => option.value === documentType)) { toast.error('Choose a title document type from the list.'); return; }
     const fileError = validateTitleUploadFile(file);
     if (fileError) { toast.error(fileError); return; }
     const input = { file, documentType: documentType as TitleDocumentType, title: title.trim(), accessPolicy: { enabled: mode !== 'private', mode } };
@@ -113,19 +113,19 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
 
   const updatePolicy = async (document: ManagedTitleDocument, nextMode: TitleDocumentPolicyMode, passOverride?: boolean) => {
     if (sold || policyStepUp.busy || policyStepUp.challenge) return;
-    if (!Number.isInteger(document.version)) { toast.error('The current document version was not returned. Refresh the vault before changing access.'); return; }
+    if (!Number.isInteger(document.version)) { toast.error('We couldn’t check the latest document details. Refresh the vault before changing access.'); return; }
     setBusyId(document.id);
     const isPaid = nextMode === 'paid_view_once' || nextMode === 'paid_view_multiple';
     const body = { expectedVersion: document.version!, accessPolicy: { enabled: nextMode !== 'private', mode: nextMode, ...(isPaid ? { buyerPassEnabled: passOverride ?? document.accessPolicy.buyerPassEnabled ?? false } : {}) } };
     const started = await policyStepUp.begin({ method: 'PATCH', path: `/api/title-documents/${encodeURIComponent(document.id)}/access-policy`, body, label: 'Change title-document access policy', execute: (challengeId, exactBody) => titleDocumentService.updatePolicy(document.id, exactBody, challengeId) });
-    if (!started) { setBusyId(null); toast.error(policyStepUp.error ?? 'Authenticator confirmation could not start.'); }
+    if (!started) { setBusyId(null); toast.error(policyStepUp.error ?? 'We couldn't start the authenticator check. Please try again.'); }
   };
 
   const completePolicyStepUp = async (code: string): Promise<boolean> => {
     const result = await policyStepUp.complete(code);
     if (!result.ok) { toast.error(result.error ?? 'Access policy was not changed.'); return false; }
     setBusyId(null);
-    toast.success('Access policy updated. The server still controls price and every access decision.');
+    toast.success('Access policy updated. The final price and access decision are confirmed before checkout.');
     await refresh();
     return true;
   };
@@ -139,7 +139,7 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
       label: `${decision === 'approve' ? 'Approve' : decision === 'decline' ? 'Decline' : 'Revoke'} document access request`,
       execute: (challengeId, exactBody) => titleDocumentService.decideAccessRequest(request.documentId, exactBody, challengeId),
     });
-    if (!started) { setBusyId(null); toast.error(accessDecisionStepUp.error ?? 'Authenticator confirmation could not start.'); }
+    if (!started) { setBusyId(null); toast.error(accessDecisionStepUp.error ?? 'We couldn't start the authenticator check. Please try again.'); }
   };
 
   const completeAccessDecision = async (code: string): Promise<boolean> => {
@@ -188,11 +188,11 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
         </Button>
       </div>
       {sold ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This property has been sold. Upload, resubmission, and seller policy changes are unavailable; existing history and permitted protected viewing remain available.</p> : null}
-      {!sold ? <p className="mt-4 text-sm text-secondary">New title documents are uploaded to the private property vault after a one-use authenticator check bound to the selected file and metadata.</p> : null}
+      {!sold ? <p className="mt-4 text-sm text-secondary">New title documents are uploaded to the private property vault after a two-step confirmation tied to the selected file and details.</p> : null}
 
       <div className="mt-6 rounded-xl border border-outline-variant/20 p-4">
         <h3 className="font-bold">On-request access reviews</h3>
-        <p className="mt-1 text-xs text-secondary">Review current requests for this property. The server rechecks buyer eligibility, publication and document version for every decision.</p>
+        <p className="mt-1 text-xs text-secondary">Review current requests for this property. Before each decision, we check that the buyer is eligible and the document is current and available.</p>
         {accessRequestError ? <p role="status" className="mt-3 text-xs text-secondary">Access-request review is unavailable for this profile: {accessRequestError}</p> : null}
         {!accessRequestError && accessRequests.length === 0 ? <p className="mt-3 text-sm text-secondary">There are no access requests on this page.</p> : null}
         <div className="mt-3 space-y-3">{accessRequests.map((request) => {
@@ -243,7 +243,7 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
               <option value="paid_view_multiple">Paid — multiple views</option>
               <option value="on_request">On request</option>
             </select>
-            {mode !== 'private' ? <p className="mt-2 text-xs text-secondary">The server controls the current viewing price and policy.</p> : null}
+            {mode !== 'private' ? <p className="mt-2 text-xs text-secondary">The current viewing price and access rules are shown here.</p> : null}
           </div>
           <div className="md:col-span-2">
             <div>
@@ -268,9 +268,9 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
                   <p className="text-xs font-bold uppercase tracking-widest text-secondary">{documentTypeLabel(document.documentType)}</p>
                   <h3 className="mt-1 font-bold">{document.title}</h3>
                   <p className="mt-1 text-xs text-secondary">
-                    {document.publicReference || 'Reference pending'} • Submission version {document.submissionVersion} • {formatDateTime(document.submittedAt)}
+                    {document.publicReference || 'Reference pending'} • Submitted {formatDateTime(document.submittedAt)}
                   </p>
-                  {document.previousDocument ? <p className="mt-1 text-xs text-secondary">Prior version reference: {document.previousDocument}</p> : null}
+                  {document.previousDocument ? <p className="mt-1 text-xs text-secondary">Previous document reference: {document.previousDocument}</p> : null}
                 </div>
                 <span className={`rounded-full border px-3 py-1 text-xs font-bold capitalize ${titleStatusClasses(document.verificationStatus)}`}>
                   {document.verificationStatus.replace('_', ' ')}

@@ -61,7 +61,7 @@ const AgentApprovalModal = ({ agentName, pending, onClose, onSubmit }: AgentAppr
           </button>
         </div>
         <p className="mt-4 text-sm text-secondary">
-          Approving <strong className="text-on-surface">{agentName}</strong> marks the profile approved and searchable. The verified badge appears only after the server confirms this action.
+          Approving <strong className="text-on-surface">{agentName}</strong> marks the profile approved and searchable. The verified badge appears once this action is complete.
         </p>
         <label htmlFor="agent-approval-notes" className="mt-6 block text-sm font-bold">
           Approval notes

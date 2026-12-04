@@ -60,7 +60,7 @@ const AdminEscrowDisputes = () => {
   return <AdminLayout>
     <main className="min-h-screen space-y-6 p-4 sm:p-8 lg:p-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div><p className="text-xs font-bold uppercase tracking-widest text-secondary">Escrow Management</p><h1 className="mt-2 text-3xl font-extrabold text-primary">Escrow Disputes</h1><p className="mt-2 text-sm text-secondary">Review disputes and their current reconciliation state.</p></div>
+        <div><p className="text-xs font-bold uppercase tracking-widest text-secondary">Escrow Management</p><h1 className="mt-2 text-3xl font-extrabold text-primary">Escrow Disputes</h1><p className="mt-2 text-sm text-secondary">Review disputes and check the latest payment status.</p></div>
         <button type="button" onClick={() => void load()} className="rounded-lg border border-primary px-4 py-2 text-sm font-bold text-primary">Refresh</button>
       </header>
       <section className="grid gap-3 rounded-xl bg-white p-4 sm:grid-cols-[minmax(0,1fr)_240px]">
@@ -70,7 +70,7 @@ const AdminEscrowDisputes = () => {
       {loading ? <LoadingState label="Loading escrow disputes..." /> : error ? <ErrorState message={error} onRetry={() => void load()} /> : !data?.items.length ? <section className="rounded-xl bg-white p-12 text-center"><h2 className="font-bold">No disputes found</h2><p className="mt-1 text-sm text-secondary">Try another status or search.</p></section> : <>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.items.map((dispute) => <article key={dispute.id} className="rounded-xl bg-white p-5 shadow-sm">
-            <div className="flex justify-between gap-3"><h2 className="font-bold">Dispute {dispute.id}</h2><span className="text-xs font-bold capitalize">{dispute.status.replaceAll('_', ' ')}</span></div>
+            <div className="flex justify-between gap-3"><h2 className="font-bold">Escrow dispute</h2><span className="text-xs font-bold capitalize">{dispute.status.replaceAll('_', ' ')}</span></div>
             <p className="mt-3 text-sm">{dispute.reason}</p>
             <p className="mt-2 text-xs text-secondary">Opened {formatDateTime(dispute.openedAt)}</p>
             <Link to={`/dashboard/admin/escrow-disputes/${dispute.id}`} className="mt-4 inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary">Review dispute</Link>

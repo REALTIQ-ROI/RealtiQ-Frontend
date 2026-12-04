@@ -83,10 +83,10 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
 
   const freshVersions = async (unitTypeId?: string) => {
     const list = await projectService.listUnitTypes(project._id);
-    if (!Number.isInteger(list.projectVersion)) throw new Error('The current project version is unavailable. Refresh before changing unit types.');
+    if (!Number.isInteger(list.projectVersion)) throw new Error('We couldn’t confirm the latest project details. Refresh before changing unit types.');
     const currentType = unitTypeId ? list.unitTypes.find((item) => item.id === unitTypeId) : undefined;
     if (unitTypeId && !currentType) throw new Error('This unit type no longer exists. Refresh the project.');
-    if (currentType && currentType.projectVersion !== list.projectVersion) throw new Error('The unit-type list contains stale project versions. Refresh before changing unit types.');
+    if (currentType && currentType.projectVersion !== list.projectVersion) throw new Error('Project details changed while loading. Refresh before changing unit types.');
     setProjectVersion(list.projectVersion);
     return { projectVersion: list.projectVersion, unitType: currentType };
   };
@@ -96,7 +96,7 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
 
   const create = async () => {
     if (!name.trim() || !categoryOptions.some((option) => option.value === category) || !propertyTypeOptions.some((option) => option.value === propertyType) || !quantity.trim()) {
-      setCreateError('Enter the documented unit type name, category, property type and quantity.'); return;
+      setCreateError('Enter a unit type name, category, property type and unit count.'); return;
     }
     const unitCount = Number(quantity);
     if (!Number.isInteger(unitCount) || unitCount < 1) { setCreateError('Unit type quantity must be a positive whole number.'); return; }
@@ -105,10 +105,10 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
       const versions = await freshVersions();
       let additionalFields: Record<string, unknown> = {};
       if (createDrafts.length) {
-        if (!dictionary) throw new Error('Canonical field policy is unavailable. Refresh before creating this unit type.');
+        if (!dictionary) throw new Error('Property fields could not be loaded. Refresh before creating this unit type.');
         const serialized = serializeCanonicalMutationDrafts(createDrafts, registry, 'unit_type');
         if (Object.keys(serialized.errors).length) throw new Error(Object.values(serialized.errors).join(' '));
-        if (serialized.mutations.some((mutation) => mutation.operation !== 'set')) throw new Error('New unit types can only set explicit values.');
+        if (serialized.mutations.some((mutation) => mutation.operation !== 'set')) throw new Error('Enter the values you want to save when creating a unit type.');
         additionalFields = Object.fromEntries(serialized.mutations.map((mutation) => [mutation.field, mutation.value]));
       }
       const body = { expectedVersion: versions.projectVersion, canonicalFields: { ...additionalFields, unitTypeName: name.trim(), category: category.trim(), propertyType: propertyType.trim(), unitTypeQuantity: unitCount } };
@@ -119,7 +119,7 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
         const started = await stepUp.begin({ method: 'POST', path: `/api/projects/${encodeURIComponent(project._id)}/unit-types`, body, label: 'Create this project unit type', execute: (challengeId, exactBody) => performCreate(exactBody, challengeId) });
         if (started) return;
         setProtectedAction(null);
-        throw new Error(stepUp.error ?? 'The secure unit-type request could not start.');
+        throw new Error(stepUp.error ?? 'We couldn’t start creating this unit type. Please try again.');
       }
       setName(''); setCategory(''); setPropertyType(''); setQuantity(''); setCreateDrafts([]);
       toast.success('Unit type created.');
@@ -130,7 +130,7 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
 
   const saveType = async (unitType: UnitTypeDto) => {
     const selectedDrafts = drafts[unitType.id] ?? [];
-    if (!dictionary || !selectedDrafts.length) { setError('Add at least one field and load the canonical field policy before saving.'); return; }
+    if (!dictionary || !selectedDrafts.length) { setError('Load the available property fields and add at least one before saving.'); return; }
     const serialized = serializeCanonicalMutationDrafts(selectedDrafts, registry, 'unit_type');
     if (Object.keys(serialized.errors).length) { setError(Object.values(serialized.errors).join(' ')); return; }
     setSavingTypeId(unitType.id); setError(null);
@@ -163,7 +163,7 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
         const started = await stepUp.begin({ method: 'PATCH', path, body, label: 'Update this project unit type', execute: (challengeId, exactBody) => projectService.updateUnitType(project._id, unitType.id, exactBody, challengeId) });
         if (started) return;
         setProtectedAction(null);
-        throw new Error(stepUp.error ?? 'The secure unit-type request could not start.');
+        throw new Error(stepUp.error ?? 'We couldn’t start creating this unit type. Please try again.');
       }
       setDrafts((current) => ({ ...current, [unitType.id]: [] }));
       toast.success('Unit type updated; inherited values and affected units were recalculated.');
@@ -207,19 +207,17 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
   };
 
   return <section className="space-y-4 rounded-xl border border-outline-variant/10 bg-white p-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">Project unit types</h2><p className="mt-1 text-sm text-secondary">Type defaults flow into units unless a unit has an explicit override. Effective values and source state come from the project API.</p></div><Button type="button" variant="secondary" disabled={loading} onClick={() => void load()}>Refresh</Button></div>
-    {projectVersion !== null ? <p className="text-xs text-secondary">Current unit-type list project version {projectVersion}</p> : null}
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">Project unit types</h2><p className="mt-1 text-sm text-secondary">Unit types provide shared details to their units. A unit can keep its own value for any detail.</p></div><Button type="button" variant="secondary" disabled={loading} onClick={() => void load()}>Refresh</Button></div>
     {loading ? <p className="text-sm text-secondary">Loading unit types…</p> : null}
     {error ? <p role="alert" className="rounded-lg bg-error-container p-3 text-sm text-on-error-container">{error}</p> : null}
     {stepUp.error ? <p role="alert" className="rounded-lg bg-error-container p-3 text-sm text-on-error-container">{stepUp.error}</p> : null}
     {types.map((unitType, index) => <details key={unitType.id} className="rounded-lg border border-outline-variant/20 p-4">
-      <summary className="cursor-pointer font-bold">{displayTypeName(unitType, index)} · version {unitType.version}</summary>
-      <details className="mt-2 rounded bg-surface-container-low p-3 text-xs"><summary className="cursor-pointer font-bold">Saved values and values inherited by units</summary><p className="mt-2 text-secondary">Saved values are explicit on this type. Effective values include inherited values returned by the server.</p><dl className="mt-2 grid gap-2 sm:grid-cols-2">{[...new Set([...Object.keys(unitType.canonicalFields), ...Object.keys(unitType.effectiveFields)])].map((key) => <div key={key} className="rounded bg-white p-2"><dt className="font-semibold">{fieldLabel(key)}</dt><dd className="mt-1">Saved value: {Object.prototype.hasOwnProperty.call(unitType.canonicalFields, key) ? formatValue(key, unitType.canonicalFields[key]) : 'No explicit value saved'}</dd><dd>Effective value: {Object.prototype.hasOwnProperty.call(unitType.effectiveFields, key) ? formatValue(key, unitType.effectiveFields[key]) : 'Not returned'}</dd><dd className="text-secondary">Source: {unitType.fieldSources[key]?.sourceLevel ?? 'Not returned'} · {unitType.fieldSources[key]?.state ?? 'state not returned'}</dd></div>)}</dl>{impactById[unitType.id] ? <p className="mt-3 font-semibold">Update impact: {impactById[unitType.id].affectedUnits} affected unit(s) · {Object.entries(impactById[unitType.id].fields).map(([field, impact]) => `${fieldLabel(field)}: ${impact.inheritingUnits} inherit, ${impact.overriddenUnits} override`).join(' · ')}</p> : null}</details>
-      <CanonicalFieldMutationsEditor target="unit_type" title="Edit type defaults" value={drafts[unitType.id] ?? []} onChange={(value) => setDrafts((current) => ({ ...current, [unitType.id]: value }))} canonicalFields={unitType.canonicalFields} effectiveFields={unitType.effectiveFields} fieldSources={unitType.fieldSources} />
+      <details className="mt-2 rounded bg-surface-container-low p-3 text-xs"><summary className="cursor-pointer font-bold">Details used by this type and its units</summary><p className="mt-2 text-secondary">Values saved here are shared with units unless a unit has its own value.</p><dl className="mt-2 grid gap-2 sm:grid-cols-2">{[...new Set([...Object.keys(unitType.canonicalFields), ...Object.keys(unitType.effectiveFields)])].map((key) => <div key={key} className="rounded bg-white p-2"><dt className="font-semibold">{fieldLabel(key)}</dt><dd className="mt-1">Saved on this type: {Object.prototype.hasOwnProperty.call(unitType.canonicalFields, key) ? formatValue(key, unitType.canonicalFields[key]) : 'No value saved'}</dd><dd>Value used by units: {Object.prototype.hasOwnProperty.call(unitType.effectiveFields, key) ? formatValue(key, unitType.effectiveFields[key]) : 'Not available'}</dd><dd className="text-secondary">{unitType.fieldSources[key]?.sourceLevel === 'project' ? 'From the project' : unitType.fieldSources[key]?.sourceLevel === 'unitType' || unitType.fieldSources[key]?.sourceLevel === 'unit_type' ? 'From this unit type' : unitType.fieldSources[key]?.sourceLevel === 'unit' ? 'Set on the unit' : ''}</dd></div>)}</dl>{impactById[unitType.id] ? <p className="mt-3 font-semibold">This change affects {impactById[unitType.id].affectedUnits} unit(s). {Object.entries(impactById[unitType.id].fields).map(([field, impact]) => `${fieldLabel(field)}: ${impact.inheritingUnits} use this value, ${impact.overriddenUnits} keep their own value`).join(' · ')}</p> : null}</details>
+      <CanonicalFieldMutationsEditor target="unit_type" title="Edit shared details" value={drafts[unitType.id] ?? []} onChange={(value) => setDrafts((current) => ({ ...current, [unitType.id]: value }))} canonicalFields={unitType.canonicalFields} effectiveFields={unitType.effectiveFields} fieldSources={unitType.fieldSources} />
       <div className="mt-3 flex flex-wrap gap-2"><Button type="button" disabled={savingTypeId === unitType.id || !(drafts[unitType.id]?.length)} onClick={() => void saveType(unitType)}>{savingTypeId === unitType.id ? 'Saving…' : 'Save type fields'}</Button></div>
-      <details className="mt-3 border-t border-outline-variant/20 pt-3"><summary className="cursor-pointer text-xs font-bold text-secondary">Advanced type actions</summary><p className="mt-2 text-xs text-secondary">Removal is available only when the server confirms there are no current or historical units linked to this type.</p><Button type="button" variant="secondary" className="mt-2" disabled={Boolean(stepUp.challenge) || stepUp.busy} onClick={() => setTypePendingRemoval(unitType)}>Remove unused type</Button></details>
+      <details className="mt-3 border-t border-outline-variant/20 pt-3"><summary className="cursor-pointer text-xs font-bold text-secondary">Advanced type actions</summary><p className="mt-2 text-xs text-secondary">You can remove this unit type only when no current or past units use it.</p><Button type="button" variant="secondary" className="mt-2" disabled={Boolean(stepUp.challenge) || stepUp.busy} onClick={() => setTypePendingRemoval(unitType)}>Remove unused type</Button></details>
     </details>)}
-    {!loading && !types.length ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">No unit types are configured for this project yet.</p> : null}
+    {!loading && !types.length ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">No unit types have been added to this project yet.</p> : null}
     <div className="grid gap-3 rounded-lg bg-surface-container-low p-4 md:grid-cols-4">
       <label className="text-xs font-bold">Unit type name<input className="mt-1 w-full rounded-lg border border-outline-variant/20 p-2 text-sm font-normal" value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label className="text-xs font-bold">Category<select className="mt-1 w-full rounded-lg border border-outline-variant/20 p-2 text-sm font-normal" value={category} onChange={(event) => { setCategory(event.target.value); setPropertyType(''); }} disabled={!dictionary}><option value="">Choose a category</option>{categoryOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
@@ -228,9 +226,9 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
       <div className="md:col-span-4"><CanonicalFieldMutationsEditor target="unit_type" title="Optional unit-type defaults" value={createDrafts} onChange={setCreateDrafts} createMode exclude={['unitTypeName', 'category', 'propertyType', 'unitTypeQuantity']} /></div>
       <div className="md:col-span-4"><Button type="button" disabled={loading || stepUp.busy || Boolean(stepUp.challenge) || projectVersion === null} onClick={() => void create()}>Create unit type</Button>{createError ? <p role="alert" className="mt-2 text-sm text-error">{createError}</p> : null}</div>
     </div>
-    <p className="text-xs text-secondary">Price and media defaults require the corresponding profile permissions and, when requested by the backend, a bound security challenge. Unit types cannot be archived; removal is available only with the documented versioned, step-up-protected DELETE route.</p>
-    {impactConfirmation ? <ActionConfirmModal title="Review the effect on project units" description={`${impactConfirmation.impact.affectedUnits} unit(s) use this type. ${Object.entries(impactConfirmation.impact.fields).map(([field, impact]) => `${fieldLabel(field)}: ${impact.inheritingUnits} inherit this value and ${impact.overriddenUnits} have their own value.`).join(' ') || 'The server returned no field-level impact.'} The server recalculates effective values and readiness after the update.`} confirmLabel="Continue with update" onClose={() => setImpactConfirmation(null)} onConfirm={() => { const pending = impactConfirmation; setImpactConfirmation(null); void applyTypeChanges(pending.unitType, pending.body); }} /> : null}
-    {typePendingRemoval ? <ActionConfirmModal title="Remove this unused unit type?" description="Removal is allowed only when no current or historical unit refers to this type. The server checks the latest versions before it removes the type." confirmLabel="Continue to authenticator" tone="danger" onClose={() => setTypePendingRemoval(null)} onConfirm={() => { const selectedType = typePendingRemoval; setTypePendingRemoval(null); void removeType(selectedType); }} /> : null}
+    <p className="text-xs text-secondary">Changing prices or media settings may ask you to confirm after confirming with your authenticator app. A unit type can only be removed when it is eligible and has no linked or historical units.</p>
+    {impactConfirmation ? <ActionConfirmModal title="Review the effect on project units" description={`${impactConfirmation.impact.affectedUnits} unit(s) use this type. ${Object.entries(impactConfirmation.impact.fields).map(([field, impact]) => `${fieldLabel(field)}: ${impact.inheritingUnits} inherit this value and ${impact.overriddenUnits} have their own value.`).join(' ') || 'No field-by-field changes were provided.'} Project units and readiness are updated after this change.`} confirmLabel="Continue with update" onClose={() => setImpactConfirmation(null)} onConfirm={() => { const pending = impactConfirmation; setImpactConfirmation(null); void applyTypeChanges(pending.unitType, pending.body); }} /> : null}
+    {typePendingRemoval ? <ActionConfirmModal title="Remove this unused unit type?" description="Removal is allowed only when no current or historical unit refers to this type. We check for recent changes before removing this unit type." confirmLabel="Continue to confirm" tone="danger" onClose={() => setTypePendingRemoval(null)} onConfirm={() => { const selectedType = typePendingRemoval; setTypePendingRemoval(null); void removeType(selectedType); }} /> : null}
     <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={() => { setProtectedAction(null); stepUp.cancel(); }} onSubmit={finishStepUp} />
   </section>;
 };

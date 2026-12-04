@@ -147,7 +147,7 @@ const AdminProjectDetails = () => {
               <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                   <h2 className="text-2xl font-black">Publicly visible units</h2>
-                  <p className="text-sm text-secondary">Showing {properties.length} eligible published units returned by the public project inventory.</p>
+                  <p className="text-sm text-secondary">Showing {properties.length} eligible published units.</p>
                 </div>
               </div>
               {data?.publicInventoryError ? <p role="alert" className="mb-4 text-sm text-red-700">Public inventory is unavailable: {data.publicInventoryError}</p> : null}
@@ -157,7 +157,7 @@ const AdminProjectDetails = () => {
                   {properties.map((property) => <PropertyCard key={property._id || property.publicReference} property={property} />)}
                 </div>
               ) : !data?.publicInventoryError ? (
-                <div className="rounded-xl border border-dashed border-outline-variant/20 p-8 text-center text-secondary">No publicly visible units returned for this project.</div>
+                <div className="rounded-xl border border-dashed border-outline-variant/20 p-8 text-center text-secondary">No units are publicly visible in this project yet.</div>
               ) : null}
               {hasMore ? (
                 <div className="mt-5 flex items-center gap-3">

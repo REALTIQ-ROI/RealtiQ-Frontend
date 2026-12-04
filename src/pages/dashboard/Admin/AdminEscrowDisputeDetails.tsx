@@ -47,7 +47,7 @@ const AdminEscrowDisputeDetails = () => {
       method: 'PATCH',
       path: `/api/admin/escrow-disputes/${encodeURIComponent(disputeId)}/resolve`,
       body,
-      label: `${label} for dispute ${dispute.id}`,
+      label: `${label} for this escrow dispute`,
       execute: (challengeId, exactBody) => escrowService.resolveAdminDispute(disputeId, exactBody, challengeId),
     });
     if (!started) setNotice(stepUp.getError() ?? 'Unable to start the secure dispute decision.');
@@ -61,9 +61,9 @@ const AdminEscrowDisputeDetails = () => {
       return false;
     }
     setNotice(result.value.status === 202
-      ? 'The provider operation is pending. The refreshed dispute state will show reconciliation progress.'
-      : 'The server returned a decision result. Review the refreshed dispute and financial states below.');
-    toast.info(result.value.status === 202 ? 'Finance operation is pending provider reconciliation.' : 'Finance decision submitted; current state refreshed.');
+      ? 'The payment service is still processing this action. Refresh to check its progress.'
+      : 'Your decision has been received. Review the updated dispute and payment details below.');
+    toast.info(result.value.status === 202 ? 'The finance action is still being checked.' : 'The finance decision was submitted. The latest details are shown.');
     setReason('');
     await execute();
     return true;
@@ -72,7 +72,7 @@ const AdminEscrowDisputeDetails = () => {
   return <AdminLayout>
     <main className="min-h-screen space-y-6 p-4 sm:p-8 lg:p-10">
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div><Link to="/dashboard/admin/escrow-disputes" className="text-sm font-bold text-primary hover:underline">← Escrow disputes</Link><p className="mt-4 text-xs font-bold uppercase tracking-widest text-secondary">Dispute review</p><h1 className="mt-2 text-3xl font-extrabold">Dispute {dispute.id}</h1><p className="mt-2 text-sm text-secondary">{dispute.reason}</p></div>
+        <div><Link to="/dashboard/admin/escrow-disputes" className="text-sm font-bold text-primary hover:underline">← Escrow disputes</Link><p className="mt-4 text-xs font-bold uppercase tracking-widest text-secondary">Dispute review</p><h1 className="mt-2 text-3xl font-extrabold">Dispute details</h1><p className="mt-2 text-sm text-secondary">{dispute.reason}</p></div>
         <button type="button" className="rounded-lg border border-primary px-4 py-2 text-sm font-bold text-primary" onClick={() => void execute()}>Refresh status</button>
       </header>
 
@@ -97,13 +97,13 @@ const AdminEscrowDisputeDetails = () => {
             <div><dt className="font-bold text-secondary">Seller payout</dt><dd className="capitalize">{financialState.sellerPayout?.status ?? 'None'}</dd></div>
             <div><dt className="font-bold text-secondary">Milestones</dt><dd>{milestones.satisfied.length} satisfied, {milestones.outstanding.length} outstanding, {milestones.all.length} total</dd></div>
           </dl>
-          <p className="mt-5 text-sm text-secondary">Provider operations can remain pending. Refresh this detail before relying on a payout or refund state.</p>
+          <p className="mt-5 text-sm text-secondary">Payments and refunds can take time to finish. Refresh before relying on their latest status.</p>
         </section>
       </div>
 
       <section className="rounded-xl bg-white p-5 sm:p-7">
-        <h2 className="text-xl font-bold">Server-available actions</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{actions.map(({ action, label, available }) => <div key={action} className="rounded-lg border border-outline-variant/20 bg-surface-container-low p-4 text-sm"><strong>{label}</strong><p className="mt-1 text-secondary">{available ? 'Available for an authorized server-side recheck' : 'Unavailable in the current state'}</p></div>)}</div>
+        <h2 className="text-xl font-bold">Available actions</h2>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{actions.map(({ action, label, available }) => <div key={action} className="rounded-lg border border-outline-variant/20 bg-surface-container-low p-4 text-sm"><strong>{label}</strong><p className="mt-1 text-secondary">{available ? 'Available to an authorised reviewer' : 'Unavailable in the current state'}</p></div>)}</div>
         <div className="mt-5 max-w-2xl space-y-3">
           {!actions.some(({ action, available }) => available && canPerformAction(action)) ? <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">No dispute actions are available for this staff assignment.</p> : null}
           <label htmlFor="escrow-decision-reason" className="block text-sm font-bold">Decision reason</label>

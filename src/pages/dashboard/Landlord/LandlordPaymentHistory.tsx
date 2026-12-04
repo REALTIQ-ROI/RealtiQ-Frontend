@@ -21,7 +21,7 @@ const LandlordPaymentHistory = () => {
         {/* Stats */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
           <div className="bg-surface-container-lowest p-8 rounded-xl">
-            <p className="text-secondary text-xs font-bold tracking-widest uppercase mb-2">Payment records returned</p>
+            <p className="text-secondary text-xs font-bold tracking-widest uppercase mb-2">Payment records shown</p>
             <h3 className="text-3xl font-black text-primary">{payments.length}</h3>
           </div>
           <div className="bg-surface-container-lowest p-8 rounded-xl">
@@ -37,7 +37,7 @@ const LandlordPaymentHistory = () => {
         <div className="bg-surface-container-lowest rounded-xl overflow-hidden mb-8">
           <div className="p-8 border-b border-surface-container-low">
             <h3 className="text-xl font-bold mb-1">Recent Transactions</h3>
-            <p className="text-secondary text-sm">Authorized payment records returned for properties you manage. Counts and amounts here describe returned records; they are not an authoritative sales or escrow aggregate.</p>
+            <p className="text-secondary text-sm">Payment records for properties you manage are shown here. These totals cover listed payments only and may not include every sale or protected payment.</p>
           </div>
 
           {loading ? (

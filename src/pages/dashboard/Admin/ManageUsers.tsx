@@ -85,7 +85,7 @@ const ManageUsers = () => {
       return;
     }
     if ((editingUser.phone ?? '') && !nextPhone) {
-      setEditError('A saved phone number cannot be cleared with this endpoint. Enter a replacement number or restore the current value.');
+      setEditError('A saved phone number cannot be removed here. Enter a replacement number or restore the current one.');
       return;
     }
 
@@ -131,7 +131,7 @@ const ManageUsers = () => {
     if (!canDeleteAccounts) { toast.error('Only an authorized Executive can change an account to deleted status.'); return; }
     const result = await Swal.fire({
       title: 'Change this account to deleted status?',
-      text: 'The backend handles this as an account-deletion state transition, not a hard delete.',
+      text: 'This starts the account deletion process; it does not immediately erase every record.',
       icon: 'warning',
       showCancelButton: true,
       confirmButtonText: 'Continue to security check',
@@ -274,9 +274,9 @@ const ManageUsers = () => {
                       <td className="px-8 py-5">
                         <span className="bg-surface-container-high px-3 py-1 rounded-full text-xs font-bold capitalize">{user.role}</span>
                       </td>
-                      <td className="px-8 py-5 text-sm capitalize">{user.accountStatus ?? 'Not returned'}</td>
-                      <td className="px-8 py-5 text-sm">{user.emailVerified === true ? 'Verified' : user.emailVerified === false ? 'Unverified' : 'Not returned'}</td>
-                      <td className="px-8 py-5 text-sm">{user.role === 'owner' ? user.ownerVerified === true ? 'Verified' : user.ownerVerified === false ? 'Unverified' : 'Not returned' : '—'}</td>
+                      <td className="px-8 py-5 text-sm capitalize">{user.accountStatus ?? 'not provided'}</td>
+                      <td className="px-8 py-5 text-sm">{user.emailVerified === true ? 'Verified' : user.emailVerified === false ? 'Unverified' : 'not provided'}</td>
+                      <td className="px-8 py-5 text-sm">{user.role === 'owner' ? user.ownerVerified === true ? 'Verified' : user.ownerVerified === false ? 'Unverified' : 'not provided' : '—'}</td>
                       <td className="px-8 py-5 text-sm text-on-surface-variant">{formatDate(user.createdAt)}</td>
                       <td className="px-8 py-5 text-right">
                         <div className="flex justify-end gap-2">

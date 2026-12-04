@@ -63,7 +63,6 @@ const UserDetails = () => {
               <p><strong>Phone:</strong> {user.phone ?? 'No phone on file'}</p>
               <p><strong>Created:</strong> {formatDate(user.createdAt)}</p>
               <p><strong>Updated:</strong> {formatDate(user.updatedAt)}</p>
-              <p><strong>User ID:</strong> {user._id}</p>
             </div>
           </section>
         )}

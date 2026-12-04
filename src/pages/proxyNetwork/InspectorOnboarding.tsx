@@ -47,7 +47,7 @@ const InspectorOnboarding = () => {
           setProfileStatus(null);
         }
       }
-      if (!silent) setStatusMessage('Status refreshed from the server.');
+      if (!silent) setStatusMessage('Your status is up to date.');
     } catch (raw) {
       if (!silent) setStatusMessage(raw instanceof Error ? raw.message : 'Unable to refresh status.');
     } finally {

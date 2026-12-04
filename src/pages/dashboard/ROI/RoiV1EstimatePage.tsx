@@ -19,13 +19,13 @@ const randomKey = () => {
 const initial: RoiFormValues = { asOf: '', projectionPeriodYears: '5', purpose: 'buyer_research', annualRent: '', operatingExpenses: '', vacancyRate: '', appreciationRate: '' };
 const errorCopy = (error: unknown) => {
   const status = error instanceof ApiRequestError ? error.status : undefined;
-  if (status === 400) return error instanceof Error ? error.message : 'Check the submitted values and idempotency key.';
-  if (status === 401) return 'Your session expired. Sign in again without sharing this estimate request.';
+  if (status === 400) return error instanceof Error ? error.message : 'Some details are missing or invalid. Review the form and try again.';
+  if (status === 401) return 'Your sign-in expired. Please sign in again to view this estimate.';
   if (status === 403) return 'You do not have access to calculate an estimate for this property.';
   if (status === 404) return 'This approved property is unavailable.';
-  if (status === 409) return 'This retry key no longer matches the inputs. Submit again to start a new calculation.';
-  if (status === 422) return 'No reliable immutable property snapshot existed by that date. Choose a later evidence date; current facts will not be substituted.';
-  if (status === 429) return 'The estimate limit was reached (30 requests per 15 minutes). Your inputs are preserved; retry after the server window resets.';
+  if (status === 409) return 'The estimate details changed after you started. Review the form and try again.';
+  if (status === 422) return 'Reliable property information was not available for that date. Choose a later date; current details will not be substituted.';
+  if (status === 429) return 'You’ve reached the estimate limit for now. Your details are saved; please try again in a few minutes.';
   return error instanceof Error ? error.message : 'The estimate could not be created.';
 };
 

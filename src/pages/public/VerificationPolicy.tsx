@@ -13,7 +13,7 @@ const VerificationPolicy = () => {
         <div className="rounded-2xl border border-outline-variant/20 bg-white p-6 shadow-sm sm:p-10">
           <p className="text-xs font-bold uppercase tracking-widest text-secondary">Verification policy</p>
           <h1 id="verification-policy-not-found" className="mt-2 text-3xl font-black">Policy not found</h1>
-          <p className="mt-3 text-sm leading-6 text-secondary">This verification policy version is not available.</p>
+          <p className="mt-3 text-sm leading-6 text-secondary">This verification policy page could not be found.</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link className="rounded-lg bg-primary px-4 py-3 text-sm font-bold text-on-primary" to="/properties">Browse properties</Link>
             <Link className="rounded-lg border border-outline-variant/30 px-4 py-3 text-sm font-bold text-primary" to="/">Return home</Link>
