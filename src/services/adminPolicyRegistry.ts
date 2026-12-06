@@ -1,3 +1,5 @@
+import { FEE_PRODUCTS, FEE_PAYER_OPTIONS } from './feeScheduleCatalog';
+
 /**
  * Single frontend schema registry for the mounted Console policy routes.
  * Field names and constraints are from the policy contracts supplied in the
@@ -17,7 +19,7 @@ export interface AdminPolicyField {
   pattern?: string;
   patternMessage?: string;
   format?: 'date-time';
-  inputType?: 'date';
+  inputType?: 'date' | 'datetime-local' | 'time' | 'searchable-select';
   options?: readonly string[];
   minItems?: number;
   maxItems?: number;
@@ -29,6 +31,8 @@ export interface AdminPolicyField {
   item?: AdminPolicyField;
   fields?: readonly AdminPolicyField[];
   nullableType?: 'string' | 'number';
+  /** Displays and edits API minor-unit amounts as ordinary currency values. */
+  money?: { fixedCurrency?: 'NGN' | 'USD'; wholeNaira?: boolean };
 }
 
 export interface AdminPolicyDefinition {
@@ -184,7 +188,7 @@ const definitions = {
   },
   sponsored_placements: {
     label: 'Sponsored placements', category: 'Search and discovery', department: 'data_market_intelligence',
-    fields: [objectArray('placements', 'Sponsored placements', [s('placementId', 'Placement ID', { minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$' }), s('propertyId', 'Property ID', { pattern: '^[a-fA-F0-9]{24}$' }), e('status', 'Placement status', ['active', 'suspended', 'revoked']), s('startsAt', 'Starts at (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' }), s('expiresAt', 'Expires at (ISO-8601)', { pattern: '^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:?\\d{2})$' })], 0, 10000)],
+    fields: [objectArray('placements', 'Sponsored placements', [s('placementId', 'Placement', { minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$' }), s('propertyId', 'Property', { pattern: '^[a-fA-F0-9]{24}$' }), e('status', 'Placement status', ['active', 'suspended', 'revoked']), s('startsAt', 'Starts at', { format: 'date-time', inputType: 'datetime-local', help: 'Choose the start date and time. It will be saved in UTC.' }), s('expiresAt', 'Expires at', { format: 'date-time', inputType: 'datetime-local', help: 'Choose the expiry date and time. It will be saved in UTC.' })], 0, 10000)],
     note: 'An active record does not guarantee placement eligibility; publication, advertiser, timing and revocation checks still apply.',
   },
   fx_search_rates: {
@@ -194,7 +198,7 @@ const definitions = {
   },
   saved_search_cadence: {
     label: 'Saved-search cadence', category: 'Search and discovery', department: 'data_market_intelligence',
-    fields: [s('defaultTimeZone', 'Default IANA time zone', { maxLength: 100, help: 'Enter a valid IANA time zone, for example a policy-owner-approved region identifier.' }), s('dailyLocalTime', 'Daily local time (HH:mm)', { pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }), n('weeklyDayOfWeek', 'Weekly day of week (0–6)', 0, 6), s('weeklyLocalTime', 'Weekly local time (HH:mm)', { pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' })],
+    fields: [s('defaultTimeZone', 'Default time zone', { maxLength: 100, help: 'Enter a valid IANA time zone. This is used when a saved search does not choose its own time zone; for example, Africa/Lagos.' }), s('dailyLocalTime', 'Daily local time', { inputType: 'time', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', help: 'Choose when daily saved-search alerts are scheduled in the selected time zone.' }), n('weeklyDayOfWeek', 'Weekly day (0 Sunday–6 Saturday)', 0, 6), s('weeklyLocalTime', 'Weekly local time', { inputType: 'time', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', help: 'Choose when weekly saved-search alerts are scheduled in the selected time zone.' })],
   },
   freshness: {
     label: 'Freshness', category: 'Search and discovery', department: 'listings_quality',
@@ -207,11 +211,6 @@ const definitions = {
     label: 'Plan publication gates', category: 'Plans and payouts', department: 'sales_partnerships',
     fields: [b('developer', 'Developer publication'), b('agency', 'Agency publication'), b('partner', 'Partner publication'), n('graceDays', 'Grace period (days)', 0, 365)],
   },
-  profile_publication_plans: {
-    label: 'Profile publication plans', category: 'Plans and payouts', department: 'sales_partnerships',
-    fields: [e('currency', 'Currency', ['NGN']), objectArray('plans', 'Publication plans', [s('key', 'Plan key', { maxLength: 40, pattern: '^[a-z][a-z0-9_-]{0,39}$' }), s('label', 'Plan label', { minLength: 1, maxLength: 100 }), n('amountMinor', 'Amount (minor units)', 1, 100000000000), n('durationDays', 'Duration (days)', 1, 3650), arr('categories', 'Eligible profile categories', enumItem(['developer', 'agency', 'partner']), 1, 3, { unique: true })], 1, 50)],
-    note: 'Plan presence does not establish payment-provider readiness or purchase availability.',
-  },
   profile_payout_setup: {
     label: 'Profile payout setup', category: 'Plans and payouts', department: 'finance',
     fields: [e('provider', 'Payout provider', ['monnify']), e('currency', 'Currency', ['NGN']), n('defaultSplitPercentage', 'Default split percentage', 0, 100, { integer: false }), s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('splitPolicyReference', 'Split policy reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' })],
@@ -220,20 +219,21 @@ const definitions = {
   fee_schedule: {
     label: 'Fee schedule', category: 'Revenue and payments', department: 'finance',
     fields: [objectArray('entries', 'Approved fee entries', [
-      e('code', 'Fee code', ['FP-01', 'FP-02', 'FP-03', 'FP-04', 'FP-05', 'FP-06', 'FP-09', 'FP-10', 'FP-11', 'FP-12', 'FP-13', 'FP-14', 'FP-15', 'FP-16', 'FP-17', 'FP-18', 'FP-19', 'FP-20', 'FP-21', 'FP-22', 'FP-23', 'FP-24', 'FP-25']),
-      s('name', 'Product name', { minLength: 1 }), n('stream', 'Revenue stream', 1, 3),
-      e('route', 'Collection route', ['moniepoint', 'paystack']), b('enabled', 'Enabled'),
-      e('payerRule', 'Payer rule', ['buyer', 'seller', 'split']), e('basis', 'Fee basis', ['flat', 'percentage', 'marginal_bands', 'per_unit', 'per_seat', 'per_period']),
-      nullable('mode', 'Mode', 'string', { help: 'FP-06 requires standard or protected; FP-20 requires upfront or deferred. Other codes use null.' }),
+      e('code', 'Fee code', FEE_PRODUCTS.map((product) => product.code)),
+      s('name', 'Product name', { minLength: 1 }), nullable('stream', 'Revenue stream', 'number', { min: 1, max: 3 }),
+      nullable('route', 'Collection route', 'string'), b('enabled', 'Enabled'),
+      e('payerRule', 'Payer rule', Object.keys(FEE_PAYER_OPTIONS)), nullable('basis', 'Fee basis', 'string'),
+      nullable('mode', 'Mode', 'string'),
       e('vatTreatment', 'VAT treatment', ['taxable']), nullable('effectiveFrom', 'Effective from (ISO-8601)', 'string'),
       objectArray('currencies', 'Currency rules', [
-        e('currency', 'Currency', ['NGN', 'USD']), nullable('amountMinor', 'Flat amount (minor units)', 'number'),
-        nullable('ratePercent', 'Rate percent', 'number'), nullable('unitAmountMinor', 'Unit amount (minor units)', 'number'),
-        arr('bands', 'Marginal bands', obj('_item', 'Band', [nullable('upToMinor', 'Up to (minor units)', 'number'), n('ratePercent', 'Rate percent', 0, 100, { integer: false })]), 0, 100),
-        nullable('minimumMinor', 'Minimum (minor units)', 'number'), nullable('maximumMinor', 'Maximum (minor units)', 'number'),
-      ], 1, 2),
+        e('currency', 'Currency', ['NGN', 'USD']), nullable('amountMinor', 'Flat amount', 'number', { money: { wholeNaira: true } }),
+        nullable('ratePercent', 'Rate percent', 'number'), nullable('unitAmountMinor', 'Unit amount', 'number', { money: { wholeNaira: true } }),
+        arr('bands', 'Marginal bands', obj('_item', 'Band', [nullable('upToMinor', 'Up to amount', 'number', { money: { wholeNaira: true } }), nullable('ratePercent', 'Rate percent', 'number')]), 0, 100),
+        nullable('minimumMinor', 'Minimum amount', 'number', { money: { wholeNaira: true } }), nullable('maximumMinor', 'Maximum amount', 'number', { money: { wholeNaira: true } }),
+        arr('stateBandAmounts', 'State-band amounts', obj('_item', 'State band', [n('band', 'Band', 1, 3), n('amountMinor', 'Amount', 0, Number.MAX_SAFE_INTEGER, { money: { wholeNaira: true } })]), 0, 3, { required: false }),
+      ], 0, 2),
     ], 1, 100)],
-    note: 'Finance supplies the complete approved product entries and amounts. FP-06 needs both standard and protected modes. FP-23 and FP-24 remain disabled. Preparing this revision does not activate it; independent approval is required.',
+    note: 'Finance supplies a complete set of product entries and approved amounts. FP-06 needs both standard and protected rows. FP-23 and FP-24 stay disabled. An Executive may activate a revision immediately; other authorized Finance changes may need review.',
   },
   revenue_tax: {
     label: 'Revenue tax', category: 'Revenue and payments', department: 'finance',
@@ -244,33 +244,33 @@ const definitions = {
     label: 'Profile billing catalogue', category: 'Revenue and payments', department: 'sales_partnerships',
     fields: [e('currency', 'Catalogue currency', ['NGN', 'USD']), objectArray('plans', 'Publication plans', [
       s('key', 'Plan key', { minLength: 1 }), s('label', 'Plan label', { minLength: 1 }), e('profileType', 'Profile type', ['developer', 'agency', 'partner']),
-      objectArray('terms', 'Monthly and annual terms', [e('period', 'Period', ['monthly', 'annual']), n('amountMinor', 'Amount (minor units)', 0, Number.MAX_SAFE_INTEGER)], 2, 2),
-      obj('entitlements', 'Plan entitlements', [n('activeProjects', 'Active projects', 0, Number.MAX_SAFE_INTEGER), n('activeListings', 'Active listings', 0, Number.MAX_SAFE_INTEGER), n('units', 'Units', 0, Number.MAX_SAFE_INTEGER), n('includedSeats', 'Included seats', 0, Number.MAX_SAFE_INTEGER), n('promotionCreditsMinor', 'Promotion credits (minor units)', 0, Number.MAX_SAFE_INTEGER)]),
-    ], 0, 100), obj('additionalSeat', 'Additional seat terms', [s('label', 'Seat label', { minLength: 1 }), objectArray('terms', 'Monthly and annual terms', [e('period', 'Period', ['monthly', 'annual']), n('amountMinor', 'Amount (minor units)', 0, Number.MAX_SAFE_INTEGER)], 2, 2)]),
+      objectArray('terms', 'Monthly and annual terms', [e('period', 'Period', ['monthly', 'annual']), n('amountMinor', 'Price', 0, Number.MAX_SAFE_INTEGER, { money: { wholeNaira: true } })], 2, 2),
+      obj('entitlements', 'Plan entitlements', [n('activeProjects', 'Active projects', 0, Number.MAX_SAFE_INTEGER), n('activeListings', 'Active listings', 0, Number.MAX_SAFE_INTEGER), n('units', 'Units', 0, Number.MAX_SAFE_INTEGER), n('includedSeats', 'Included seats', 0, Number.MAX_SAFE_INTEGER), n('promotionCreditsMinor', 'Promotion credit value', 0, Number.MAX_SAFE_INTEGER, { money: {} })]),
+    ], 0, 100), obj('additionalSeat', 'Additional seat terms', [s('label', 'Seat label', { minLength: 1 }), objectArray('terms', 'Monthly and annual terms', [e('period', 'Period', ['monthly', 'annual']), n('amountMinor', 'Price', 0, Number.MAX_SAFE_INTEGER, { money: { wholeNaira: true } })], 2, 2)]),
     arr('renewalMethods', 'Approved renewal methods', enumItem(['saved_card', 'transfer_invoice', 'direct_debit']), 0, 3, { unique: true })],
     note: 'This is the only current source of plan and seat prices. No price or entitlement is prefilled for an unconfigured policy; independent approval is required.',
   },
   financial_execution_controls: {
     label: 'Financial execution controls', category: 'Revenue and payments', department: 'finance',
-    fields: [s('effectiveFrom', 'Effective from (ISO-8601)', { format: 'date-time' }), objectArray('currencyLimits', 'Currency limits', [
-      e('currency', 'Currency', ['NGN', 'USD']), n('maxSingleTransferMinor', 'Maximum single transfer (minor units)', 1, Number.MAX_SAFE_INTEGER), n('maxDailyTransferMinor', 'Maximum daily transfers (minor units)', 1, Number.MAX_SAFE_INTEGER),
-      n('maxRecurringChargeMinor', 'Maximum recurring charge (minor units)', 1, Number.MAX_SAFE_INTEGER), n('maxRefundMinor', 'Maximum refund (minor units)', 1, Number.MAX_SAFE_INTEGER), n('maxCreditNoteMinor', 'Maximum credit note (minor units)', 1, Number.MAX_SAFE_INTEGER),
-      n('noFaultRecoveryMinor', 'No-fault recovery (minor units)', 0, Number.MAX_SAFE_INTEGER, { required: false }), n('refundApprovalThresholdMinor', 'Refund approval threshold (minor units)', 0, Number.MAX_SAFE_INTEGER, { required: false }), n('creditNoteApprovalThresholdMinor', 'Credit-note approval threshold (minor units)', 0, Number.MAX_SAFE_INTEGER, { required: false }),
+    fields: [s('effectiveFrom', 'Effective from', { format: 'date-time', inputType: 'datetime-local', help: 'Choose when these limits take effect. The selected local time is saved in UTC.' }), objectArray('currencyLimits', 'Currency limits', [
+      e('currency', 'Currency', ['NGN', 'USD']), n('maxSingleTransferMinor', 'Maximum single transfer', 1, Number.MAX_SAFE_INTEGER, { money: {} }), n('maxDailyTransferMinor', 'Maximum daily transfers', 1, Number.MAX_SAFE_INTEGER, { money: {} }),
+      n('maxRecurringChargeMinor', 'Maximum recurring charge', 1, Number.MAX_SAFE_INTEGER, { money: {} }), n('maxRefundMinor', 'Maximum refund', 1, Number.MAX_SAFE_INTEGER, { money: {} }), n('maxCreditNoteMinor', 'Maximum credit note', 1, Number.MAX_SAFE_INTEGER, { money: {} }),
+      n('noFaultRecoveryMinor', 'No-fault recovery amount', 0, Number.MAX_SAFE_INTEGER, { required: false, money: {}, help: 'Enter an amount in increments of 0.02.' }), n('refundApprovalThresholdMinor', 'Refund approval threshold', 0, Number.MAX_SAFE_INTEGER, { required: false, money: {} }), n('creditNoteApprovalThresholdMinor', 'Credit-note approval threshold', 0, Number.MAX_SAFE_INTEGER, { required: false, money: {} }),
     ], 1, 2), e('noFaultCostRecovery', 'No-fault cost recovery', ['split_equally', 'waive']), s('reference', 'Approved control reference', { minLength: 1 })],
     note: 'Finance must supply approved limits. Independent approval is required before these controls become active.',
   },
   title_verification_state_bands: {
     label: 'Title-verification state bands', category: 'Revenue and payments', department: 'finance',
-    fields: [n('gazetteerRevision', 'Current approved gazetteer revision', 1, Number.MAX_SAFE_INTEGER), s('effectiveFrom', 'Effective from (ISO-8601)', { format: 'date-time' }),
-      objectArray('states', 'All 36 states and FCT', [s('stateId', 'Approved gazetteer state ID', { minLength: 1 }), n('band', 'Band', 1, 3), n('registrySearchCostMinor', 'Registry search cost (minor units)', 0, Number.MAX_SAFE_INTEGER), s('registrySearchReference', 'Registry search reference', { minLength: 1 }),
-        e('travelCostMode', 'Travel cost mode', ['none', 'flat', 'at_cost']), nullable('travelCostMinor', 'Travel cost (minor units)', 'number'), nullable('travelCostReference', 'Travel cost reference', 'string'),
-        s('registryRecipientSubAccountCode', 'Registry recipient reference', { required: false }), s('travelRecipientSubAccountCode', 'Travel recipient reference', { required: false }),
+    fields: [n('gazetteerRevision', 'Current approved gazetteer revision', 1, Number.MAX_SAFE_INTEGER), s('effectiveFrom', 'Effective from', { format: 'date-time', inputType: 'datetime-local', help: 'Choose when these costs take effect. The selected local time is saved in UTC.' }),
+      objectArray('states', 'States and FCT (37 entries)', [s('stateId', 'State name', { minLength: 24, maxLength: 24, pattern: '^[a-fA-F0-9]{24}$', patternMessage: 'Choose a state from the approved gazetteer list.' , inputType: 'searchable-select' }), n('band', 'Band', 1, 3, { help: '1 — Digitised registry; 2 — Officers based in the state; 3 — Travel required. Choose the approved band; it is not assigned automatically.' }), n('registrySearchCostMinor', 'Registry search cost', 0, Number.MAX_SAFE_INTEGER, { money: { fixedCurrency: 'NGN', wholeNaira: true } }), s('registrySearchReference', 'Registry search reference', { minLength: 1, maxLength: 300 }),
+        e('travelCostMode', 'Travel cost mode', ['none', 'flat', 'at_cost'], { help: 'At cost cannot produce a payable quote until the actual travel amount is known.' }), nullable('travelCostMinor', 'Travel cost', 'number', { min: 0, max: Number.MAX_SAFE_INTEGER, money: { fixedCurrency: 'NGN', wholeNaira: true } }), nullable('travelCostReference', 'Travel cost reference', 'string', { minLength: 1, maxLength: 300 }),
+        s('registryRecipientSubAccountCode', 'Registry Monnify subaccount code', { required: false, help: 'Use the approved Monnify subaccount code. Positive pass-through charges need recipient routing before a quote can be payable.' }), s('travelRecipientSubAccountCode', 'Travel Monnify subaccount code', { required: false, help: 'Use the approved Monnify subaccount code. Positive pass-through charges need recipient routing before a quote can be payable.' }),
       ], 37, 37)],
-    note: 'Use exactly the current approved gazetteer state IDs and Finance-approved costs and recipients. No state or price is generated in the browser. Independent approval is required.',
+    note: 'Use the current approved gazetteer state list and Finance-approved costs and recipients. No state, band, price, or recipient is generated in the browser. Changes require independent approval.',
   },
   promotion_campaign_controls: {
     label: 'Promotion campaign controls', category: 'Revenue and payments', department: 'sales_partnerships',
-    fields: [objectArray('currencyRules', 'Currency minimum bids', [e('currency', 'Currency', ['NGN', 'USD']), n('minimumBidMinor', 'Minimum bid (minor units)', 1, Number.MAX_SAFE_INTEGER)], 1, 2)],
+    fields: [objectArray('currencyRules', 'Currency minimum bids', [e('currency', 'Currency', ['NGN', 'USD']), n('minimumBidMinor', 'Minimum bid', 1, Number.MAX_SAFE_INTEGER, { money: { wholeNaira: true } })], 1, 2)],
     note: 'Sales & Partnerships supplies approved minimum bids. Independent approval is required.',
   },
   commercial_uses: {

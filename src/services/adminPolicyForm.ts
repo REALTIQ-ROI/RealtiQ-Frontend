@@ -1,13 +1,81 @@
 import type { AdminPolicyField, AdminPolicyKey } from './adminPolicyRegistry';
 import type { AdminPolicyJsonValue } from './adminPolicyService';
+import { validateFeeSchedule } from './feeScheduleCatalog';
 
 export type PolicyDraftValue = unknown;
 export type PolicyDraftPath = Array<string | number>;
 export const POLICY_NULL_SENTINEL = '__realtIQ_policy_null__';
+export const POLICY_VALUE_SENTINEL = '__realtIQ_policy_value__';
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const asArray = (value: unknown): unknown[] | null => Array.isArray(value) ? value : null;
+
+type PolicyMoney = NonNullable<AdminPolicyField['money']>;
+const supportedCurrency = (currency: string | undefined): currency is 'NGN' | 'USD' => currency === 'NGN' || currency === 'USD';
+const currencyFromRecord = (record: Record<string, unknown>, inherited?: string) =>
+  typeof record.currency === 'string' ? record.currency : inherited;
+const resolvedCurrency = (money: PolicyMoney | undefined, currency?: string) => money?.fixedCurrency ?? currency;
+
+/** Convert a backend minor-unit value to the major-unit text used by policy forms. */
+export const minorAmountToMajorInput = (amountMinor: number, currency: string, money: PolicyMoney = {}): string => {
+  if (!Number.isSafeInteger(amountMinor)) return '';
+  const wholeNaira = money.wholeNaira === true && currency === 'NGN';
+  const amount = BigInt(amountMinor);
+  const whole = amount / 100n;
+  const fraction = String(amount % 100n).padStart(2, '0');
+  if (wholeNaira && fraction === '00') return String(whole);
+  return `${whole}.${fraction}`;
+};
+
+const majorAmountToMinor = (draft: unknown, currency: string, money: PolicyMoney): number | null => {
+  if (!supportedCurrency(currency)) return null;
+  const text = typeof draft === 'string' || typeof draft === 'number' ? String(draft).trim() : '';
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text);
+  if (!match) return null;
+  const fraction = (match[2] ?? '').padEnd(2, '0');
+  if (money.wholeNaira === true && currency === 'NGN' && BigInt(fraction) !== 0n) return null;
+  const minor = BigInt(match[1]) * 100n + BigInt(fraction);
+  if (minor > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(minor);
+};
+
+/** Converts only schema-marked monetary fields for read-only policy summaries. */
+export const policyMoneyValuesForDisplay = (
+  fields: readonly AdminPolicyField[],
+  value: AdminPolicyJsonValue | null,
+): AdminPolicyJsonValue | null => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+  const displayField = (field: AdminPolicyField, current: AdminPolicyJsonValue | undefined, currency?: string): AdminPolicyJsonValue | undefined => {
+    if (current === undefined) return undefined;
+    if (field.type === 'object' && typeof current === 'object' && current !== null && !Array.isArray(current)) {
+      const record = current as Record<string, AdminPolicyJsonValue>;
+      const activeCurrency = currencyFromRecord(record, currency);
+      const output: Record<string, AdminPolicyJsonValue> = { ...record };
+      for (const child of field.fields ?? []) {
+        const displayed = displayField(child, record[child.key], activeCurrency);
+        if (displayed !== undefined) output[child.key] = displayed;
+      }
+      return output;
+    }
+    if (field.type === 'array' && Array.isArray(current) && field.item) {
+      return current.map((item) => displayField(field.item!, item, currency) ?? null);
+    }
+    if (field.money && typeof current === 'number') {
+      const activeCurrency = resolvedCurrency(field.money, currency);
+      if (activeCurrency && supportedCurrency(activeCurrency)) return `${activeCurrency} ${minorAmountToMajorInput(current, activeCurrency, field.money)}`;
+    }
+    return current;
+  };
+  const source = value as Record<string, AdminPolicyJsonValue>;
+  const currency = currencyFromRecord(source);
+  const output: Record<string, AdminPolicyJsonValue> = { ...source };
+  for (const field of fields) {
+    const displayed = displayField(field, source[field.key], currency);
+    if (displayed !== undefined) output[field.key] = displayed;
+  }
+  return output;
+};
 
 const blankField = (field: AdminPolicyField): unknown => {
   if (field.type === 'object') return Object.fromEntries((field.fields ?? []).filter((child) => child.required !== false).map((child) => [child.key, blankField(child)]));
@@ -17,32 +85,41 @@ const blankField = (field: AdminPolicyField): unknown => {
 
 export const createPolicyFieldDraft = (field: AdminPolicyField): unknown => blankField(field);
 
-const draftField = (field: AdminPolicyField, source: unknown, hasSource: boolean): unknown => {
+const draftField = (field: AdminPolicyField, source: unknown, hasSource: boolean, currency?: string): unknown => {
   if (!hasSource) return blankField(field);
   if (field.type === 'object') {
     const sourceRecord = asRecord(source) ?? {};
+    const activeCurrency = currencyFromRecord(sourceRecord, currency);
     return Object.fromEntries((field.fields ?? [])
       .filter((child) => child.required !== false || Object.prototype.hasOwnProperty.call(sourceRecord, child.key))
-      .map((child) => [child.key, draftField(child, sourceRecord[child.key], Object.prototype.hasOwnProperty.call(sourceRecord, child.key))]));
+      .map((child) => [child.key, draftField(child, sourceRecord[child.key], Object.prototype.hasOwnProperty.call(sourceRecord, child.key), activeCurrency)]));
   }
   if (field.type === 'array') {
     const sourceArray = asArray(source) ?? [];
-    return sourceArray.map((item) => draftField(field.item!, item, true));
+    return sourceArray.map((item) => draftField(field.item!, item, true, currency));
   }
   if (field.type === 'nullable') {
     if (source === null) return POLICY_NULL_SENTINEL;
+    if (source === undefined) return '';
+    const activeCurrency = resolvedCurrency(field.money, currency);
+    if (field.money && typeof source === 'number' && activeCurrency) return minorAmountToMajorInput(source, activeCurrency, field.money);
     return source === undefined ? '' : String(source);
   }
-  if (field.type === 'number') return typeof source === 'number' ? String(source) : '';
+  if (field.type === 'number') {
+    const activeCurrency = resolvedCurrency(field.money, currency);
+    if (field.money && typeof source === 'number' && activeCurrency) return minorAmountToMajorInput(source, activeCurrency, field.money);
+    return typeof source === 'number' ? String(source) : '';
+  }
   if (field.type === 'boolean') return typeof source === 'boolean' ? String(source) : '';
   return typeof source === 'string' ? source : '';
 };
 
 export const createPolicyDraft = (fields: readonly AdminPolicyField[], currentValue: AdminPolicyJsonValue | null): Record<string, unknown> => {
   const current = asRecord(currentValue);
+  const currency = current ? currencyFromRecord(current) : undefined;
   return Object.fromEntries(fields
     .filter((field) => field.required !== false || Boolean(current && Object.prototype.hasOwnProperty.call(current, field.key)))
-    .map((field) => [field.key, draftField(field, current?.[field.key], Boolean(current && Object.prototype.hasOwnProperty.call(current, field.key)))]));
+    .map((field) => [field.key, draftField(field, current?.[field.key], Boolean(current && Object.prototype.hasOwnProperty.call(current, field.key)), currency)]));
 };
 
 export const updatePolicyDraftAtPath = (value: unknown, path: PolicyDraftPath, replacement: unknown): unknown => {
@@ -126,14 +203,35 @@ export const findPolicySchemaDrift = (fields: readonly AdminPolicyField[], value
 
 interface SerializeContext { errors: string[] }
 
-const serializeField = (field: AdminPolicyField, draft: unknown, path: string, context: SerializeContext): AdminPolicyJsonValue | undefined => {
+const serializeMoneyField = (field: AdminPolicyField, draft: unknown, currency: string | undefined, context: SerializeContext): number => {
+  const activeCurrency = resolvedCurrency(field.money, currency);
+  if (!activeCurrency || !supportedCurrency(activeCurrency)) {
+    context.errors.push(`${field.label}: choose a currency before entering this amount.`);
+    return 0;
+  }
+  const amountMinor = majorAmountToMinor(draft, activeCurrency, field.money ?? {});
+  if (amountMinor === null) {
+    const guidance = field.money?.wholeNaira && activeCurrency === 'NGN'
+      ? 'enter a whole naira amount.'
+      : 'enter an amount with no more than two decimal places.';
+    context.errors.push(`${field.label}: ${guidance}`);
+    return 0;
+  }
+  if (field.min !== undefined && amountMinor < field.min || field.max !== undefined && amountMinor > field.max) {
+    context.errors.push(`${field.label}: amount is outside the allowed range.`);
+  }
+  return amountMinor;
+};
+
+const serializeField = (field: AdminPolicyField, draft: unknown, path: string, context: SerializeContext, currency?: string): AdminPolicyJsonValue | undefined => {
   const missing = draft === undefined || draft === '';
   if (field.required === false && missing) return undefined;
   if (field.type === 'object') {
     const source = asRecord(draft) ?? {};
+    const activeCurrency = currencyFromRecord(source, currency);
     const output: Record<string, AdminPolicyJsonValue> = {};
     for (const child of field.fields ?? []) {
-      const serialized = serializeField(child, source[child.key], `${path}.${child.key}`, context);
+      const serialized = serializeField(child, source[child.key], `${path}.${child.key}`, context, activeCurrency);
       if (serialized !== undefined) output[child.key] = serialized;
     }
     return output;
@@ -142,7 +240,7 @@ const serializeField = (field: AdminPolicyField, draft: unknown, path: string, c
     const list = asArray(draft) ?? [];
     if (field.minItems !== undefined && list.length < field.minItems) context.errors.push(`${path}: add at least ${field.minItems} item${field.minItems === 1 ? '' : 's'}.`);
     if (field.maxItems !== undefined && list.length > field.maxItems) context.errors.push(`${path}: no more than ${field.maxItems} items are allowed.`);
-    const result = list.map((item, index) => serializeField(field.item!, item, `${path}[${index}]`, context) ?? null);
+    const result = list.map((item, index) => serializeField(field.item!, item, `${path}[${index}]`, context, currency) ?? null);
     if (field.unique) {
       const uniqueKeys = result.map((item) => JSON.stringify(item));
       if (new Set(uniqueKeys).size !== uniqueKeys.length) context.errors.push(`${path}: values must be unique.`);
@@ -151,11 +249,19 @@ const serializeField = (field: AdminPolicyField, draft: unknown, path: string, c
   }
   if (field.type === 'nullable') {
     if (draft === POLICY_NULL_SENTINEL || draft === null) return null;
+    if (draft === POLICY_VALUE_SENTINEL) {
+      context.errors.push(`${path}: enter a value.`);
+      return null;
+    }
     if (missing) {
       context.errors.push(`${path}: choose null or enter a value.`);
       return null;
     }
     if (field.nullableType === 'number') {
+      if (field.money) {
+        if (missing) context.errors.push(`${field.label}: choose None or enter an amount.`);
+        return serializeMoneyField(field, draft, currency, context);
+      }
       const number = Number(draft);
       if (!Number.isFinite(number)) context.errors.push(`${path}: enter a valid number or choose null.`);
       else if (field.min !== undefined && number < field.min || field.max !== undefined && number > field.max) context.errors.push(`${path}: value is outside the allowed range.`);
@@ -166,6 +272,7 @@ const serializeField = (field: AdminPolicyField, draft: unknown, path: string, c
     return text;
   }
   if (field.type === 'number') {
+    if (field.money) return serializeMoneyField(field, draft, currency, context);
     const number = typeof draft === 'number' ? draft : Number(draft);
     if (missing || !Number.isFinite(number)) {
       context.errors.push(`${path}: enter a valid number.`);
@@ -241,11 +348,6 @@ export const validatePolicyCrossFields = (key: AdminPolicyKey, value: Record<str
     countCheck('deliveryAttempts');
     if (Array.isArray(value.retrySeconds) && (value.retrySeconds as number[]).some((delay) => delay > numbers('ttlSeconds'))) errors.push('retrySeconds: delays cannot exceed ttlSeconds.');
   }
-  if (key === 'profile_publication_plans') {
-    const plans = (value.plans as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
-    if (!isUniqueBy(plans, (plan) => String(plan.key))) errors.push('plans: plan keys must be unique.');
-    if (plans.some((plan) => Array.isArray(plan.categories) && new Set(plan.categories).size !== plan.categories.length)) errors.push('plans.categories: each category must be unique.');
-  }
   if (key === 'company_verification') {
     const ids = (value.internationalIds as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
     if (!isUniqueBy(ids, (entry) => `${entry.country}:${entry.key}`)) errors.push('internationalIds: country and key pairs must be unique.');
@@ -316,17 +418,7 @@ export const validatePolicyCrossFields = (key: AdminPolicyKey, value: Record<str
     if (Math.abs(numbers('defaultSplitPercentage') * 100 - Math.round(numbers('defaultSplitPercentage') * 100)) > 1e-6) errors.push('defaultSplitPercentage: use no more than two decimal places.');
   }
   if (key === 'fee_schedule') {
-    const entries = (value.entries as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
-    if (!isUniqueBy(entries, (entry) => `${entry.code}:${entry.mode ?? ''}`)) errors.push('entries: fee code and mode must be unique.');
-    for (const [index, entry] of entries.entries()) {
-      if ((entry.code === 'FP-23' || entry.code === 'FP-24') && entry.enabled === true) errors.push(`entries[${index}]: FP-23 and FP-24 cannot be enabled.`);
-      if (entry.code === 'FP-06' && !['standard', 'protected'].includes(String(entry.mode))) errors.push(`entries[${index}].mode: FP-06 requires standard or protected.`);
-      if (entry.code === 'FP-20' && !['upfront', 'deferred'].includes(String(entry.mode))) errors.push(`entries[${index}].mode: FP-20 requires upfront or deferred.`);
-      const currencies = (entry.currencies as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
-      if (!isUniqueBy(currencies, (currency) => String(currency.currency))) errors.push(`entries[${index}].currencies: currencies must be unique.`);
-    }
-    const enabledFp06 = entries.filter((entry) => entry.code === 'FP-06' && entry.enabled === true).map((entry) => entry.mode);
-    if (enabledFp06.length && (!enabledFp06.includes('standard') || !enabledFp06.includes('protected'))) errors.push('entries: enabled FP-06 requires standard and protected entries.');
+    errors.push(...validateFeeSchedule(value));
   }
   if (key === 'profile_billing_catalogue') {
     const plans = (value.plans as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
@@ -334,7 +426,7 @@ export const validatePolicyCrossFields = (key: AdminPolicyKey, value: Record<str
     const termCheck = (terms: unknown, path: string) => {
       const rows = Array.isArray(terms) ? terms as Array<Record<string, AdminPolicyJsonValue>> : [];
       if (rows.length !== 2 || !rows.some((row) => row.period === 'monthly') || !rows.some((row) => row.period === 'annual')) errors.push(`${path}: include exactly one monthly and one annual term.`);
-      if (value.currency === 'NGN' && rows.some((row) => typeof row.amountMinor === 'number' && row.amountMinor % 100 !== 0)) errors.push(`${path}: NGN amounts must be whole naira in minor units.`);
+      if (value.currency === 'NGN' && rows.some((row) => typeof row.amountMinor === 'number' && row.amountMinor % 100 !== 0)) errors.push(`${path}: NGN prices must be whole naira amounts.`);
     };
     plans.forEach((plan, index) => termCheck(plan.terms, `plans[${index}].terms`));
     termCheck((value.additionalSeat as Record<string, AdminPolicyJsonValue> | undefined)?.terms, 'additionalSeat.terms');
@@ -344,24 +436,35 @@ export const validatePolicyCrossFields = (key: AdminPolicyKey, value: Record<str
     if (!isUniqueBy(rows, (row) => String(row.currency))) errors.push('currencyLimits: currencies must be unique.');
     for (const [index, row] of rows.entries()) {
       if (Number(row.maxDailyTransferMinor) < Number(row.maxSingleTransferMinor)) errors.push(`currencyLimits[${index}]: daily transfer maximum must be at least the single-transfer maximum.`);
-      if (typeof row.noFaultRecoveryMinor === 'number' && row.noFaultRecoveryMinor % 2 !== 0) errors.push(`currencyLimits[${index}].noFaultRecoveryMinor: use an even minor-unit amount.`);
+      if (typeof row.noFaultRecoveryMinor === 'number' && row.noFaultRecoveryMinor % 2 !== 0) errors.push(`Currency limit ${index + 1}: no-fault recovery must be in increments of 0.02.`);
       if (typeof row.refundApprovalThresholdMinor === 'number' && Number(row.refundApprovalThresholdMinor) > Number(row.maxRefundMinor)) errors.push(`currencyLimits[${index}].refundApprovalThresholdMinor: must not exceed the refund maximum.`);
       if (typeof row.creditNoteApprovalThresholdMinor === 'number' && Number(row.creditNoteApprovalThresholdMinor) > Number(row.maxCreditNoteMinor)) errors.push(`currencyLimits[${index}].creditNoteApprovalThresholdMinor: must not exceed the credit-note maximum.`);
     }
   }
   if (key === 'title_verification_state_bands') {
     const rows = (value.states as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
+    if (rows.length !== 37) errors.push('states: include one entry for each of the 36 states and the FCT.');
     if (!isUniqueBy(rows, (row) => String(row.stateId))) errors.push('states: gazetteer state IDs must be unique.');
+    if (rows.some((row) => typeof row.stateId !== 'string' || !/^[a-f\d]{24}$/i.test(row.stateId))) errors.push('states: choose valid state entries from the approved gazetteer.');
+    if (rows.some((row) => typeof row.band !== 'number' || !Number.isInteger(row.band) || row.band < 1 || row.band > 3)) errors.push('states: choose band 1, 2, or 3 for every state.');
+    if (rows.some((row) => typeof row.registrySearchCostMinor !== 'number' || !Number.isSafeInteger(row.registrySearchCostMinor) || row.registrySearchCostMinor < 0 || row.registrySearchCostMinor % 100 !== 0)) errors.push('states: registry costs must be whole naira amounts.');
+    if (rows.some((row) => typeof row.registrySearchReference !== 'string' || !row.registrySearchReference.trim() || row.registrySearchReference.length > 300)) errors.push('states: registry references are required and must be no longer than 300 characters.');
     rows.forEach((row, index) => {
+      const travelReference = typeof row.travelCostReference === 'string' ? row.travelCostReference.trim() : '';
+      const referenceValid = travelReference.length > 0 && travelReference.length <= 300;
       if (row.travelCostMode === 'none' && (row.travelCostMinor !== null || row.travelCostReference !== null)) errors.push(`states[${index}]: no travel cost requires null amount and reference.`);
-      if (row.travelCostMode === 'flat' && (typeof row.travelCostMinor !== 'number' || !row.travelCostReference)) errors.push(`states[${index}]: flat travel requires an amount and reference.`);
-      if (row.travelCostMode === 'at_cost' && (row.travelCostMinor !== null || !row.travelCostReference)) errors.push(`states[${index}]: at-cost travel requires a reference and null flat amount.`);
+      if (row.travelCostMode === 'flat') {
+        if (typeof row.travelCostMinor !== 'number' || !Number.isSafeInteger(row.travelCostMinor) || row.travelCostMinor < 0 || row.travelCostMinor % 100 !== 0) errors.push(`states[${index}]: flat travel cost must be a whole naira amount.`);
+        if (!referenceValid) errors.push(`states[${index}]: flat travel requires a reference of up to 300 characters.`);
+      }
+      if (row.travelCostMode === 'at_cost' && (row.travelCostMinor !== null || !referenceValid)) errors.push(`states[${index}]: at-cost travel requires a reference of up to 300 characters and a null fixed amount.`);
+      if (!['none', 'flat', 'at_cost'].includes(String(row.travelCostMode))) errors.push(`states[${index}]: choose a supported travel cost option.`);
     });
   }
   if (key === 'promotion_campaign_controls') {
     const rows = (value.currencyRules as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
     if (!isUniqueBy(rows, (row) => String(row.currency))) errors.push('currencyRules: currencies must be unique.');
-    if (rows.some((row) => row.currency === 'NGN' && typeof row.minimumBidMinor === 'number' && row.minimumBidMinor % 100 !== 0)) errors.push('currencyRules: NGN minimum bids must be whole naira in minor units.');
+    if (rows.some((row) => row.currency === 'NGN' && typeof row.minimumBidMinor === 'number' && row.minimumBidMinor % 100 !== 0)) errors.push('currencyRules: NGN minimum bids must be whole naira amounts.');
   }
   if (key === 'commercial_uses') {
     const entries = (value.entries as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
@@ -377,9 +480,10 @@ export const validatePolicyCrossFields = (key: AdminPolicyKey, value: Record<str
 export const serializePolicyDraft = (key: AdminPolicyKey, fields: readonly AdminPolicyField[], draft: unknown): { value: AdminPolicyJsonValue | null; errors: string[] } => {
   const context: SerializeContext = { errors: [] };
   const source = asRecord(draft) ?? {};
+  const currency = currencyFromRecord(source);
   const result: Record<string, AdminPolicyJsonValue> = {};
   for (const field of fields) {
-    const serialized = serializeField(field, source[field.key], `value.${field.key}`, context);
+    const serialized = serializeField(field, source[field.key], `value.${field.key}`, context, currency);
     if (serialized !== undefined) result[field.key] = serialized;
   }
   context.errors.push(...validatePolicyCrossFields(key, result));

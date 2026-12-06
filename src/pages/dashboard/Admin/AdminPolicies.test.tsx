@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../../lib/axios';
 import { adminPolicyRegistry, retentionPeriodFields } from '../../../services/adminPolicyRegistry';
+import { createEmptyFeeSchedule, feeProductFor, serializeFeeScheduleDraft } from '../../../services/feeScheduleCatalog';
 import AdminPolicies, { RetiredProfileSeatsPolicy } from './AdminPolicies';
 
 const mocks = vi.hoisted(() => ({
@@ -128,6 +129,113 @@ describe('AdminPolicies', () => {
     expect(screen.getByLabelText('Delivery attempts')).toHaveValue(null);
     expect(screen.queryByLabelText(/JSON/i)).not.toBeInTheDocument();
     expect(mocks.getHistory).toHaveBeenCalledWith('identity_email', { limit: 25 });
+  });
+
+  it('offers product-specific payer choices and binds the complete schedule to the exact step-up request', async () => {
+    const expectedDraft = createEmptyFeeSchedule();
+    const expectedEntries = expectedDraft.entries as Array<Record<string, unknown>>;
+    for (const entry of expectedEntries) {
+      const product = feeProductFor(entry.code)!;
+      if (product.payerRules.length > 1) entry.payerRule = product.payerRules[0];
+    }
+    const assign = (code: string, payer: string, mode?: string) => {
+      const entry = expectedEntries.find((candidate) => candidate.code === code && (mode === undefined || candidate.mode === mode));
+      if (entry) entry.payerRule = payer;
+    };
+    assign('FP-05', 'agency');
+    assign('FP-06', 'buyer', 'standard');
+    assign('FP-06', 'seller', 'protected');
+    assign('FP-14', 'seller');
+    assign('FP-15', 'agency');
+    assign('FP-17', 'investor');
+    const expectedValue = serializeFeeScheduleDraft(expectedDraft).value;
+    if (!expectedValue || Array.isArray(expectedValue) || typeof expectedValue !== 'object') throw new Error('Test fee schedule should be valid.');
+    const revision = { id: 'fee-rev-1', key: 'fee_schedule', basedOnRevision: 0, value: expectedValue, reason: 'Sandbox fee schedule test', state: 'approved', preparedBy: 'admin-current', preparedProfile: 'staff-profile', approvedBy: 'admin-current', approvedAt: '2026-12-05T10:00:00.000Z', createdAt: '2026-12-05T10:00:00.000Z' };
+    mocks.prepareRevision.mockResolvedValue(revision);
+    mocks.complete.mockImplementation(async () => {
+      const action = mocks.begin.mock.calls.at(-1)?.[0];
+      if (!action) throw new Error('Expected the fee schedule step-up action.');
+      return { ok: true, value: await action.execute('fee-schedule-challenge', action.body) };
+    });
+    render(<AdminPolicies />);
+    await openPolicy('fee_schedule', 'Fee schedule');
+    const editor = screen.getByRole('region', { name: 'Fee schedule' });
+    await within(editor).findByLabelText('Fee product row 1');
+
+    const advancedPayer = within(editor).getByLabelText('FP-05 payer rule') as HTMLSelectElement;
+    expect([...advancedPayer.options].map((option) => option.value)).toEqual(['', 'developer', 'agency']);
+    fireEvent.change(advancedPayer, { target: { value: 'agency' } });
+    const transactionPayers = within(editor).getAllByLabelText('FP-06 payer rule') as HTMLSelectElement[];
+    expect([...transactionPayers[0].options].map((option) => option.value)).toEqual(['', 'buyer', 'seller', 'split']);
+    fireEvent.change(transactionPayers[0], { target: { value: 'buyer' } });
+    fireEvent.change(transactionPayers[1], { target: { value: 'seller' } });
+    fireEvent.change(within(editor).getByLabelText('FP-14 payer rule'), { target: { value: 'seller' } });
+    fireEvent.change(within(editor).getByLabelText('FP-15 payer rule'), { target: { value: 'agency' } });
+    fireEvent.change(within(editor).getByLabelText('FP-17 payer rule'), { target: { value: 'investor' } });
+    await userEvent.type(within(editor).getByLabelText('Reason'), 'Sandbox fee schedule test');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Submit policy change' }));
+
+    const expectedBody = { value: expectedValue, reason: 'Sandbox fee schedule test', expectedRevision: 0 };
+    await waitFor(() => expect(mocks.begin).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'POST', path: '/api/admin/policies/fee_schedule/revisions', body: expectedBody,
+    })));
+    await userEvent.click(screen.getByRole('button', { name: 'Complete mock step-up' }));
+    await waitFor(() => expect(mocks.prepareRevision).toHaveBeenCalledWith('fee_schedule', expectedBody, 'fee-schedule-challenge'));
+  }, 15000);
+
+  it('shows saved fee amounts as normal currency values with clear input guidance', async () => {
+    const savedSchedule = { entries: [{
+      code: 'FP-01', name: 'Developer plans', stream: 3, route: 'paystack', enabled: true,
+      payerRule: 'developer', basis: 'flat', mode: null, vatTreatment: 'taxable',
+      effectiveFrom: '2026-12-05T00:00:00.000Z',
+      currencies: [{ currency: 'NGN', amountMinor: 10000, ratePercent: null, unitAmountMinor: null, bands: [], minimumMinor: null, maximumMinor: null }],
+    }] };
+    mocks.getPolicy.mockImplementation(async (key: string) => key === 'fee_schedule'
+      ? currentPolicy(key, 2, 'configured', savedSchedule)
+      : currentPolicy(key));
+
+    render(<AdminPolicies />);
+    await openPolicy('fee_schedule', 'Fee schedule');
+    expect(await screen.findByLabelText('FP-01 NGN flat amount')).toHaveValue(100);
+    expect(screen.getAllByText('Enter a whole naira amount.')).toHaveLength(3);
+    expect(screen.getByLabelText('Fee schedule current values')).toHaveTextContent('100');
+    expect(screen.queryByText(/minor units/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps title state bands read-only when the authorized complete state list is unavailable', async () => {
+    const privateStateId = '0123456789abcdef01234567';
+    const stateBandValue = {
+      gazetteerRevision: 7,
+      effectiveFrom: '2026-12-01T00:00:00.000Z',
+      states: Array.from({ length: 37 }, (_, index) => ({
+        stateId: index === 0 ? privateStateId : (index + 1).toString(16).padStart(24, '0'),
+        band: 1,
+        registrySearchCostMinor: 25000,
+        registrySearchReference: 'approved registry reference',
+        travelCostMode: 'none',
+        travelCostMinor: null,
+        travelCostReference: null,
+      })),
+    };
+    mocks.getPolicy.mockImplementation(async (key: string) => key === 'title_verification_state_bands'
+      ? currentPolicy(key, 2, 'configured', stateBandValue)
+      : currentPolicy(key));
+
+    render(<AdminPolicies />);
+    await openPolicy('title_verification_state_bands', 'Title-verification state bands');
+    const policy = screen.getByRole('region', { name: 'Title-verification state bands' });
+
+    const activeRevision = within(policy).getByText('Unavailable');
+    expect(activeRevision.parentElement).toHaveTextContent('Active approved state-list revision');
+    expect(within(policy).getByRole('heading', { name: 'State choices are unavailable' })).toBeInTheDocument();
+    expect(within(policy).getByText(/all 37 state names with their matching IDs/i)).toBeInTheDocument();
+    expect(within(policy).getByText(/Digitised registry/)).toBeInTheDocument();
+    expect(within(policy).getByText(/Officers based in the state/)).toBeInTheDocument();
+    expect(within(policy).getByText(/Travel required/)).toBeInTheDocument();
+    expect(within(policy).getByText(/cannot validate recipient codes safely/i)).toBeInTheDocument();
+    expect(within(policy).queryByRole('textbox', { name: /State name/i })).not.toBeInTheDocument();
+    expect(within(policy).queryByText(privateStateId)).not.toBeInTheDocument();
+    expect(within(policy).queryByRole('button', { name: 'Submit policy change' })).not.toBeInTheDocument();
   });
 
   it('shows the current company schema and separately explains deferred expiry reminders', async () => {

@@ -111,7 +111,7 @@ import ROICalculatorPage from '../pages/dashboard/ROI/ROICalculatorPage';
 import MyROIScenarios from '../pages/dashboard/ROI/MyROIScenarios';
 import ROIAssumptions from '../pages/dashboard/Admin/ROIAssumptions';
 import AdminSettings from '../pages/dashboard/Admin/AdminSettings';
-import AdminPolicies, { RetiredProfileSeatsPolicy } from '../pages/dashboard/Admin/AdminPolicies';
+import AdminPolicies, { RetiredProfilePublicationPlansPolicy, RetiredProfileSeatsPolicy } from '../pages/dashboard/Admin/AdminPolicies';
 import FinanceRevenue from '../pages/dashboard/Admin/FinanceRevenue';
 import AdminVirtualTours from '../pages/dashboard/Admin/AdminVirtualTours';
 import AdminVirtualTourDetail from '../pages/dashboard/Admin/AdminVirtualTourDetail';
@@ -392,6 +392,7 @@ const AppRoutes = () => {
             <Route path="/dashboard/admin/settings" element={adminPage('dashboard.read', <AdminSettings />)} />
             <Route path="/dashboard/admin/policies" element={adminPage('policies.read', <AdminPolicies />, true)} />
             <Route path="/dashboard/admin/policies/profile_seats" element={adminPage('policies.read', <RetiredProfileSeatsPolicy />, true)} />
+            <Route path="/dashboard/admin/policies/profile_publication_plans" element={adminPage('policies.read', <RetiredProfilePublicationPlansPolicy />, true)} />
             <Route path="/dashboard/admin/revenue" element={adminPage('finance.read', <FinanceRevenue />)} />
             <Route path="/dashboard/admin/virtual-tours" element={adminPage(['search.virtual_tour.read', 'virtual_tours.manage'], <AdminVirtualTours />)} />
             <Route path="/dashboard/admin/virtual-tours/:propertyId" element={adminPage(['search.virtual_tour.read', 'virtual_tours.manage'], <AdminVirtualTourDetail />)} />

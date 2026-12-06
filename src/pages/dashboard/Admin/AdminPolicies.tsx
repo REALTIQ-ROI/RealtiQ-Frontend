@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link } from 'react-router-dom';
 import './AdminPolicies.css';
 import AdminPolicyValueEditor from '../../../components/admin/AdminPolicyValueEditor';
+import FeeScheduleEditor from '../../../components/admin/FeeScheduleEditor';
 import AdminLayout from '../../../components/layout/AdminLayout';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
 import Button from '../../../components/ui/Button';
@@ -13,6 +14,8 @@ import { useMapConfig } from '../../../contexts/MapConfigContext';
 import type { MapsConfig, SupportedMapProvider } from '../../../services/mapsConfigService';
 import { hasAdminCapability } from '../../../services/adminAccessService';
 import { staffAccessChangeService, type AdminStaffRecord } from '../../../services/staffAccessChangeService';
+import { propertyService } from '../../../services/propertyService';
+import type { Property } from '../../../types';
 import {
   adminPolicyService,
   type AdminPolicyJsonValue,
@@ -35,7 +38,10 @@ import {
   resizePolicyArraysForCount,
   serializePolicyDraft,
   updatePolicyDraftAtPath,
+  policyMoneyValuesForDisplay,
 } from '../../../services/adminPolicyForm';
+import { createFeeScheduleDraft, serializeFeeScheduleDraft } from '../../../services/feeScheduleCatalog';
+import { validateTitleVerificationStateBands } from '../../../services/titleVerificationStateBands';
 
 interface PolicyPanelState {
   policy?: AdminPolicySnapshot;
@@ -71,10 +77,29 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const policyValueForDisplay = (key: AdminPolicyKey, value: AdminPolicyJsonValue | null): AdminPolicyJsonValue | null => {
-  if (key !== 'company_verification' || !isObject(value)) return value;
-  return Object.prototype.hasOwnProperty.call(value, 'internationalIds')
-    ? { internationalIds: value.internationalIds as AdminPolicyJsonValue }
-    : {};
+  if (key === 'fee_schedule' && isObject(value)) {
+    return createFeeScheduleDraft(value) as unknown as AdminPolicyJsonValue;
+  }
+  if (key === 'company_verification' && isObject(value)) {
+    return Object.prototype.hasOwnProperty.call(value, 'internationalIds')
+      ? { internationalIds: value.internationalIds as AdminPolicyJsonValue }
+      : {};
+  }
+  if (key === 'title_verification_state_bands' && isObject(value)) {
+    const displayed = policyMoneyValuesForDisplay(getAdminPolicyMetadata(key).fields, value);
+    if (isObject(displayed) && Array.isArray(displayed.states)) {
+      return {
+        ...displayed,
+        states: displayed.states.map((row) => {
+          if (!isObject(row)) return row as AdminPolicyJsonValue;
+          const { stateId: _stateId, ...safeRow } = row;
+          return { state: 'Name unavailable from the current approved list', ...safeRow } as AdminPolicyJsonValue;
+        }),
+      } as AdminPolicyJsonValue;
+    }
+    return displayed;
+  }
+  return policyMoneyValuesForDisplay(getAdminPolicyMetadata(key).fields, value);
 };
 
 const policyStateLabels: Record<string, string> = { unconfigured: 'Not set up yet', configured: 'Active', approved: 'Approved', pending: 'Waiting for review', prepared: 'Sent for review', rejected: 'Declined', unavailable: 'Unavailable', ready: 'Ready' };
@@ -106,9 +131,17 @@ const redactSensitiveFields = (value: AdminPolicyJsonValue): AdminPolicyJsonValu
 };
 
 const humanizeKey = (key: string) => key
+  .replace(/Minor$/i, '')
   .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
   .replace(/[_-]+/g, ' ')
   .replace(/^./, (first) => first.toUpperCase());
+
+const propertySelectOption = (property: Pick<Property, '_id' | 'title' | 'publicReference'>) => ({
+  value: property._id,
+  label: `${property.title}${property.publicReference ? ` · ${property.publicReference}` : ''}`,
+});
+
+const isMongoId = (value: string) => /^[a-f\d]{24}$/i.test(value);
 
 const PolicyValueDisplay = ({ value }: { value: AdminPolicyJsonValue | null }) => {
   if (value === null) return <span className="text-secondary">Null</span>;
@@ -170,7 +203,9 @@ const effectiveRetentionPeriodsReady = (periods: EffectiveRetentionPeriod[] | un
   });
 
 const createPolicyEditorDraft = (policyKey: AdminPolicyKey, fields: ReturnType<typeof getAdminPolicyMetadata>['fields'], policy?: AdminPolicySnapshot): EditorDraft => {
-  const value = createPolicyDraft(fields, policy?.value ?? null);
+  const value = policyKey === 'fee_schedule'
+    ? createFeeScheduleDraft(policy?.value ?? null)
+    : createPolicyDraft(fields, policy?.value ?? null);
   if (policyKey === 'retention') {
     const policyValue = isObject(policy?.value) ? policy.value : {};
     const modes: Record<string, RetentionPeriodMode> = {};
@@ -239,8 +274,92 @@ const PolicyEditor = ({
   const [verificationRecipientDirectoryStatus, setVerificationRecipientDirectoryStatus] = useState<'idle' | 'loading' | 'ready' | 'error' | 'restricted'>('idle');
   const [verificationRecipientDirectoryError, setVerificationRecipientDirectoryError] = useState<string | null>(null);
   const verificationRecipientDirectoryRequestVersion = useRef(0);
+  const [sponsoredPropertyOptions, setSponsoredPropertyOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [sponsoredPropertyDirectoryStatus, setSponsoredPropertyDirectoryStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [sponsoredPropertyDirectoryError, setSponsoredPropertyDirectoryError] = useState<string | null>(null);
+  const [sponsoredPropertyPage, setSponsoredPropertyPage] = useState(0);
+  const [sponsoredPropertyPages, setSponsoredPropertyPages] = useState(0);
+  const sponsoredPropertyDirectoryRequestVersion = useRef(0);
+  const requestedSavedPropertyIds = useRef(new Set<string>());
   const policyFingerprint = policy ? JSON.stringify({ revision: policy.revision, state: policy.state, value: policy.value, effectiveRetentionPeriods: policy.effectiveRetentionPeriods }) : null;
   const initializedPolicyFingerprint = useRef(policyFingerprint);
+
+  const loadSponsoredProperties = useCallback(async (page = 1) => {
+    const requestVersion = ++sponsoredPropertyDirectoryRequestVersion.current;
+    setSponsoredPropertyDirectoryStatus('loading');
+    setSponsoredPropertyDirectoryError(null);
+    try {
+      const params = new URLSearchParams({
+        queryVersion: 'canonical-v1', sort: 'newest', status: 'available', withPhotosOnly: 'false',
+        page: String(page), limit: '100',
+      });
+      const result = await propertyService.getProperties(params);
+      if (requestVersion !== sponsoredPropertyDirectoryRequestVersion.current) return;
+      const pageOptions = result.properties.map(propertySelectOption).filter((option) => option.value && option.label.trim());
+      setSponsoredPropertyOptions((current) => {
+        const byId = new Map(current.map((option) => [option.value, option]));
+        pageOptions.forEach((option) => byId.set(option.value, option));
+        return [...byId.values()];
+      });
+      setSponsoredPropertyPage(result.page || page);
+      setSponsoredPropertyPages(result.pages ?? Math.ceil(result.total / Math.max(1, result.limit)));
+      setSponsoredPropertyDirectoryStatus('ready');
+    } catch (error) {
+      if (requestVersion !== sponsoredPropertyDirectoryRequestVersion.current) return;
+      setSponsoredPropertyDirectoryStatus('error');
+      setSponsoredPropertyDirectoryError(errorText(error));
+    }
+  }, []);
+
+  const sponsoredPlacementOptions = useMemo(() => {
+    if (!isObject(policy?.value) || !Array.isArray(policy.value.placements)) return [];
+    const ids = policy.value.placements.flatMap((entry) => isObject(entry) && typeof entry.placementId === 'string' ? [entry.placementId] : []);
+    return [...new Set(ids)].map((id, index) => ({
+      value: id,
+      label: isMongoId(id) ? `Saved placement ${index + 1}` : humanizeKey(id),
+    }));
+  }, [policy?.value]);
+
+  const savedPropertyIds = useMemo(() => {
+    if (!isObject(policy?.value) || !Array.isArray(policy.value.placements)) return [];
+    return [...new Set(policy.value.placements.flatMap((entry) => isObject(entry) && typeof entry.propertyId === 'string' ? [entry.propertyId] : []))];
+  }, [policy?.value]);
+
+  useEffect(() => {
+    if (policyKey !== 'sponsored_placements' || !canManage) return undefined;
+    void loadSponsoredProperties(1);
+    return () => { sponsoredPropertyDirectoryRequestVersion.current += 1; };
+  }, [canManage, loadSponsoredProperties, policyKey]);
+
+  useEffect(() => {
+    if (policyKey !== 'sponsored_placements' || !canManage || !savedPropertyIds.length) return;
+    const known = new Set(sponsoredPropertyOptions.map((option) => option.value));
+    const unresolved = savedPropertyIds.filter((id) => !known.has(id) && !requestedSavedPropertyIds.current.has(id));
+    if (!unresolved.length) return;
+    unresolved.forEach((id) => requestedSavedPropertyIds.current.add(id));
+    setSponsoredPropertyOptions((current) => {
+      const byId = new Map(current.map((option) => [option.value, option]));
+      unresolved.forEach((id, index) => byId.set(id, { value: id, label: `Saved listing ${index + 1} · details loading` }));
+      return [...byId.values()];
+    });
+    let active = true;
+    void Promise.all(unresolved.map(async (id) => {
+      try {
+        const property = await propertyService.getPropertyById(id);
+        return propertySelectOption({ _id: property._id, title: property.title, publicReference: property.publicReference });
+      } catch {
+        return { value: id, label: 'Saved listing · details unavailable' };
+      }
+    })).then((resolved) => {
+      if (!active) return;
+      setSponsoredPropertyOptions((current) => {
+        const byId = new Map(current.map((option) => [option.value, option]));
+        resolved.forEach((option) => byId.set(option.value, option));
+        return [...byId.values()];
+      });
+    });
+    return () => { active = false; };
+  }, [canManage, policyKey, savedPropertyIds, sponsoredPropertyOptions]);
 
   useEffect(() => {
     if (!policy || !policyFingerprint || initializedPolicyFingerprint.current === policyFingerprint) return;
@@ -404,6 +523,14 @@ const PolicyEditor = ({
   const verificationRecipientDirectoryReady = verificationRecipientDirectoryStatus === 'ready' && verificationRecipientCandidates.length > 0;
 
   const parseValue = (): AdminPolicyValue | null => {
+    if (policyKey === 'fee_schedule') {
+      const result = serializeFeeScheduleDraft(draft.value);
+      if (result.errors.length || result.value === null) {
+        setFormError(result.errors.join(' '));
+        return null;
+      }
+      return result.value;
+    }
     const valueDraft = { ...draft.value };
     if (policyKey === 'retention') {
       const periodErrors: string[] = [];
@@ -438,6 +565,10 @@ const PolicyEditor = ({
   const submitRevision = async (event: FormEvent) => {
     event.preventDefault();
     setFormError(null);
+    if (policyKey === 'title_verification_state_bands') {
+      setFormError(validateTitleVerificationStateBands(draft.value, null)[0]);
+      return;
+    }
     if (policyKey === 'verification_case_review') {
       if (verificationRecipientDirectoryStatus !== 'ready') {
         setFormError(verificationRecipientDirectoryStatus === 'restricted'
@@ -549,6 +680,10 @@ const PolicyEditor = ({
           : policy.state === 'unconfigured'
             ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{metadata.unconfiguredNote ?? 'This setting has not been set up yet, and no starting values are available.'}</p>
             : <div className="max-h-80 overflow-auto rounded-lg bg-surface-container-low p-4 text-sm" aria-label={`${metadata.label} current values`}><PolicyValueDisplay value={policyValueForDisplay(policyKey, policy.value)} /></div>}
+        {policyKey === 'title_verification_state_bands' ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm">
+          <p>Active approved state-list revision: <strong>Unavailable</strong></p>
+          <p className="mt-1 text-secondary">Changes to this setting still require separate staff approval.</p>
+        </div> : null}
         {currentHasSecret ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Sensitive fields are redacted. Editing is disabled to avoid resubmitting redacted values.</p> : null}
         <p className="text-xs text-secondary">Saving a setting does not by itself confirm that connected services, access details, or data sources are ready.</p>
       </div>
@@ -556,9 +691,18 @@ const PolicyEditor = ({
       {canManage ? <form id="policy-editor" className="policy-detail-card policy-detail-form space-y-3" noValidate onSubmit={(event) => void submitRevision(event)}>
         <div>
           <h3 className="font-bold">Edit setting values</h3>
-          <p className="mt-1 text-sm text-secondary">Make a change below. Confirm it with your authenticator app before saving.</p>
+          <p className="mt-1 text-sm text-secondary">{policyKey === 'title_verification_state_bands' ? 'This setting is read-only until the current approved state list and recipient-code rules are available.' : 'Make a change below. Confirm it with your authenticator app before saving.'}</p>
         </div>
         {metadata.note ? <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{metadata.note}</p> : null}
+        {policyKey === 'title_verification_state_bands' ? <section role="status" className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" aria-label="State-band editing unavailable">
+          <h4 className="font-bold">State choices are unavailable</h4>
+          <p>The complete approved state list and its active revision are not available to this page. This setting cannot be changed until an authorized list provides the current revision and all 37 state names with their matching IDs. No choices or identifiers have been guessed.</p>
+          <p><strong>Active approved state-list revision:</strong> Unavailable</p>
+          <div><p className="font-semibold">Band meanings</p><ul className="mt-1 list-disc space-y-1 pl-5"><li>1 — Digitised registry</li><li>2 — Officers based in the state</li><li>3 — Travel required</li></ul><p className="mt-1">Choose a band for each state; the page does not assign bands automatically.</p></div>
+          <div><p>Travel set to <strong>None</strong> must have no amount or reference. <strong>Flat</strong> needs a whole-naira amount and reference. <strong>At cost</strong> needs a reference and no fixed amount; a quote cannot be payable until the actual travel amount is known.</p><p className="mt-1">Registry and travel references can be up to 300 characters. Positive pass-through charges need Monnify recipient routing before a quote can be payable.</p></div>
+          <p>The current policy instructions do not state the accepted format for Monnify subaccount codes, so this page cannot validate recipient codes safely. That format must also be confirmed before these values can be edited.</p>
+          <p className="font-semibold">Changes unavailable until the state list and recipient-code rules are confirmed.</p>
+        </section> : <>
         {!schemaAvailable ? <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{currentHasSecret ? 'This setting contains private information and cannot be changed here.' : 'This setting includes choices this page cannot change. Refresh or contact your system administrator before continuing.'}</p> : null}
         {policyKey === 'verification_case_review' ? <section className="space-y-2 rounded-lg border border-outline-variant/15 bg-surface-container-low p-4" aria-label="Eligible senior Trust and Safety administrators">
           <div><h4 className="font-bold">Senior Trust &amp; Safety recipients</h4><p className="mt-1 text-xs leading-5 text-secondary">Select active Executive Admin accounts. Each option shows the staff departments used to confirm eligibility.</p></div>
@@ -587,7 +731,35 @@ const PolicyEditor = ({
           })}
         </section> : null}
         {policyKey === 'map_display_provider' && !availableMapProviders.length && mapConfigStatus === 'ready' ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No map option is ready to choose because this website has not been connected to a map service. Ask the site administrator to finish setup.</p> : null}
-        <AdminPolicyValueEditor fields={policyEditorFields} value={draft.value} onChange={updateValue} disabled={protectedBusy || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))} enumOptions={policyKey === 'map_display_provider' ? { provider: mapProviderOptions } : policyKey === 'verification_case_review' ? verificationRecipientEnumOptions : undefined} />
+        {policyKey === 'sponsored_placements' ? <section className="space-y-2 rounded-lg border border-outline-variant/15 bg-surface-container-low p-4" aria-label="Sponsored placement choices">
+          <div><h4 className="text-sm font-bold">Choose a listing</h4><p className="mt-1 text-xs text-secondary">Listings are shown by name and public reference. The listing ID is filled in when you select one.</p></div>
+          {sponsoredPropertyDirectoryStatus === 'loading' && sponsoredPropertyPage === 0 ? <LoadingState label="Loading available listings…" /> : null}
+          {sponsoredPropertyDirectoryStatus === 'error' ? <div role="alert" className="text-sm text-red-700"><p>Listing choices could not be loaded. {sponsoredPropertyDirectoryError}</p><Button type="button" variant="secondary" className="mt-2" onClick={() => void loadSponsoredProperties(sponsoredPropertyPage || 1)}>Retry listings</Button></div> : null}
+          {sponsoredPropertyDirectoryStatus === 'ready' && !sponsoredPropertyOptions.length ? <p role="status" className="text-sm text-secondary">No available listings were returned.</p> : null}
+          {sponsoredPropertyDirectoryStatus === 'loading' && sponsoredPropertyPage > 0 ? <p role="status" className="text-xs text-secondary">Loading more listings…</p> : null}
+          {sponsoredPropertyDirectoryStatus === 'ready' && sponsoredPropertyPage > 0 && sponsoredPropertyPage < sponsoredPropertyPages ? <Button type="button" variant="secondary" onClick={() => void loadSponsoredProperties(sponsoredPropertyPage + 1)}>Load more listings</Button> : null}
+          {!sponsoredPlacementOptions.length ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">No placement choices are available to select yet. This setting has no saved placement choices, and the admin policy contract does not provide a placement directory. Ask for the approved placement names before adding a placement.</p> : null}
+        </section> : null}
+        {policyKey === 'fee_schedule'
+          ? <FeeScheduleEditor value={draft.value} onChange={(next) => updateValue(['entries'], next.entries)} disabled={protectedBusy || !schemaAvailable} />
+          : <AdminPolicyValueEditor
+            fields={policyEditorFields}
+            value={draft.value}
+            onChange={updateValue}
+            disabled={protectedBusy || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length))}
+            enumOptions={policyKey === 'map_display_provider' ? { provider: mapProviderOptions } : policyKey === 'verification_case_review' ? verificationRecipientEnumOptions : undefined}
+            fieldOptions={policyKey === 'sponsored_placements' ? { propertyId: sponsoredPropertyOptions, placementId: sponsoredPlacementOptions } : undefined}
+            fieldOptionMessages={policyKey === 'sponsored_placements' ? {
+              propertyId: sponsoredPropertyDirectoryStatus === 'ready' && sponsoredPropertyPage < sponsoredPropertyPages
+                ? 'More listings are available above.'
+                : sponsoredPropertyDirectoryStatus === 'error' ? 'Retry the listing choices above.' : '',
+              placementId: sponsoredPlacementOptions.length ? 'The placement key is filled in when you choose it.' : 'No saved placement choices are available for this setting yet.',
+            } : undefined}
+            disabledFieldOptions={policyKey === 'sponsored_placements' ? [
+              ...(sponsoredPropertyDirectoryStatus !== 'ready' ? ['propertyId'] : []),
+              ...(!sponsoredPlacementOptions.length ? ['placementId'] : []),
+            ] : undefined}
+          />}
         <label className="block text-sm font-semibold">Reason<textarea aria-label="Reason" required className="mt-1 w-full rounded-lg border border-outline-variant/30 px-3 py-2" rows={3} maxLength={500} value={draft.reason} onChange={(event) => updateReason(event.target.value)} /><span className="mt-1 block text-xs font-normal text-secondary">{draft.reason.trim().length}/500 characters</span></label>
         {formError ? <p role="alert" className="text-sm text-red-700">{formError}</p> : null}
         {panel.validationErrors.length ? <ul role="alert" aria-label="Please review these fields" className="list-disc space-y-1 rounded-lg bg-red-50 p-3 pl-8 text-sm text-red-800">{panel.validationErrors.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul> : null}
@@ -595,6 +767,7 @@ const PolicyEditor = ({
         {panel.notice ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>{panel.notice}</p>{panel.notice.toLowerCase().includes('authenticator') ? <Link className="mt-2 inline-block font-bold text-primary underline" to="/dashboard/admin/settings">Open account security settings</Link> : null}</div> : null}
         {panel.writeDenied ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">This staff profile does not have permission to change this policy.</p> : null}
         <Button type={panel.writeDenied ? 'button' : 'submit'} loading={protectedBusy} disabled={panel.writeDenied || protectedBusy || panel.loading || panel.needsReview || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length)) || (policyKey === 'verification_case_review' && !verificationRecipientDirectoryReady)}>{panel.writeDenied ? 'Policy changes unavailable' : 'Submit policy change'}</Button>
+        </>}
       </form> : <div id="policy-editor" className="policy-detail-card policy-detail-readonly space-y-3"><span className="material-symbols-outlined" aria-hidden="true">lock</span><h3 className="font-bold">View-only policy access</h3><p className="text-sm text-secondary">Your staff profile can view this policy but does not have permission to change it.</p></div>}
     </div>
 
@@ -954,13 +1127,17 @@ const AdminPolicies = () => {
 
 export default AdminPolicies;
 
-export const RetiredProfileSeatsPolicy = () => <AdminLayout>
+const RetiredPolicyNotice = ({ message }: { message: string }) => <AdminLayout>
   <main className="mx-auto max-w-2xl p-4 sm:p-8">
     <section className="rounded-2xl border border-outline-variant/20 bg-white p-6 shadow-sm" role="status">
       <p className="text-xs font-bold uppercase tracking-widest text-secondary">Platform administration</p>
       <h1 className="mt-2 text-2xl font-black">This policy is no longer available</h1>
-      <p className="mt-3 text-sm text-secondary">Team seat prices are managed with the current profile billing settings. This older page no longer has settings or change history.</p>
+      <p className="mt-3 text-sm text-secondary">{message}</p>
       <Link className="mt-5 inline-flex rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-on-primary" to="/dashboard/admin/policies">Return to policy list</Link>
     </section>
   </main>
 </AdminLayout>;
+
+export const RetiredProfileSeatsPolicy = () => <RetiredPolicyNotice message="Team seat prices are managed with the current profile billing settings. This page no longer has settings or change history." />;
+
+export const RetiredProfilePublicationPlansPolicy = () => <RetiredPolicyNotice message="This setting is no longer available. Use the Profile Billing Catalogue to manage plans." />;

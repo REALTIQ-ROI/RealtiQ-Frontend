@@ -3,16 +3,18 @@ import { adminPolicyKeys, adminPolicyRegistry, getAdminPolicyMetadata } from './
 import {
   createPolicyDraft,
   findPolicySchemaDrift,
+  minorAmountToMajorInput,
   POLICY_NULL_SENTINEL,
+  policyMoneyValuesForDisplay,
   resizePolicyArraysForCount,
   serializePolicyDraft,
   validatePolicyCrossFields,
 } from './adminPolicyForm';
 
 describe('admin policy schemas and form serialization', () => {
-  it('defines editable schemas for all 37 registered backend policy keys', () => {
-    expect(adminPolicyKeys).toHaveLength(37);
-    expect(adminPolicyRegistry).toHaveLength(37);
+  it('defines editable schemas for all 36 registered backend policy keys', () => {
+    expect(adminPolicyKeys).toHaveLength(36);
+    expect(adminPolicyRegistry).toHaveLength(36);
     for (const key of adminPolicyKeys) {
       expect(getAdminPolicyMetadata(key).fields.length, `${key} fields`).toBeGreaterThan(0);
     }
@@ -27,6 +29,82 @@ describe('admin policy schemas and form serialization', () => {
     expect(createPolicyDraft(catalogue.fields, null)).toMatchObject({ currency: '', plans: [], renewalMethods: [] });
     expect(validatePolicyCrossFields('fee_schedule', { entries: [{ code: 'FP-23', mode: null, enabled: true }] })).toContain('entries[0]: FP-23 and FP-24 cannot be enabled.');
     expect(validatePolicyCrossFields('profile_billing_catalogue', { currency: 'NGN', plans: [{ key: 'plan', terms: [{ period: 'monthly', amountMinor: 101 }] }], additionalSeat: { terms: [] } })).toContain('plans[0].terms: include exactly one monthly and one annual term.');
+  });
+
+  it('shows profile plan prices and promotion credits in currency units and preserves minor-unit DTOs', () => {
+    const fields = getAdminPolicyMetadata('profile_billing_catalogue').fields;
+    const current = {
+      currency: 'NGN',
+      plans: [{
+        key: 'starter', label: 'Starter', profileType: 'developer',
+        terms: [{ period: 'monthly', amountMinor: 125000 }, { period: 'annual', amountMinor: 1200000 }],
+        entitlements: { activeProjects: 1, activeListings: 2, units: 4, includedSeats: 1, promotionCreditsMinor: 50000 },
+      }],
+      additionalSeat: { label: 'Additional seat', terms: [{ period: 'monthly', amountMinor: 25000 }, { period: 'annual', amountMinor: 240000 }] },
+      renewalMethods: ['saved_card'],
+    };
+    const draft = createPolicyDraft(fields, current);
+    const plan = (draft.plans as Array<Record<string, unknown>>)[0];
+    const terms = plan.terms as Array<Record<string, unknown>>;
+    const entitlements = plan.entitlements as Record<string, unknown>;
+    expect(terms.map((term) => term.amountMinor)).toEqual(['1250', '12000']);
+    expect(entitlements.promotionCreditsMinor).toBe('500.00');
+    expect(serializePolicyDraft('profile_billing_catalogue', fields, draft)).toEqual({ value: current, errors: [] });
+
+    const updatedDraft = {
+      ...draft,
+      plans: [{
+        ...plan,
+        terms: [{ ...terms[0], amountMinor: '1350' }, terms[1]],
+        entitlements: { ...entitlements, promotionCreditsMinor: '750' },
+      }],
+    };
+    expect(serializePolicyDraft('profile_billing_catalogue', fields, updatedDraft).value).toMatchObject({
+      currency: 'NGN',
+      plans: [{ terms: [{ amountMinor: 135000 }, { amountMinor: 1200000 }], entitlements: { promotionCreditsMinor: 75000 } }],
+    });
+  });
+
+  it('uses each policy row currency for campaign bids and transfer limits', () => {
+    const campaignFields = getAdminPolicyMetadata('promotion_campaign_controls').fields;
+    const campaign = createPolicyDraft(campaignFields, { currencyRules: [{ currency: 'USD', minimumBidMinor: 1250 }] });
+    expect((campaign.currencyRules as Array<Record<string, unknown>>)[0].minimumBidMinor).toBe('12.50');
+    expect(serializePolicyDraft('promotion_campaign_controls', campaignFields, campaign)).toEqual({
+      value: { currencyRules: [{ currency: 'USD', minimumBidMinor: 1250 }] }, errors: [],
+    });
+
+    const limitsFields = getAdminPolicyMetadata('financial_execution_controls').fields;
+    const limitsValue = {
+      effectiveFrom: '2026-12-01T00:00:00.000Z',
+      currencyLimits: [{ currency: 'USD', maxSingleTransferMinor: 12500, maxDailyTransferMinor: 25000, maxRecurringChargeMinor: 30000, maxRefundMinor: 20000, maxCreditNoteMinor: 20000 }],
+      noFaultCostRecovery: 'waive', reference: 'Finance-approved test limits',
+    };
+    const limitsDraft = createPolicyDraft(limitsFields, limitsValue);
+    const currencyLimits = limitsDraft.currencyLimits as Array<Record<string, unknown>>;
+    expect(currencyLimits[0].maxSingleTransferMinor).toBe('125.00');
+    expect(serializePolicyDraft('financial_execution_controls', limitsFields, limitsDraft)).toEqual({ value: limitsValue, errors: [] });
+    const editedLimits = { ...limitsDraft, currencyLimits: [{ ...currencyLimits[0], maxSingleTransferMinor: '150.25', maxDailyTransferMinor: '300.50' }] };
+    expect(serializePolicyDraft('financial_execution_controls', limitsFields, editedLimits).value).toMatchObject({
+      currencyLimits: [{ maxSingleTransferMinor: 15025, maxDailyTransferMinor: 30050 }],
+    });
+  });
+
+  it('shows title verification costs as whole naira and displays policy amounts with currency labels', () => {
+    const fields = getAdminPolicyMetadata('title_verification_state_bands').fields;
+    const states = Array.from({ length: 37 }, (_, index) => ({
+      stateId: (index + 1).toString(16).padStart(24, '0'), band: 1, registrySearchCostMinor: 25000, registrySearchReference: 'approved-cost',
+      travelCostMode: 'none', travelCostMinor: null, travelCostReference: null,
+    }));
+    const current = { gazetteerRevision: 3, effectiveFrom: '2026-12-01T00:00:00.000Z', states };
+    const draft = createPolicyDraft(fields, current);
+    const draftStates = draft.states as Array<Record<string, unknown>>;
+    expect(draftStates[0].registrySearchCostMinor).toBe('250');
+    expect(draftStates[0].travelCostMinor).toBe(POLICY_NULL_SENTINEL);
+    expect(serializePolicyDraft('title_verification_state_bands', fields, draft)).toEqual({ value: current, errors: [] });
+    expect(policyMoneyValuesForDisplay(getAdminPolicyMetadata('profile_billing_catalogue').fields, {
+      currency: 'USD', plans: [{ terms: [{ period: 'monthly', amountMinor: 1250 }] }],
+    })).toMatchObject({ plans: [{ terms: [{ amountMinor: 'USD 12.50' }] }] });
+    expect(minorAmountToMajorInput(25000, 'NGN', { fixedCurrency: 'NGN', wholeNaira: true })).toBe('250');
   });
 
   it('creates blank fields for an unconfigured policy without seeding sample values', () => {
