@@ -150,6 +150,8 @@ const AdminPolicyValueEditor = ({ fields, value, onChange, disabled = false, enu
     const common = { disabled, 'aria-describedby': help ? helpId : undefined };
     const optionsForField = fieldOptions[path.join('.')] ?? fieldOptions[field.key];
 
+    if (field.inputType === 'hidden') return null;
+
     if (field.inputType === 'searchable-select') {
       const selected = typeof draft === 'string' ? draft : '';
       return <label key={path.join('.')} className="block text-sm font-semibold">
@@ -170,7 +172,12 @@ const AdminPolicyValueEditor = ({ fields, value, onChange, disabled = false, enu
     if (field.type === 'object') {
       return <fieldset key={path.join('.')} className="space-y-3 rounded-lg border border-outline-variant/20 p-3">
         <legend className="px-1 text-sm font-semibold">{label}</legend>
-        {(field.fields ?? []).map((child) => renderField(child, [...path, child.key], arrayItem ? label : rootLabel ? `${rootLabel} ${label}` : label))}
+        {(field.fields ?? []).filter((child) => {
+          if (!child.visibleWhen) return true;
+          const siblingValue = readAtPath(value, [...path, child.visibleWhen.field]);
+          if (child.visibleWhen.oneOf) return child.visibleWhen.oneOf.includes(String(siblingValue ?? ''));
+          return String(siblingValue ?? '') === child.visibleWhen.equals;
+        }).map((child) => renderField(child, [...path, child.key], arrayItem ? label : rootLabel ? `${rootLabel} ${label}` : label))}
         {help ? <p id={helpId} className="text-xs font-normal text-secondary">{help}</p> : null}
       </fieldset>;
     }
@@ -221,7 +228,7 @@ const AdminPolicyValueEditor = ({ fields, value, onChange, disabled = false, enu
     if (field.type === 'boolean' || field.type === 'enum') {
       const options = field.type === 'boolean' ? [
         { value: 'true', label: 'Enabled' }, { value: 'false', label: 'Disabled' },
-      ] : enumOptions[path.join('.')] ?? (field.options ?? []).map((option) => ({ value: option, label: option.replace(/[_-]+/g, ' ') }));
+      ] : enumOptions[path.join('.')] ?? enumOptions[field.key] ?? (field.options ?? []).map((option) => ({ value: option, label: option.replace(/[_-]+/g, ' ') }));
       const selected = typeof draft === 'boolean' ? String(draft) : typeof draft === 'string' ? draft : '';
       return <label key={path.join('.')} className="block text-sm font-semibold">
         {label}
@@ -255,10 +262,11 @@ const AdminPolicyValueEditor = ({ fields, value, onChange, disabled = false, enu
           value={selected}
           onChange={(event) => onChange(path, event.target.value)}
         >
-          <option value="">{dynamicOptions.length ? `Choose ${field.key === 'propertyId' ? 'a listing' : 'a placement'}` : `No ${field.key === 'propertyId' ? 'listings' : 'placement choices'} available`}</option>
+          <option value="">{dynamicOptions.length ? 'Choose a value' : 'No choices available'}</option>
           {dynamicOptions.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
         </select>
-        {fieldOptionMessages[field.key] ? <span className="mt-1 block text-xs font-normal text-secondary">{fieldOptionMessages[field.key]}</span> : null}
+        {fieldOptionMessages[path.join('.')] ?? fieldOptionMessages[field.key] ? <span className="mt-1 block text-xs font-normal text-secondary">{fieldOptionMessages[path.join('.')] ?? fieldOptionMessages[field.key]}</span> : null}
+        {help ? <span id={helpId} className="mt-1 block text-xs font-normal text-secondary">{help}</span> : null}
       </label>;
     }
 

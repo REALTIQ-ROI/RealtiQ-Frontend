@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import './AdminPolicies.css';
 import AdminPolicyValueEditor from '../../../components/admin/AdminPolicyValueEditor';
 import FeeScheduleEditor from '../../../components/admin/FeeScheduleEditor';
+import NigeriaGazetteerCandidateSetup from '../../../components/admin/NigeriaGazetteerCandidateSetup';
+import TitleVerificationStateBandsEditor from '../../../components/admin/TitleVerificationStateBandsEditor';
 import AdminLayout from '../../../components/layout/AdminLayout';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
 import Button from '../../../components/ui/Button';
@@ -34,6 +36,7 @@ import {
 } from '../../../services/adminPolicyRegistry';
 import {
   createPolicyDraft,
+  POLICY_NULL_SENTINEL,
   findPolicySchemaDrift,
   resizePolicyArraysForCount,
   serializePolicyDraft,
@@ -41,7 +44,8 @@ import {
   policyMoneyValuesForDisplay,
 } from '../../../services/adminPolicyForm';
 import { createFeeScheduleDraft, serializeFeeScheduleDraft } from '../../../services/feeScheduleCatalog';
-import { validateTitleVerificationStateBands } from '../../../services/titleVerificationStateBands';
+import { adminGazetteerService, type GazetteerStatesResponse } from '../../../services/adminGazetteerService';
+import { hasCompleteApprovedGazetteerStateList, validateTitleVerificationStateBands, type ApprovedGazetteerStateList } from '../../../services/titleVerificationStateBands';
 
 interface PolicyPanelState {
   policy?: AdminPolicySnapshot;
@@ -76,7 +80,7 @@ const makeRequestVersions = () => Object.fromEntries(adminPolicyKeys.map((key) =
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const policyValueForDisplay = (key: AdminPolicyKey, value: AdminPolicyJsonValue | null): AdminPolicyJsonValue | null => {
+const policyValueForDisplay = (key: AdminPolicyKey, value: AdminPolicyJsonValue | null, currentStates?: GazetteerStatesResponse | null): AdminPolicyJsonValue | null => {
   if (key === 'fee_schedule' && isObject(value)) {
     return createFeeScheduleDraft(value) as unknown as AdminPolicyJsonValue;
   }
@@ -88,12 +92,16 @@ const policyValueForDisplay = (key: AdminPolicyKey, value: AdminPolicyJsonValue 
   if (key === 'title_verification_state_bands' && isObject(value)) {
     const displayed = policyMoneyValuesForDisplay(getAdminPolicyMetadata(key).fields, value);
     if (isObject(displayed) && Array.isArray(displayed.states)) {
+      const directoryMatches = currentStates?.state === 'ready'
+        && currentStates.approved === true
+        && currentStates.revision === value.gazetteerRevision;
+      const namesById = new Map(directoryMatches ? currentStates.states.map((state) => [state.stateId.toLowerCase(), state.name]) : []);
       return {
         ...displayed,
         states: displayed.states.map((row) => {
           if (!isObject(row)) return row as AdminPolicyJsonValue;
-          const { stateId: _stateId, ...safeRow } = row;
-          return { state: 'Name unavailable from the current approved list', ...safeRow } as AdminPolicyJsonValue;
+            const { stateId, ...values } = row;
+            return { ...values, state: typeof stateId === 'string' ? namesById.get(stateId.toLowerCase()) ?? 'Name unavailable from the current approved list' : 'Name unavailable from the current approved list' } as AdminPolicyJsonValue;
         }),
       } as AdminPolicyJsonValue;
     }
@@ -252,11 +260,13 @@ interface PolicyEditorProps {
   onAcknowledgeReview: (key: AdminPolicyKey) => void;
   onDirtyChange: (dirty: boolean) => void;
   canLoadVerificationRecipients: boolean;
+  canReadGazetteer: boolean;
+  onOpenNigeriaGazetteer: () => void;
 }
 
 const PolicyEditor = ({
   policyKey, panel, draftResetVersion, currentIdentityId, canManage, canApprove, mapConfig, mapConfigStatus, onRetryMapConfig, hasMapCredential, protectedBusy, onPrepare, onDecision, onLoadMore,
-  onRetry, onAcknowledgeReview, onDirtyChange, canLoadVerificationRecipients,
+  onRetry, onAcknowledgeReview, onDirtyChange, canLoadVerificationRecipients, canReadGazetteer, onOpenNigeriaGazetteer,
 }: PolicyEditorProps) => {
   const metadata = getAdminPolicyMetadata(policyKey);
   const policy = panel.policy;
@@ -266,6 +276,10 @@ const PolicyEditor = ({
   const mapProviderOptions = availableMapProviders.map((provider) => ({ value: provider.id, label: provider.label }));
   const [draft, setDraft] = useState<EditorDraft>(() => createPolicyEditorDraft(policyKey, metadata.fields, policy));
   const [formError, setFormError] = useState<string | null>(null);
+  const [gazetteerStates, setGazetteerStates] = useState<GazetteerStatesResponse | null>(null);
+  const [gazetteerStatesLoading, setGazetteerStatesLoading] = useState(policyKey === 'title_verification_state_bands');
+  const [gazetteerStatesError, setGazetteerStatesError] = useState<string | null>(null);
+  const [stateBandReviewed, setStateBandReviewed] = useState(false);
   const baseline = useRef(draftSignature(draft));
   const [dirty, setDirty] = useState(false);
   const lastDraftResetVersion = useRef(draftResetVersion);
@@ -283,6 +297,61 @@ const PolicyEditor = ({
   const requestedSavedPropertyIds = useRef(new Set<string>());
   const policyFingerprint = policy ? JSON.stringify({ revision: policy.revision, state: policy.state, value: policy.value, effectiveRetentionPeriods: policy.effectiveRetentionPeriods }) : null;
   const initializedPolicyFingerprint = useRef(policyFingerprint);
+  const approvedGazetteer: ApprovedGazetteerStateList | null = gazetteerStates?.state === 'ready'
+    ? { approved: gazetteerStates.approved, revision: gazetteerStates.revision, states: gazetteerStates.states }
+    : null;
+  const gazetteerReady = hasCompleteApprovedGazetteerStateList(approvedGazetteer);
+  const policyGazetteerRevision = isObject(policy?.value) && typeof policy.value.gazetteerRevision === 'number' ? policy.value.gazetteerRevision : null;
+  const rawPolicyStateRows: Array<Record<string, unknown>> = isObject(policy?.value) && Array.isArray(policy.value.states)
+    ? (policy.value.states as unknown[]).filter(isObject)
+    : [];
+  const activeStateIds = new Set(gazetteerStates?.state === 'ready' ? gazetteerStates.states.map((state) => state.stateId.toLowerCase()) : []);
+  const rawPolicyStateIds = rawPolicyStateRows.flatMap((row): string[] => typeof row.stateId === 'string' ? [row.stateId.toLowerCase()] : []);
+  const policyStateMappingMatches = rawPolicyStateRows.length === 37
+    && rawPolicyStateIds.length === 37
+    && new Set(rawPolicyStateIds).size === 37
+    && rawPolicyStateIds.every((id) => activeStateIds.has(id));
+  const policyUsesCurrentGazetteer = !policy || policy.value === null || Boolean(policyGazetteerRevision === gazetteerStates?.revision && policyStateMappingMatches);
+
+  useEffect(() => {
+    if (policyKey !== 'title_verification_state_bands') return undefined;
+    let active = true;
+    setGazetteerStatesLoading(true);
+    setGazetteerStatesError(null);
+    if (!canReadGazetteer) {
+      setGazetteerStatesError('The selected staff profile cannot view approved state choices.');
+      setGazetteerStatesLoading(false);
+      return () => { active = false; };
+    }
+    void adminGazetteerService.getStates().then((result) => {
+      if (!active) return;
+      setGazetteerStates(result);
+      setGazetteerStatesLoading(false);
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setGazetteerStatesError(errorText(error));
+      setGazetteerStatesLoading(false);
+    });
+    return () => { active = false; };
+  }, [canReadGazetteer, policyKey]);
+
+  useEffect(() => {
+    if (policyKey !== 'title_verification_state_bands' || !gazetteerReady || !policy || dirty) return;
+    const currentDraft = createPolicyEditorDraft(policyKey, metadata.fields, policy);
+    const savedRows = Array.isArray(currentDraft.value.states) ? currentDraft.value.states.filter(isObject) : [];
+    const rowsById = new Map(savedRows.flatMap((row) => typeof row.stateId === 'string' ? [[row.stateId.toLowerCase(), row] as const] : []));
+    const stateField = metadata.fields.find((field) => field.key === 'states');
+    const states = gazetteerStates!.states.map((state) => {
+      const saved = rowsById.get(state.stateId.toLowerCase());
+      if (saved) return { ...saved, stateId: state.stateId };
+      const blank = Object.fromEntries((stateField?.item?.fields ?? []).filter((field) => field.required !== false).map((field) => [field.key, '']));
+      return { ...blank, stateId: state.stateId };
+    });
+    const next = { ...currentDraft, value: { ...currentDraft.value, gazetteerRevision: String(gazetteerStates!.revision), states } };
+    baseline.current = draftSignature(next);
+    setDraft(next);
+    setStateBandReviewed(false);
+  }, [dirty, gazetteerReady, gazetteerStates, metadata.fields, policy, policyKey]);
 
   const loadSponsoredProperties = useCallback(async (page = 1) => {
     const requestVersion = ++sponsoredPropertyDirectoryRequestVersion.current;
@@ -450,6 +519,26 @@ const PolicyEditor = ({
   const updateValue = (path: Array<string | number>, nextValue: unknown) => {
     keepFormEmptyAfterSubmit.current = false;
     setDraft((current) => {
+      if (policyKey === 'title_verification_state_bands' && path.length === 3 && path[0] === 'states' && typeof path[1] === 'number' && path[2] === 'travelCostMode') {
+        const rowPath = ['states', path[1]] as Array<string | number>;
+        const currentRows = Array.isArray(current.value.states) ? current.value.states : [];
+        const rowAtIndex = currentRows[path[1]];
+        const currentRow = isObject(rowAtIndex) ? rowAtIndex : {};
+        let next = updatePolicyDraftAtPath(current.value, path, nextValue) as Record<string, unknown>;
+        if (nextValue === 'none') {
+          next = updatePolicyDraftAtPath(next, [...rowPath, 'travelCostMinor'], POLICY_NULL_SENTINEL) as Record<string, unknown>;
+          next = updatePolicyDraftAtPath(next, [...rowPath, 'travelCostReference'], POLICY_NULL_SENTINEL) as Record<string, unknown>;
+          next = updatePolicyDraftAtPath(next, [...rowPath, 'travelRecipientSubAccountCode'], '') as Record<string, unknown>;
+        } else if (nextValue === 'at_cost') {
+          next = updatePolicyDraftAtPath(next, [...rowPath, 'travelCostMinor'], POLICY_NULL_SENTINEL) as Record<string, unknown>;
+          if (currentRow.travelCostReference === POLICY_NULL_SENTINEL) next = updatePolicyDraftAtPath(next, [...rowPath, 'travelCostReference'], '') as Record<string, unknown>;
+        } else if (nextValue === 'flat') {
+          if (currentRow.travelCostMinor === POLICY_NULL_SENTINEL) next = updatePolicyDraftAtPath(next, [...rowPath, 'travelCostMinor'], '') as Record<string, unknown>;
+          if (currentRow.travelCostReference === POLICY_NULL_SENTINEL) next = updatePolicyDraftAtPath(next, [...rowPath, 'travelCostReference'], '') as Record<string, unknown>;
+        }
+        setStateBandReviewed(false);
+        return { ...current, value: next };
+      }
       const topLevelField = path.length === 1 && typeof path[0] === 'string'
         ? metadata.fields.find((field) => field.key === path[0])
         : undefined;
@@ -458,6 +547,7 @@ const PolicyEditor = ({
         : updatePolicyDraftAtPath(current.value, path, nextValue) as Record<string, unknown>;
       return { ...current, value };
     });
+    if (policyKey === 'title_verification_state_bands') setStateBandReviewed(false);
     setFormError(null);
   };
 
@@ -554,6 +644,9 @@ const PolicyEditor = ({
         return null;
       }
     }
+    if (policyKey === 'title_verification_state_bands' && gazetteerStates?.state === 'ready') {
+      valueDraft.gazetteerRevision = String(gazetteerStates.revision);
+    }
     const result = serializePolicyDraft(policyKey, metadata.fields, valueDraft);
     if (result.errors.length || result.value === null) {
       setFormError(result.errors.join(' '));
@@ -566,8 +659,10 @@ const PolicyEditor = ({
     event.preventDefault();
     setFormError(null);
     if (policyKey === 'title_verification_state_bands') {
-      setFormError(validateTitleVerificationStateBands(draft.value, null)[0]);
-      return;
+      if (gazetteerStatesLoading) { setFormError('Wait for the approved state choices to finish loading.'); return; }
+      if (!gazetteerReady || !approvedGazetteer) { setFormError('The approved Nigeria location dataset does not contain all 37 states and FCT. Review the location dataset before changing this setting.'); return; }
+      if (!policyUsesCurrentGazetteer) { setFormError('This saved setting uses an earlier location dataset. Review the current dataset and rebuild all 37 state rows before submitting.'); return; }
+      if (!stateBandReviewed) { setFormError('Review all 37 state values before continuing to authenticator confirmation.'); return; }
     }
     if (policyKey === 'verification_case_review') {
       if (verificationRecipientDirectoryStatus !== 'ready') {
@@ -604,6 +699,10 @@ const PolicyEditor = ({
     }
     const value = parseValue();
     if (value === null) return;
+    if (policyKey === 'title_verification_state_bands') {
+      const stateBandErrors = validateTitleVerificationStateBands(value, approvedGazetteer);
+      if (stateBandErrors.length) { setFormError(stateBandErrors.join(' ')); return; }
+    }
     if (policyKey === 'map_display_provider') {
       const provider = isObject(value) ? value.provider : undefined;
       if (!mapConfig || typeof provider !== 'string' || !availableMapProviders.some((option) => option.id === provider)) {
@@ -631,9 +730,13 @@ const PolicyEditor = ({
   const retentionPeriodKeys = new Set<string>(retentionPeriodFields.map(({ key }) => key));
   const policyEditorFields = policyKey === 'retention'
     ? metadata.fields.filter((field) => !retentionPeriodKeys.has(field.key))
-    : metadata.fields;
+    : policyKey === 'title_verification_state_bands'
+      ? metadata.fields.filter((field) => field.key !== 'gazetteerRevision')
+      : metadata.fields;
   const retentionPeriodDisabled = protectedBusy || !schemaAvailable || !retentionPeriodsReady;
-
+  const titleStateRows = Array.isArray(draft.value.states) ? draft.value.states.filter(isObject) : [];
+  const titleDraftReady = policyKey !== 'title_verification_state_bands' || Boolean(gazetteerReady && gazetteerStates
+    && titleStateRows.length === 37 && draft.value.gazetteerRevision === String(gazetteerStates.revision));
   return <section className="policy-detail" aria-labelledby={`${policyKey}-heading`}>
     <header className="policy-detail-hero">
       <div>
@@ -679,10 +782,11 @@ const PolicyEditor = ({
           ? policy.state === 'unconfigured' ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{metadata.unconfiguredNote}</p> : null
           : policy.state === 'unconfigured'
             ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{metadata.unconfiguredNote ?? 'This setting has not been set up yet, and no starting values are available.'}</p>
-            : <div className="max-h-80 overflow-auto rounded-lg bg-surface-container-low p-4 text-sm" aria-label={`${metadata.label} current values`}><PolicyValueDisplay value={policyValueForDisplay(policyKey, policy.value)} /></div>}
+            : <div className="max-h-80 overflow-auto rounded-lg bg-surface-container-low p-4 text-sm" aria-label={`${metadata.label} current values`}><PolicyValueDisplay value={policyValueForDisplay(policyKey, policy.value, policyKey === 'title_verification_state_bands' ? gazetteerStates : null)} /></div>}
         {policyKey === 'title_verification_state_bands' ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm">
-          <p>Active approved state-list revision: <strong>Unavailable</strong></p>
-          <p className="mt-1 text-secondary">Changes to this setting still require separate staff approval.</p>
+          <p>Active Nigeria location dataset revision: <strong>{gazetteerStatesLoading ? 'Checking…' : gazetteerReady && gazetteerStates ? gazetteerStates.revision : 'Unavailable'}</strong></p>
+          {gazetteerStatesError ? <p className="mt-1 text-red-700">{gazetteerStatesError}</p> : null}
+          <p className="mt-1 text-secondary">State choices come from the approved Nigeria location dataset. A policy change is active only when its saved status says approved.</p>
         </div> : null}
         {currentHasSecret ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Sensitive fields are redacted. Editing is disabled to avoid resubmitting redacted values.</p> : null}
         <p className="text-xs text-secondary">Saving a setting does not by itself confirm that connected services, access details, or data sources are ready.</p>
@@ -691,18 +795,19 @@ const PolicyEditor = ({
       {canManage ? <form id="policy-editor" className="policy-detail-card policy-detail-form space-y-3" noValidate onSubmit={(event) => void submitRevision(event)}>
         <div>
           <h3 className="font-bold">Edit setting values</h3>
-          <p className="mt-1 text-sm text-secondary">{policyKey === 'title_verification_state_bands' ? 'This setting is read-only until the current approved state list and recipient-code rules are available.' : 'Make a change below. Confirm it with your authenticator app before saving.'}</p>
+          <p className="mt-1 text-sm text-secondary">Make a change below. Confirm it with your authenticator app before saving.</p>
         </div>
         {metadata.note ? <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{metadata.note}</p> : null}
-        {policyKey === 'title_verification_state_bands' ? <section role="status" className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" aria-label="State-band editing unavailable">
-          <h4 className="font-bold">State choices are unavailable</h4>
-          <p>The complete approved state list and its active revision are not available to this page. This setting cannot be changed until an authorized list provides the current revision and all 37 state names with their matching IDs. No choices or identifiers have been guessed.</p>
-          <p><strong>Active approved state-list revision:</strong> Unavailable</p>
-          <div><p className="font-semibold">Band meanings</p><ul className="mt-1 list-disc space-y-1 pl-5"><li>1 — Digitised registry</li><li>2 — Officers based in the state</li><li>3 — Travel required</li></ul><p className="mt-1">Choose a band for each state; the page does not assign bands automatically.</p></div>
-          <div><p>Travel set to <strong>None</strong> must have no amount or reference. <strong>Flat</strong> needs a whole-naira amount and reference. <strong>At cost</strong> needs a reference and no fixed amount; a quote cannot be payable until the actual travel amount is known.</p><p className="mt-1">Registry and travel references can be up to 300 characters. Positive pass-through charges need Monnify recipient routing before a quote can be payable.</p></div>
-          <p>The current policy instructions do not state the accepted format for Monnify subaccount codes, so this page cannot validate recipient codes safely. That format must also be confirmed before these values can be edited.</p>
-          <p className="font-semibold">Changes unavailable until the state list and recipient-code rules are confirmed.</p>
-        </section> : <>
+        {policyKey === 'title_verification_state_bands' ? <section className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" aria-label="Approved location state choices">
+          <h4 className="font-bold">State choices for this setting</h4>
+          {gazetteerStatesLoading ? <LoadingState label="Loading approved state choices…" /> : null}
+          {gazetteerStatesError ? <p role="alert">The approved state choices could not be loaded. Refresh the page or review the Nigeria location dataset.</p> : null}
+          {!gazetteerStatesLoading && !gazetteerStatesError && !gazetteerReady ? <p role="status">The approved Nigeria location dataset is {gazetteerStates?.state === 'incomplete' ? 'incomplete' : 'not set up'}. This editor opens only when all 37 approved state names are available.</p> : null}
+          {gazetteerReady && gazetteerStates ? <p role="status">Using revision {gazetteerStates.revision} of the approved location dataset for all 37 states and FCT.</p> : null}
+          {!policyUsesCurrentGazetteer ? <p role="alert">The saved setting uses an earlier location dataset. Review the current dataset and enter the state values again; saved amounts and references will not be remapped automatically.</p> : null}
+          <p>Enter costs in whole naira. References and recipient codes must come from approved Finance, Legal and payout setup. Missing recipient routing can prevent a quote from being paid. This is REALTIQ administrative validation, not a government guarantee or statutory title warranty.</p>
+          {!gazetteerReady && canReadGazetteer ? <Button type="button" variant="secondary" onClick={onOpenNigeriaGazetteer}>Review Nigeria location dataset</Button> : null}
+        </section> : null}
         {!schemaAvailable ? <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{currentHasSecret ? 'This setting contains private information and cannot be changed here.' : 'This setting includes choices this page cannot change. Refresh or contact your system administrator before continuing.'}</p> : null}
         {policyKey === 'verification_case_review' ? <section className="space-y-2 rounded-lg border border-outline-variant/15 bg-surface-container-low p-4" aria-label="Eligible senior Trust and Safety administrators">
           <div><h4 className="font-bold">Senior Trust &amp; Safety recipients</h4><p className="mt-1 text-xs leading-5 text-secondary">Select active Executive Admin accounts. Each option shows the staff departments used to confirm eligibility.</p></div>
@@ -740,9 +845,19 @@ const PolicyEditor = ({
           {sponsoredPropertyDirectoryStatus === 'ready' && sponsoredPropertyPage > 0 && sponsoredPropertyPage < sponsoredPropertyPages ? <Button type="button" variant="secondary" onClick={() => void loadSponsoredProperties(sponsoredPropertyPage + 1)}>Load more listings</Button> : null}
           {!sponsoredPlacementOptions.length ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">No placement choices are available to select yet. This setting has no saved placement choices, and the admin policy contract does not provide a placement directory. Ask for the approved placement names before adding a placement.</p> : null}
         </section> : null}
+        {policyKey === 'title_verification_state_bands' && gazetteerReady && !policyUsesCurrentGazetteer ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">This policy uses an earlier approved location dataset. The saved values are preserved for review, but they cannot be changed until the state mapping is reviewed against the current dataset.</p> : null}
+        {policyKey === 'title_verification_state_bands' && gazetteerReady && !titleDraftReady ? <p role="status">Preparing the 37 state rows from the approved list…</p> : null}
         {policyKey === 'fee_schedule'
           ? <FeeScheduleEditor value={draft.value} onChange={(next) => updateValue(['entries'], next.entries)} disabled={protectedBusy || !schemaAvailable} />
-          : <AdminPolicyValueEditor
+          : policyKey === 'title_verification_state_bands' && gazetteerReady && gazetteerStates && titleDraftReady && policyUsesCurrentGazetteer
+            ? <TitleVerificationStateBandsEditor
+              states={gazetteerStates.states}
+              rows={titleStateRows}
+              policyOptions={gazetteerStates.policyOptions}
+              disabled={protectedBusy || !schemaAvailable}
+              onChange={(index, key, value) => updateValue(['states', index, key], value)}
+            />
+            : policyKey === 'title_verification_state_bands' ? null : <AdminPolicyValueEditor
             fields={policyEditorFields}
             value={draft.value}
             onChange={updateValue}
@@ -760,14 +875,20 @@ const PolicyEditor = ({
               ...(!sponsoredPlacementOptions.length ? ['placementId'] : []),
             ] : undefined}
           />}
+        {policyKey === 'title_verification_state_bands' && gazetteerReady && titleDraftReady && policyUsesCurrentGazetteer ? <section className="rounded-lg border border-outline-variant/20 p-3" aria-label="Review state pricing">
+          <p className="text-sm font-semibold">Review the 37 state rows above against approved Finance and Legal decisions before continuing.</p>
+          <p className="mt-1 text-xs text-secondary">Location dataset revision: {gazetteerStates?.revision}. State IDs are attached from this approved list and cannot be edited.</p>
+          <label className="mt-3 flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={stateBandReviewed} onChange={(event) => setStateBandReviewed(event.target.checked)} /><span>I reviewed all 37 state values and confirm they reflect the approved decisions.</span></label>
+        </section> : null}
         <label className="block text-sm font-semibold">Reason<textarea aria-label="Reason" required className="mt-1 w-full rounded-lg border border-outline-variant/30 px-3 py-2" rows={3} maxLength={500} value={draft.reason} onChange={(event) => updateReason(event.target.value)} /><span className="mt-1 block text-xs font-normal text-secondary">{draft.reason.trim().length}/500 characters</span></label>
         {formError ? <p role="alert" className="text-sm text-red-700">{formError}</p> : null}
         {panel.validationErrors.length ? <ul role="alert" aria-label="Please review these fields" className="list-disc space-y-1 rounded-lg bg-red-50 p-3 pl-8 text-sm text-red-800">{panel.validationErrors.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul> : null}
         {panel.needsReview ? <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><input className="mt-1" type="checkbox" onChange={() => onAcknowledgeReview(policyKey)} /><span>I reviewed the latest policy settings and change history before preparing another change.</span></label> : null}
         {panel.notice ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>{panel.notice}</p>{panel.notice.toLowerCase().includes('authenticator') ? <Link className="mt-2 inline-block font-bold text-primary underline" to="/dashboard/admin/settings">Open account security settings</Link> : null}</div> : null}
         {panel.writeDenied ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">This staff profile does not have permission to change this policy.</p> : null}
-        <Button type={panel.writeDenied ? 'button' : 'submit'} loading={protectedBusy} disabled={panel.writeDenied || protectedBusy || panel.loading || panel.needsReview || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length)) || (policyKey === 'verification_case_review' && !verificationRecipientDirectoryReady)}>{panel.writeDenied ? 'Policy changes unavailable' : 'Submit policy change'}</Button>
-        </>}
+        <div className={policyKey === 'title_verification_state_bands' ? 'sticky bottom-0 z-10 -mx-4 border-t border-outline-variant/20 bg-white/95 p-4 backdrop-blur sm:-mx-6 lg:-mx-8' : ''}>
+          <Button type={panel.writeDenied ? 'button' : 'submit'} loading={protectedBusy} disabled={panel.writeDenied || protectedBusy || panel.loading || panel.needsReview || !schemaAvailable || !retentionPeriodsReady || (policyKey === 'map_display_provider' && (!mapConfig || !availableMapProviders.length)) || (policyKey === 'verification_case_review' && !verificationRecipientDirectoryReady) || (policyKey === 'title_verification_state_bands' && (!gazetteerReady || !policyUsesCurrentGazetteer || !titleDraftReady || !stateBandReviewed))}>{panel.writeDenied ? 'Policy changes unavailable' : 'Submit policy change'}</Button>
+        </div>
       </form> : <div id="policy-editor" className="policy-detail-card policy-detail-readonly space-y-3"><span className="material-symbols-outlined" aria-hidden="true">lock</span><h3 className="font-bold">View-only policy access</h3><p className="text-sm text-secondary">Your staff profile can view this policy but does not have permission to change it.</p></div>}
     </div>
 
@@ -787,7 +908,7 @@ const PolicyEditor = ({
               <span className="text-xs text-secondary">Submitted {safeDate(revision.createdAt)}</span>
             </div>
             <p className="mt-2 text-sm"><strong>Reason:</strong> {revision.reason}</p>
-            <details className="mt-2"><summary className="cursor-pointer text-sm font-semibold">View submitted policy values</summary><div className="mt-2 max-h-60 overflow-auto rounded-lg bg-surface-container-low p-3 text-sm"><PolicyValueDisplay value={policyValueForDisplay(policyKey, revision.value)} /></div></details>
+            <details className="mt-2"><summary className="cursor-pointer text-sm font-semibold">View submitted policy values</summary><div className="mt-2 max-h-60 overflow-auto rounded-lg bg-surface-container-low p-3 text-sm"><PolicyValueDisplay value={policyValueForDisplay(policyKey, revision.value, policyKey === 'title_verification_state_bands' ? gazetteerStates : null)} /></div></details>
             {revision.approvedAt ? <p className="mt-2 text-xs text-secondary">Approved/effective {safeDate(revision.approvedAt)}</p> : null}
             {revision.rejectedAt ? <p className="mt-2 text-xs text-secondary">Rejected {safeDate(revision.rejectedAt)}</p> : null}
             {isPending && currentPersonPrepared ? <p className="mt-3 text-sm text-secondary">You prepared this change. A different authorised person must approve or reject it.</p> : null}
@@ -807,9 +928,11 @@ interface PolicyIndexProps {
   mapConfig: MapsConfig | null;
   onSelect: (key: AdminPolicyKey) => void;
   onRefresh: (key: AdminPolicyKey) => void;
+  canReadGazetteer: boolean;
+  onOpenNigeriaGazetteer: () => void;
 }
 
-const PolicyIndex = ({ policyKeys, panels, mapConfig, onSelect, onRefresh }: PolicyIndexProps) => <div className="space-y-7">
+const PolicyIndex = ({ policyKeys, panels, mapConfig, onSelect, onRefresh, canReadGazetteer, onOpenNigeriaGazetteer }: PolicyIndexProps) => <div className="space-y-7">
   {getAdminPolicyCategories().filter((category) => policyKeys.some((key) => getAdminPolicyMetadata(key).category === category)).map((category) => <section key={category} aria-labelledby={`category-${category.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}>
     <h2 id={`category-${category.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`} className="mb-3 text-lg font-bold">{category}</h2>
     <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -834,9 +957,10 @@ const PolicyIndex = ({ policyKeys, panels, mapConfig, onSelect, onRefresh }: Pol
           </> : null}
           <Button type="button" variant="secondary" className="mt-4 w-full" disabled={!policy} onClick={() => onSelect(key)}>View and edit policy</Button>
         </li>;
-      })}
+  })}
     </ul>
   </section>)}
+  {canReadGazetteer ? <section aria-labelledby="gazetteer-policy-heading"><h2 id="gazetteer-policy-heading" className="mb-3 text-lg font-bold">Location records</h2><article className="rounded-xl border border-outline-variant/15 bg-white p-4 shadow-sm"><h3 className="font-bold">Nigeria location dataset</h3><p className="mt-2 text-sm text-secondary">Review the active dataset and the candidate containing 37 states, 768 constitutional local government areas, and 6 FCT Area Councils. State choices for title-verification costs come from this same approved dataset.</p><Button type="button" variant="secondary" className="mt-4 w-full sm:w-auto" onClick={onOpenNigeriaGazetteer}>Review Nigeria location dataset</Button></article></section> : null}
 </div>;
 
 const AdminPolicies = () => {
@@ -850,6 +974,16 @@ const AdminPolicies = () => {
     adminAccess.isExecutive || adminAccess.isInternalAudit ||
     adminAccess.staffDepartments.includes('executive') || adminAccess.staffDepartments.includes('internal_audit')
   ));
+  const canReadGazetteer = Boolean(adminAccess && (
+    adminAccess.isExecutive || adminAccess.isInternalAudit ||
+    adminAccess.effectiveDepartments.some((department) => ['finance', 'data_market_intelligence'].includes(department))
+  ));
+  const canReadGazetteerManagement = Boolean(adminAccess && (
+    adminAccess.isExecutive || adminAccess.isInternalAudit || adminAccess.effectiveDepartments.includes('data_market_intelligence')
+  ));
+  const canPrepareGazetteer = Boolean(adminAccess && !adminAccess.readOnly && !adminAccess.isInternalAudit
+    && adminAccess.effectiveDepartments.includes('data_market_intelligence'));
+  const canApproveGazetteer = Boolean(adminAccess?.isExecutive && !adminAccess.readOnly && !adminAccess.isInternalAudit);
   const accessiblePolicyKeys = adminPolicyKeys.filter((key) => {
     if (canReadAllPolicies) return true;
     const department = getAdminPolicyMetadata(key).department;
@@ -857,6 +991,7 @@ const AdminPolicies = () => {
   });
   const [panels, setPanels] = useState<PolicyPanels>(makePanels);
   const [selectedKey, setSelectedKey] = useState<AdminPolicyKey | null>(null);
+  const [showNigeriaGazetteerSetup, setShowNigeriaGazetteerSetup] = useState(false);
   const [draftResetVersion, setDraftResetVersion] = useState(0);
   const [draftDirty, setDraftDirty] = useState(false);
   const requestVersions = useRef<Record<AdminPolicyKey, number>>(makeRequestVersions());
@@ -906,6 +1041,11 @@ const AdminPolicies = () => {
         adminAccess.effectiveDepartments?.includes('compliance_data_protection') &&
         hasAdminCapability(adminAccess, 'policies.manage'));
     }
+    if (key === 'title_verification_state_bands') {
+      return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly
+        && (adminAccess.isExecutive || adminAccess.effectiveDepartments.includes('finance'))
+        && hasAdminCapability(adminAccess, 'policies.manage'));
+    }
     if (key !== 'map_display_provider') return true;
     return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly &&
       adminAccess.effectiveDepartments?.includes('technical') &&
@@ -917,6 +1057,7 @@ const AdminPolicies = () => {
     const versions = requestVersions.current;
     setPanels(makePanels());
     setSelectedKey(null);
+    setShowNigeriaGazetteerSetup(false);
     setDraftDirty(false);
     actionRef.current = null;
     for (const key of accessiblePolicyKeys) void refreshPolicy(key);
@@ -930,6 +1071,7 @@ const AdminPolicies = () => {
     if (!accessiblePolicyKeys.includes(key)) return;
     if (draftDirty && !window.confirm('Discard unsaved policy changes and open another policy?')) return;
     setDraftDirty(false);
+    setShowNigeriaGazetteerSetup(false);
     setSelectedKey(key);
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     void refreshPolicy(key, true);
@@ -939,6 +1081,16 @@ const AdminPolicies = () => {
     if (draftDirty && !window.confirm('Discard unsaved policy changes and return to the policy index?')) return;
     setDraftDirty(false);
     setSelectedKey(null);
+    setShowNigeriaGazetteerSetup(false);
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  };
+
+  const openNigeriaGazetteerSetup = () => {
+    if (!canReadGazetteer) return;
+    if (draftDirty && !window.confirm('Discard unsaved policy changes and open the Nigeria location dataset?')) return;
+    setDraftDirty(false);
+    setSelectedKey(null);
+    setShowNigeriaGazetteerSetup(true);
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   };
 
@@ -1090,9 +1242,9 @@ const AdminPolicies = () => {
         <h1 id="admin-policies-heading" className="mt-1 text-3xl font-black">Console settings</h1>
         <p className="mt-2 max-w-3xl text-sm text-secondary">Review current settings and past changes. Your staff access and the latest saved details are checked before a change is made.</p>
       </header>
-      {!selectedKey ? <>
+      {showNigeriaGazetteerSetup ? <NigeriaGazetteerCandidateSetup key={activeProfile?.id ?? 'no-active-profile'} canRead={canReadGazetteer} canReadManagement={canReadGazetteerManagement} canPrepare={canPrepareGazetteer} canApprove={canApproveGazetteer} currentIdentityId={currentIdentityId} onBack={() => { setShowNigeriaGazetteerSetup(false); setSelectedKey(null); }} /> : !selectedKey ? <>
         <p className="text-sm text-secondary">Choose a setting available to your staff team to review its current values and past changes. Executive and Internal Audit access follows their assigned permissions.</p>
-        {accessiblePolicyKeys.length ? <PolicyIndex policyKeys={accessiblePolicyKeys} panels={panels} mapConfig={mapConfig} onSelect={selectPolicy} onRefresh={(key) => void refreshPolicy(key)} /> : <p role="status" className="rounded-xl border border-outline-variant/20 bg-white p-5 text-sm text-secondary">No settings are available for this staff team.</p>}
+        {accessiblePolicyKeys.length || canReadGazetteer ? <PolicyIndex policyKeys={accessiblePolicyKeys} panels={panels} mapConfig={mapConfig} onSelect={selectPolicy} onRefresh={(key) => void refreshPolicy(key)} canReadGazetteer={canReadGazetteer} onOpenNigeriaGazetteer={openNigeriaGazetteerSetup} /> : <p role="status" className="rounded-xl border border-outline-variant/20 bg-white p-5 text-sm text-secondary">No settings are available for this staff team.</p>}
       </> : <>
         <div className="policy-detail-toolbar">
           <Button type="button" variant="secondary" onClick={returnToIndex}>Back to settings</Button>
@@ -1118,6 +1270,8 @@ const AdminPolicies = () => {
           onAcknowledgeReview={(key) => setPanels((current) => ({ ...current, [key]: { ...current[key], needsReview: false } }))}
           onDirtyChange={setDraftDirty}
           canLoadVerificationRecipients={canLoadVerificationRecipients}
+          canReadGazetteer={canReadGazetteer}
+          onOpenNigeriaGazetteer={openNigeriaGazetteerSetup}
         />
       </>}
       <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={cancelProtectedAction} onSubmit={completeProtectedAction} />

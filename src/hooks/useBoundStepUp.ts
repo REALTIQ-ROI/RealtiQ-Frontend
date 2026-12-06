@@ -66,11 +66,17 @@ export const useBoundStepUp = <T,>() => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [errorRequestId, setErrorRequestId] = useState<string | null>(null);
   const errorRef = useRef<string | null>(null);
-  const publishError = useCallback((message: string | null, code: string | null = null) => {
+  const errorCodeRef = useRef<string | null>(null);
+  const errorRequestIdRef = useRef<string | null>(null);
+  const publishError = useCallback((message: string | null, code: string | null = null, requestId: string | null = null) => {
     errorRef.current = message;
+    errorCodeRef.current = code;
+    errorRequestIdRef.current = requestId;
     setError(message);
     setErrorCode(code);
+    setErrorRequestId(requestId);
   }, []);
 
   const clear = useCallback((message?: string) => {
@@ -123,7 +129,7 @@ export const useBoundStepUp = <T,>() => {
       setChallenge({ ...started, label: action.label });
       return true;
     } catch (raw) {
-      publishError(stepUpErrorMessage(raw), raw instanceof ApiRequestError ? raw.code ?? null : null);
+      publishError(stepUpErrorMessage(raw), raw instanceof ApiRequestError ? raw.code ?? null : null, raw instanceof ApiRequestError ? raw.requestId ?? null : null);
       return false;
     } finally {
       busyRef.current = false;
@@ -131,7 +137,7 @@ export const useBoundStepUp = <T,>() => {
     }
   }, [activeProfile?.id, publishError, token]);
 
-  const complete = useCallback(async (code: string): Promise<{ ok: true; value: T } | { ok: false; error?: string; code?: string; status?: number; fieldErrors?: ApiFieldError[] }> => {
+  const complete = useCallback(async (code: string): Promise<{ ok: true; value: T } | { ok: false; error?: string; code?: string; status?: number; retryAfter?: string; fieldErrors?: ApiFieldError[] }> => {
     const action = actionRef.current;
     const current = challenge;
     if (!action || !current || busyRef.current) return { ok: false, error: error ?? undefined };
@@ -181,12 +187,13 @@ export const useBoundStepUp = <T,>() => {
         actionRef.current = null;
         setChallenge(null);
       }
-      publishError(message, codeValue ?? null);
+      publishError(message, codeValue ?? null, raw instanceof ApiRequestError ? raw.requestId ?? null : null);
       return {
         ok: false,
         error: message,
         ...(codeValue ? { code: codeValue } : {}),
         ...(raw instanceof ApiRequestError && raw.status ? { status: raw.status } : {}),
+        ...(raw instanceof ApiRequestError && raw.retryAfter ? { retryAfter: raw.retryAfter } : {}),
         ...(raw instanceof ApiRequestError && raw.fieldErrors ? { fieldErrors: raw.fieldErrors } : {}),
       };
     } finally {
@@ -198,5 +205,7 @@ export const useBoundStepUp = <T,>() => {
   const cancel = useCallback(() => clear(), [clear]);
   const clearError = useCallback(() => publishError(null), [publishError]);
   const getError = useCallback(() => errorRef.current, []);
-  return { challenge, busy, error, errorCode, begin, complete, cancel, clearError, getError };
+  const getErrorCode = useCallback(() => errorCodeRef.current, []);
+  const getErrorRequestId = useCallback(() => errorRequestIdRef.current, []);
+  return { challenge, busy, error, errorCode, errorRequestId, begin, complete, cancel, clearError, getError, getErrorCode, getErrorRequestId };
 };

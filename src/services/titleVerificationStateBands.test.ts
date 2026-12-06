@@ -22,6 +22,8 @@ interface StateBandTestRow {
   travelCostMode: 'none' | 'flat' | 'at_cost';
   travelCostMinor: number | null;
   travelCostReference: string | null;
+  registryRecipientSubAccountCode?: string;
+  travelRecipientSubAccountCode?: string;
 }
 
 const policyValue = (directory: ApprovedGazetteerStateList): { gazetteerRevision: number; effectiveFrom: string; states: StateBandTestRow[] } => ({
@@ -80,6 +82,12 @@ describe('title verification state-band gazetteer validation', () => {
     flatValue.states[0].travelCostMinor = 10000;
     expect(validateTitleVerificationStateBands(flatValue, directory)).toEqual([]);
 
+    const atCostValue = policyValue(directory);
+    atCostValue.states[0].travelCostMode = 'at_cost';
+    atCostValue.states[0].travelCostMinor = null;
+    atCostValue.states[0].travelCostReference = 'approved quote required before payment';
+    expect(validateTitleVerificationStateBands(atCostValue, directory)).toEqual([]);
+
     const noneWithValue = policyValue(directory);
     noneWithValue.states[0].travelCostMinor = 10000;
     expect(validateTitleVerificationStateBands(noneWithValue, directory).join(' ')).toContain('no travel cost only with an empty amount and reference');
@@ -89,5 +97,16 @@ describe('title verification state-band gazetteer validation', () => {
     atCostWithFixedAmount.states[0].travelCostMinor = 10000;
     atCostWithFixedAmount.states[0].travelCostReference = 'actual amount not known yet';
     expect(validateTitleVerificationStateBands(atCostWithFixedAmount, directory).join(' ')).toContain('at-cost travel must not include a fixed amount');
+  });
+
+  it('accepts only approved-format Monnify subaccount codes when a recipient is supplied', () => {
+    const directory = stateList();
+    const valid = policyValue(directory);
+    valid.states[0].registryRecipientSubAccountCode = 'Sub_Account-4';
+    expect(validateTitleVerificationStateBands(valid, directory)).toEqual([]);
+
+    const invalid = policyValue(directory);
+    invalid.states[0].travelRecipientSubAccountCode = 'bank account 123';
+    expect(validateTitleVerificationStateBands(invalid, directory).join(' ')).toContain('valid travel Monnify subaccount code');
   });
 });

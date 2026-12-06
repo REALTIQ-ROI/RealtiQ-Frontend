@@ -19,7 +19,7 @@ export interface AdminPolicyField {
   pattern?: string;
   patternMessage?: string;
   format?: 'date-time';
-  inputType?: 'date' | 'datetime-local' | 'time' | 'searchable-select';
+  inputType?: 'date' | 'datetime-local' | 'time' | 'searchable-select' | 'hidden';
   options?: readonly string[];
   minItems?: number;
   maxItems?: number;
@@ -28,6 +28,8 @@ export interface AdminPolicyField {
   /** Item maximum is additionally limited by another numeric field in the same object. */
   itemMaxFrom?: string;
   unique?: boolean;
+  /** Displays a field only when a sibling field has the configured value. */
+  visibleWhen?: { field: string; equals?: string; oneOf?: readonly string[] };
   item?: AdminPolicyField;
   fields?: readonly AdminPolicyField[];
   nullableType?: 'string' | 'number';
@@ -262,9 +264,9 @@ const definitions = {
   title_verification_state_bands: {
     label: 'Title-verification state bands', category: 'Revenue and payments', department: 'finance',
     fields: [n('gazetteerRevision', 'Current approved gazetteer revision', 1, Number.MAX_SAFE_INTEGER), s('effectiveFrom', 'Effective from', { format: 'date-time', inputType: 'datetime-local', help: 'Choose when these costs take effect. The selected local time is saved in UTC.' }),
-      objectArray('states', 'States and FCT (37 entries)', [s('stateId', 'State name', { minLength: 24, maxLength: 24, pattern: '^[a-fA-F0-9]{24}$', patternMessage: 'Choose a state from the approved gazetteer list.' , inputType: 'searchable-select' }), n('band', 'Band', 1, 3, { help: '1 — Digitised registry; 2 — Officers based in the state; 3 — Travel required. Choose the approved band; it is not assigned automatically.' }), n('registrySearchCostMinor', 'Registry search cost', 0, Number.MAX_SAFE_INTEGER, { money: { fixedCurrency: 'NGN', wholeNaira: true } }), s('registrySearchReference', 'Registry search reference', { minLength: 1, maxLength: 300 }),
-        e('travelCostMode', 'Travel cost mode', ['none', 'flat', 'at_cost'], { help: 'At cost cannot produce a payable quote until the actual travel amount is known.' }), nullable('travelCostMinor', 'Travel cost', 'number', { min: 0, max: Number.MAX_SAFE_INTEGER, money: { fixedCurrency: 'NGN', wholeNaira: true } }), nullable('travelCostReference', 'Travel cost reference', 'string', { minLength: 1, maxLength: 300 }),
-        s('registryRecipientSubAccountCode', 'Registry Monnify subaccount code', { required: false, help: 'Use the approved Monnify subaccount code. Positive pass-through charges need recipient routing before a quote can be payable.' }), s('travelRecipientSubAccountCode', 'Travel Monnify subaccount code', { required: false, help: 'Use the approved Monnify subaccount code. Positive pass-through charges need recipient routing before a quote can be payable.' }),
+      objectArray('states', 'States and FCT (37 entries)', [s('stateId', 'State name', { minLength: 24, maxLength: 24, pattern: '^[a-fA-F0-9]{24}$', patternMessage: 'Choose a state from the approved gazetteer list.', inputType: 'hidden' }), n('band', 'Band', 1, 3, { help: '1 — Digitised registry; 2 — Officers based in the state; 3 — Travel required. Choose the approved band; it is not assigned automatically.' }), n('registrySearchCostMinor', 'Registry search cost', 0, Number.MAX_SAFE_INTEGER, { money: { fixedCurrency: 'NGN', wholeNaira: true } }), s('registrySearchReference', 'Registry search reference', { minLength: 1, maxLength: 300 }),
+        e('travelCostMode', 'Travel cost mode', [], { help: 'At cost cannot produce a payable quote until the actual travel amount is known.' }), nullable('travelCostMinor', 'Travel cost', 'number', { min: 0, max: Number.MAX_SAFE_INTEGER, money: { fixedCurrency: 'NGN', wholeNaira: true }, visibleWhen: { field: 'travelCostMode', equals: 'flat' } }), nullable('travelCostReference', 'Travel cost reference', 'string', { minLength: 1, maxLength: 300, visibleWhen: { field: 'travelCostMode', oneOf: ['flat', 'at_cost'] } }),
+        s('registryRecipientSubAccountCode', 'Registry Monnify subaccount code', { required: false, maxLength: 120, pattern: '^[A-Za-z0-9_-]{1,120}$', patternMessage: 'Use the approved subaccount code with letters, numbers, hyphens, or underscores.', help: 'Enter the approved Monnify subaccount code. Positive pass-through charges need recipient routing before a quote can be payable.' }), s('travelRecipientSubAccountCode', 'Travel Monnify subaccount code', { required: false, maxLength: 120, pattern: '^[A-Za-z0-9_-]{1,120}$', patternMessage: 'Use the approved subaccount code with letters, numbers, hyphens, or underscores.', help: 'Enter the approved Monnify subaccount code. Positive pass-through charges need recipient routing before a quote can be payable.' }),
       ], 37, 37)],
     note: 'Use the current approved gazetteer state list and Finance-approved costs and recipients. No state, band, price, or recipient is generated in the browser. Changes require independent approval.',
   },

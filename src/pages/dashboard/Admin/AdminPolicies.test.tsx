@@ -20,6 +20,13 @@ const mocks = vi.hoisted(() => ({
   getHistory: vi.fn(),
   prepareRevision: vi.fn(),
   decideRevision: vi.fn(),
+  getGazetteerStates: vi.fn(),
+  gazetteerStatus: vi.fn(),
+  gazetteerNigeriaBaseline: vi.fn(),
+  gazetteerRevisions: vi.fn(),
+  gazetteerPrepare: vi.fn(),
+  gazetteerEntries: vi.fn(),
+  gazetteerDecision: vi.fn(),
 }));
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: mocks.useAuth }));
@@ -37,6 +44,17 @@ vi.mock('../../../services/adminPolicyService', () => ({
     getHistory: mocks.getHistory,
     prepareRevision: mocks.prepareRevision,
     decideRevision: mocks.decideRevision,
+  },
+}));
+vi.mock('../../../services/adminGazetteerService', () => ({
+  adminGazetteerService: {
+    getStates: mocks.getGazetteerStates,
+    getStatus: mocks.gazetteerStatus,
+    getNigeriaBaseline: mocks.gazetteerNigeriaBaseline,
+    getRevisions: mocks.gazetteerRevisions,
+    prepareRevision: mocks.gazetteerPrepare,
+    addEntries: mocks.gazetteerEntries,
+    decideRevision: mocks.gazetteerDecision,
   },
 }));
 const currentPolicy = (key: string, revision = 0, state = 'unconfigured', value: unknown = null) => ({
@@ -73,6 +91,30 @@ const useCompliancePolicyAccess = () => mocks.useAuth.mockReturnValue({
   adminAccess: { isExecutive: false, isInternalAudit: false, readOnly: false, staffDepartments: ['compliance_data_protection'], effectiveDepartments: ['compliance_data_protection'], capabilities: ['policies.read', 'policies.manage'] },
 });
 
+const stateOptions = () => ({
+  bands: [
+    { value: 1, key: 'digitised_registry', label: 'Digitised registry' },
+    { value: 2, key: 'officers_based_in_state', label: 'Officers based in the state' },
+    { value: 3, key: 'travel_required', label: 'Travel required' },
+  ],
+  travelCostModes: [
+    { value: 'none', label: 'No travel charge' },
+    { value: 'flat', label: 'Set travel amount' },
+    { value: 'at_cost', label: 'Confirm travel amount before payment' },
+  ],
+});
+
+const unconfiguredGazetteer = () => ({
+  state: 'unconfigured', approved: false, revision: 0, expectedCount: 37, actualCount: 0,
+  reasonCode: 'STATE_LIST_UNCONFIGURED', states: [], policyOptions: stateOptions(),
+});
+
+const readyGazetteer = () => ({
+  state: 'ready', approved: true, revision: 4, expectedCount: 37, actualCount: 37, reasonCode: null,
+  states: Array.from({ length: 37 }, (_, index) => ({ stateId: (index + 1).toString(16).padStart(24, '0'), name: `State ${String(index + 1).padStart(2, '0')}` })),
+  policyOptions: stateOptions(),
+});
+
 describe('AdminPolicies', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -83,6 +125,18 @@ describe('AdminPolicies', () => {
     });
     mocks.getPolicy.mockImplementation(async (key: string) => currentPolicy(key));
     mocks.getHistory.mockResolvedValue({ revisions: [], nextCursor: null });
+    mocks.getGazetteerStates.mockResolvedValue(unconfiguredGazetteer());
+    mocks.gazetteerStatus.mockResolvedValue({ state: 'unconfigured', revision: 0, activeDataset: null });
+    mocks.gazetteerNigeriaBaseline.mockResolvedValue({
+      state: 'candidate', approved: false, sourceKind: 'official_dataset', sourceReference: 'Complete Nigeria location candidate source.',
+      sourceAttribution: { dataset: 'Nigeria location candidate', datasetDate: '2026-06-01', datasetUrl: 'https://example.test/dataset', license: 'CC BY 4.0', lineage: 'Source lineage', constitutionalReference: 'Constitution First Schedule', classificationNote: 'FCT Area Councils use the existing LGA selector level.' },
+      expectedCounts: { states: 37, constitutionalLocalGovernmentAreas: 768, fctAreaCouncils: 6, lgaSelectorEntries: 774, totalEntries: 811 },
+      actualCounts: { states: 0, constitutionalLocalGovernmentAreas: 0, fctAreaCouncils: 0, lgaSelectorEntries: 0, totalEntries: 0 }, entries: [],
+    });
+    mocks.gazetteerRevisions.mockResolvedValue({ revisions: [], nextCursor: null, current: { state: 'unconfigured', revision: 0, activeDataset: null } });
+    mocks.gazetteerPrepare.mockResolvedValue({ revision: { id: 'gazetteer-revision', state: 'draft', rowCount: 0 } });
+    mocks.gazetteerEntries.mockResolvedValue({ revisionId: 'gazetteer-revision', added: 37, idempotent: false, rowCount: 37 });
+    mocks.gazetteerDecision.mockResolvedValue({ revision: { id: 'gazetteer-revision', state: 'approved', rowCount: 37 } });
     mocks.begin.mockResolvedValue(true);
     mocks.getError.mockReturnValue(null);
     mocks.getErrorCode.mockReturnValue(null);
@@ -202,41 +256,91 @@ describe('AdminPolicies', () => {
     expect(screen.queryByText(/minor units/i)).not.toBeInTheDocument();
   });
 
-  it('keeps title state bands read-only when the authorized complete state list is unavailable', async () => {
-    const privateStateId = '0123456789abcdef01234567';
-    const stateBandValue = {
-      gazetteerRevision: 7,
-      effectiveFrom: '2026-12-01T00:00:00.000Z',
-      states: Array.from({ length: 37 }, (_, index) => ({
-        stateId: index === 0 ? privateStateId : (index + 1).toString(16).padStart(24, '0'),
-        band: 1,
-        registrySearchCostMinor: 25000,
-        registrySearchReference: 'approved registry reference',
-        travelCostMode: 'none',
-        travelCostMinor: null,
-        travelCostReference: null,
-      })),
-    };
-    mocks.getPolicy.mockImplementation(async (key: string) => key === 'title_verification_state_bands'
-      ? currentPolicy(key, 2, 'configured', stateBandValue)
-      : currentPolicy(key));
-
+  it('blocks title pricing until the full approved location dataset has all 37 states', async () => {
     render(<AdminPolicies />);
     await openPolicy('title_verification_state_bands', 'Title-verification state bands');
     const policy = screen.getByRole('region', { name: 'Title-verification state bands' });
-
-    const activeRevision = within(policy).getByText('Unavailable');
-    expect(activeRevision.parentElement).toHaveTextContent('Active approved state-list revision');
-    expect(within(policy).getByRole('heading', { name: 'State choices are unavailable' })).toBeInTheDocument();
-    expect(within(policy).getByText(/all 37 state names with their matching IDs/i)).toBeInTheDocument();
-    expect(within(policy).getByText(/Digitised registry/)).toBeInTheDocument();
-    expect(within(policy).getByText(/Officers based in the state/)).toBeInTheDocument();
-    expect(within(policy).getByText(/Travel required/)).toBeInTheDocument();
-    expect(within(policy).getByText(/cannot validate recipient codes safely/i)).toBeInTheDocument();
-    expect(within(policy).queryByRole('textbox', { name: /State name/i })).not.toBeInTheDocument();
-    expect(within(policy).queryByText(privateStateId)).not.toBeInTheDocument();
-    expect(within(policy).queryByRole('button', { name: 'Submit policy change' })).not.toBeInTheDocument();
+    expect(await within(policy).findByText(/approved Nigeria location dataset is not set up/i)).toBeInTheDocument();
+    expect(within(policy).getByRole('button', { name: 'Review Nigeria location dataset' })).toBeInTheDocument();
+    expect(within(policy).queryAllByRole('combobox').filter((element) => element.tagName === 'INPUT')).toHaveLength(0);
+    expect(within(policy).getByRole('button', { name: 'Submit policy change' })).toBeDisabled();
+    expect(mocks.getGazetteerStates).toHaveBeenCalled();
   });
+
+  it('presents one Nigeria location dataset workflow instead of a separate state-list setup', async () => {
+    render(<AdminPolicies />);
+    expect(screen.queryByText('State list for title-verification costs')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Review Nigeria location dataset' }));
+    expect(await screen.findByRole('heading', { name: 'Nigeria location dataset' })).toBeInTheDocument();
+    await waitFor(() => expect(mocks.gazetteerNigeriaBaseline).toHaveBeenCalled());
+    expect(screen.getByText(/Nigeria location candidate/)).toBeInTheDocument();
+    expect(screen.getByText('The candidate does not contain all 811 entries.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Upload batch 1 of 9' })).not.toBeInTheDocument();
+  });
+
+  it('builds one immutable state row per approved state without showing or asking for IDs', async () => {
+    mocks.getGazetteerStates.mockResolvedValue(readyGazetteer());
+    render(<AdminPolicies />);
+    await openPolicy('title_verification_state_bands', 'Title-verification state bands');
+    const policy = screen.getByRole('region', { name: 'Title-verification state bands' });
+    const table = await within(policy).findByRole('region', { name: 'State pricing table' });
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(37);
+    expect(within(table).getByText('State 01')).toBeInTheDocument();
+    expect(within(table).queryByText('000000000000000000000001')).not.toBeInTheDocument();
+    const bandSelectors = within(table).getAllByLabelText(/State \d+ band/) as HTMLSelectElement[];
+    expect(bandSelectors).toHaveLength(37);
+    expect(bandSelectors.every((selector) => selector.value === '')).toBe(true);
+    expect([...bandSelectors[0].options].map((option) => option.textContent)).toEqual([
+      'Choose',
+      '1 — Digitised registry',
+      '2 — Officers based in the state',
+      '3 — Travel required',
+    ]);
+  }, 15000);
+
+  it('uses the returned travel choices and shows only fields allowed by the selected mode', async () => {
+    mocks.getGazetteerStates.mockResolvedValue(readyGazetteer());
+    render(<AdminPolicies />);
+    await openPolicy('title_verification_state_bands', 'Title-verification state bands');
+    const policy = screen.getByRole('region', { name: 'Title-verification state bands' });
+    const mode = await within(policy).findByLabelText('State 01 travel cost mode');
+    expect([...((mode as HTMLSelectElement).options)].map((option) => option.value)).toEqual(['', 'none', 'flat', 'at_cost']);
+    expect([...((mode as HTMLSelectElement).options)].map((option) => option.textContent)).toEqual([
+      'Choose', 'No travel charge', 'Set travel amount', 'Confirm travel amount before payment',
+    ]);
+    fireEvent.change(mode, { target: { value: 'none' } });
+    expect(within(policy).queryByLabelText('State 01 travel amount in whole naira')).not.toBeInTheDocument();
+    expect(within(policy).queryByLabelText('State 01 travel reference')).not.toBeInTheDocument();
+    fireEvent.change(within(policy).getByLabelText('State 01 travel cost mode'), { target: { value: 'at_cost' } });
+    expect(within(policy).getByText(/quote cannot be paid until the actual travel amount is known/i)).toBeInTheDocument();
+    expect(within(policy).queryByLabelText('State 01 travel amount in whole naira')).not.toBeInTheDocument();
+    expect(within(policy).getByLabelText('State 01 travel reference')).toBeInTheDocument();
+    fireEvent.change(within(policy).getByLabelText('State 01 travel cost mode'), { target: { value: 'flat' } });
+    expect(within(policy).getByLabelText('State 01 travel amount in whole naira')).toBeInTheDocument();
+    expect(within(policy).getByLabelText('State 01 travel reference')).toBeInTheDocument();
+  }, 15000);
+
+  it('copies entered values only to the selected states and preserves each state choice', async () => {
+    mocks.getGazetteerStates.mockResolvedValue(readyGazetteer());
+    render(<AdminPolicies />);
+    await openPolicy('title_verification_state_bands', 'Title-verification state bands');
+    const policy = screen.getByRole('region', { name: 'Title-verification state bands' });
+    const table = await within(policy).findByRole('region', { name: 'State pricing table' });
+    await userEvent.selectOptions(within(table).getByLabelText('State 01 band'), '2');
+    await userEvent.type(within(table).getByLabelText('State 01 registry search cost in whole naira'), '1500');
+    await userEvent.type(within(table).getByLabelText('State 01 registry reference'), 'Finance approved reference');
+    await userEvent.selectOptions(within(table).getByLabelText('State 01 travel cost mode'), 'none');
+    await userEvent.selectOptions(within(table).getByLabelText('Copy values from'), '000000000000000000000001');
+    await userEvent.click(within(table).getByLabelText('Select State 02 to receive copied values'));
+    await userEvent.click(within(table).getByLabelText('Select State 03 to receive copied values'));
+    await userEvent.click(within(table).getByRole('button', { name: 'Copy values to 2 selected states' }));
+
+    expect(within(table).getByLabelText('State 02 band')).toHaveValue('2');
+    expect(within(table).getByLabelText('State 02 registry search cost in whole naira')).toHaveValue(1500);
+    expect(within(table).getByLabelText('State 03 registry reference')).toHaveValue('Finance approved reference');
+    expect(within(table).getByLabelText('State 02 travel cost mode')).toHaveValue('none');
+    expect(within(table).queryByText('000000000000000000000002')).not.toBeInTheDocument();
+  }, 15000);
 
   it('shows the current company schema and separately explains deferred expiry reminders', async () => {
     render(<AdminPolicies />);

@@ -38,6 +38,21 @@ describe('useBoundStepUp', () => {
     }))).toContain('Support reference: support-ref-2');
   });
 
+  it('exposes the stable error code and support reference from a failed challenge request', async () => {
+    vi.mocked(stepUpService.start).mockRejectedValueOnce(new ApiRequestError('Set up two-step verification to continue.', {
+      status: 403,
+      code: 'AUTH_FACTOR_REQUIRED',
+      requestId: 'factor-support-1',
+    }));
+    const { result } = renderHook(() => useBoundStepUp<void>());
+    await act(async () => {
+      expect(await result.current.begin({ method: 'POST', path: '/api/admin/gazetteer/revisions/revision-1/decision', body: { decision: 'approved', reason: 'Reviewed.' }, label: 'Approve location list', execute: vi.fn() })).toBe(false);
+    });
+    expect(result.current.getErrorCode()).toBe('AUTH_FACTOR_REQUIRED');
+    expect(result.current.getErrorRequestId()).toBe('factor-support-1');
+    expect(result.current.challenge).toBeNull();
+  });
+
   it('sends the exact frozen JSON body to initiation and the protected action after TOTP', async () => {
     const execute = vi.fn(async (challengeId: string, body: { expectedVersion: number; publicationAction: string }) => ({ challengeId, body }));
     const { result } = renderHook(() => useBoundStepUp<{ challengeId: string; body: { expectedVersion: number; publicationAction: string } }>());
@@ -69,8 +84,8 @@ describe('useBoundStepUp', () => {
     const { result } = renderHook(() => useBoundStepUp<void>());
     await act(async () => { expect(await result.current.begin({ method: 'POST', path: '/api/cart/checkout/initialize', body: {}, label: 'Checkout', execute })).toBe(false); });
     expect(result.current.challenge).toBeNull();
-    expect(result.current.error).toContain('expired challenge');
-    expect(await result.current.complete('123456')).toEqual({ ok: false, error: 'The server returned an expired challenge. Start the action again.' });
+    expect(result.current.error).toContain('security confirmation expired');
+    expect(await result.current.complete('123456')).toMatchObject({ ok: false, error: 'Your security confirmation expired. Start the action again.' });
     expect(stepUpService.verify).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
   });
@@ -80,12 +95,30 @@ describe('useBoundStepUp', () => {
     const execute = vi.fn(async () => 'submitted');
     const { result } = renderHook(() => useBoundStepUp<string>());
     await act(async () => { await result.current.begin({ method: 'POST', path: '/api/cart/checkout/initialize', body: {}, label: 'Checkout', execute }); });
-    await act(async () => { expect(await result.current.complete('111111')).toEqual({ ok: false, error: 'That authenticator code was not accepted. Enter the current code and try again.', code: 'AUTH_FACTOR_CODE_INVALID' }); });
+    await act(async () => { expect(await result.current.complete('111111')).toMatchObject({ ok: false, error: 'That authenticator code was not accepted. Enter the current code and try again.', code: 'AUTH_FACTOR_CODE_INVALID' }); });
     expect(execute).not.toHaveBeenCalled();
     expect(result.current.challenge?.challengeId).toBe('challenge-1');
     expect(result.current.error).toContain('authenticator code was not accepted');
     await act(async () => { expect(await result.current.complete('222222')).toEqual({ ok: true, value: 'submitted' }); });
     expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the server retry window when authenticator verification is rate limited', async () => {
+    vi.mocked(stepUpService.verify).mockRejectedValueOnce(new ApiRequestError('Try again later.', {
+      status: 403,
+      code: 'AUTH_FACTOR_RATE_LIMITED',
+      retryAfter: '45',
+      requestId: 'factor-support-2',
+    }));
+    const execute = vi.fn(async () => 'submitted');
+    const { result } = renderHook(() => useBoundStepUp<string>());
+    await act(async () => { await result.current.begin({ method: 'POST', path: '/api/admin/gazetteer/revisions/revision-1/decision', body: { decision: 'approved' }, label: 'Approve location list', execute }); });
+    await act(async () => {
+      expect(await result.current.complete('123456')).toMatchObject({ ok: false, code: 'AUTH_FACTOR_RATE_LIMITED', retryAfter: '45' });
+    });
+    expect(result.current.errorRequestId).toBe('factor-support-2');
+    expect(result.current.challenge?.challengeId).toBe('challenge-1');
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it('invalidates a pending challenge when the signed-in session changes', async () => {

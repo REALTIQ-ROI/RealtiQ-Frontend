@@ -7,11 +7,12 @@ interface StepUpDialogProps {
   challenge: BoundStepUpChallenge | null;
   busy: boolean;
   error: string | null;
+  retryAfterSeconds?: number;
   onCancel: () => void;
   onSubmit: (code: string) => Promise<boolean>;
 }
 
-const StepUpChallengeForm = ({ challenge, busy, error, onCancel, onSubmit }: StepUpDialogProps & { challenge: BoundStepUpChallenge }) => {
+const StepUpChallengeForm = ({ challenge, busy, error, retryAfterSeconds = 0, onCancel, onSubmit }: StepUpDialogProps & { challenge: BoundStepUpChallenge }) => {
   const [code, setCode] = useState('');
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -37,10 +38,11 @@ const StepUpChallengeForm = ({ challenge, busy, error, onCancel, onSubmit }: Ste
         <label className="block text-sm font-bold" htmlFor="step-up-code">6-digit code from your authenticator app</label>
         <input id="step-up-code" aria-label="6-digit code from your authenticator app" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} className="w-full rounded-lg border border-outline-variant/30 px-4 py-3 text-lg tracking-[0.3em] outline-none focus:ring-2 focus:ring-primary/20" placeholder="000000" />
         {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
+        {retryAfterSeconds > 0 ? <p role="status" className="text-sm text-secondary">Wait {retryAfterSeconds} seconds before trying another code.</p> : null}
         {secondsLeft === 0 ? <p role="alert" className="text-sm text-error">This confirmation has expired. Close this window and start the action again.</p> : null}
         <div className="flex flex-wrap justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>
-          <Button type="submit" loading={busy} loadingLabel="Checking…" disabled={busy || code.length !== 6 || secondsLeft === null || secondsLeft === 0}>Confirm and continue</Button>
+          <Button type="submit" loading={busy} loadingLabel="Checking…" disabled={busy || retryAfterSeconds > 0 || code.length !== 6 || secondsLeft === null || secondsLeft === 0}>Confirm and continue</Button>
         </div>
       </form>
     </section>
