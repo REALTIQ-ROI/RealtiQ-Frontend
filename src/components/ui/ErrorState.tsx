@@ -26,7 +26,9 @@ const ErrorState = ({ message, onRetry }: ErrorStateProps) => {
       } : {}),
     });
 
-    return () => toast.dismiss(notificationId);
+    return () => {
+      toast.dismiss(notificationId);
+    };
   }, [message, hasRetry]);
 
   return null;
