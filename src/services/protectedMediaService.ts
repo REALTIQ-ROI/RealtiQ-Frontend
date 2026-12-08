@@ -7,7 +7,7 @@ export interface ProtectedMediaReadinessItem { state: string; reasonCode?: strin
 export interface ProtectedMediaReadiness {
   policy?: { state: string; reasonCode?: string | null };
   collection?: { state: string; reasonCode?: string | null; runtimeVerified?: boolean };
-  privateStorage?: { state: string; reasonCode?: string | null };
+  privateStorage?: { state: string; reasonCode?: string | null; provider?: string | null; runtimeVerified?: boolean };
   privateEnvelope?: { state: string; reasonCode?: string | null };
   videoRenderer?: { state: string; reasonCode?: string | null };
   supportedCurrencies?: string[];

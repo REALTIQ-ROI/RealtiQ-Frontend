@@ -50,7 +50,12 @@ export interface DocumentManagerReadiness {
   qrSigning: { state: 'configured' | 'unavailable' | string; reasonCode?: string | null };
   verificationOrigin: { state: 'configured' | 'unavailable' | string; reasonCode?: string | null };
   privateEnvelope: { state: 'configured' | 'unavailable' | string; reasonCode?: string | null };
-  privateStorage: { state: 'configured' | 'unavailable' | string; reasonCode?: string | null };
+  privateStorage: {
+    state: 'configured' | 'unavailable' | string;
+    reasonCode?: string | null;
+    provider?: string | null;
+    runtimeVerified?: boolean;
+  };
   maxIssuedBytes?: number;
   issuance: { state: 'ready' | 'unavailable' | string; usableNow: boolean; reasonCodes?: string[] };
 }
@@ -88,7 +93,12 @@ export const documentManagerService = {
         qrSigning: { state: data.qrSigning.state, reasonCode: data.qrSigning.reasonCode ?? null },
         verificationOrigin: { state: data.verificationOrigin.state, reasonCode: data.verificationOrigin.reasonCode ?? null },
         privateEnvelope: { state: data.privateEnvelope.state, reasonCode: data.privateEnvelope.reasonCode ?? null },
-        privateStorage: { state: data.privateStorage.state, reasonCode: data.privateStorage.reasonCode ?? null },
+        privateStorage: {
+          state: data.privateStorage.state,
+          reasonCode: data.privateStorage.reasonCode ?? null,
+          provider: data.privateStorage.provider ?? null,
+          runtimeVerified: data.privateStorage.runtimeVerified ?? null,
+        },
       });
     }
     return data;
