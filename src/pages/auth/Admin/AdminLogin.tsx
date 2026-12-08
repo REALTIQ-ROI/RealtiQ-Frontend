@@ -4,6 +4,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import LoginSecondFactorForm from '../../../components/auth/LoginSecondFactorForm';
 import { ApiRequestError } from '../../../lib/axios';
 import { authService, isInitialStaffPasswordChangeRequired } from '../../../services/authService';
+import { apiErrorMessage } from '../../../utils/apiErrorMessage';
 
 const AdminLogin = () => {
   const navigate = useNavigate();
@@ -34,8 +35,7 @@ const AdminLogin = () => {
         setInvitationExpired(false);
         return;
       }
-      const message = err instanceof Error ? err.message : 'Unable to login. Please check your details.';
-      setError(message);
+      setError(apiErrorMessage(err, 'We could not sign you in. Check your details and try again.'));
     }
   };
 
@@ -48,7 +48,7 @@ const AdminLogin = () => {
     }
     const utf8Bytes = new TextEncoder().encode(newPassword).length;
     if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/\d/.test(newPassword) || utf8Bytes > 72) {
-      setError('Use at least 8 characters, one uppercase letter and one number. Passwords may contain at most 72 UTF-8 bytes.');
+      setError('Use 8 or more characters, including an uppercase letter and a number. Keep the password under 72 bytes.');
       return;
     }
     setInvitationBusy(true);
@@ -64,14 +64,14 @@ const AdminLogin = () => {
       setInvitationSetup(null);
       setNewPassword('');
       setConfirmPassword('');
-      setInvitationNotice('Password activated. Sign in with your new password. No session was created by password setup.');
+      setInvitationNotice('Your new password is ready. Sign in with it to continue.');
     } catch (raw) {
       const code = raw instanceof ApiRequestError ? raw.code : undefined;
       if (code === 'AUTH_STAFF_INVITATION_EXPIRED') {
         setInvitationExpired(true);
         setError('This invitation has expired. Contact an Executive and ask them to resend it.');
       } else {
-        setError(raw instanceof Error ? raw.message : 'Password setup could not be completed. Try again or contact an Executive.');
+        setError(apiErrorMessage(raw, 'We could not set your password. Please try again or contact an Executive.'));
       }
     } finally {
       setInvitationBusy(false);

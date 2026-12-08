@@ -221,7 +221,7 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
       } catch (raw) {
         if (raw instanceof ApiRequestError && raw.code === 'CONFLICT_COMPARE_VERSION') {
           await refreshAccount();
-          throw new Error(`Your saved comparison changed elsewhere. The latest set has been refreshed; review it before trying again.${raw.requestId ? ` Support reference: ${raw.requestId}.` : ''}`);
+          throw new Error('Your saved comparison changed elsewhere. The latest set has been refreshed; review it before trying again.');
         }
         throw asError(raw, 'Unable to save this comparison.');
       }

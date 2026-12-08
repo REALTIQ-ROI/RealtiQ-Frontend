@@ -62,9 +62,35 @@ export interface DocumentManagerPage<T> {
 
 const noStore = { headers: { 'Cache-Control': 'no-store' } };
 
+const responseRequestId = (headers: unknown): string | undefined => {
+  if (!headers || typeof headers !== 'object') return undefined;
+  const values = headers as { get?: (name: string) => unknown; [key: string]: unknown };
+  const value = typeof values.get === 'function'
+    ? values.get('x-request-id')
+    : values['x-request-id'] ?? values['X-Request-ID'];
+  return typeof value === 'string' && value.trim() ? value : undefined;
+};
+
 export const documentManagerService = {
   async getReadiness(): Promise<DocumentManagerReadiness> {
-    const { data } = await api.get<DocumentManagerReadiness>('/document-manager/readiness', noStore);
+    const response = await api.get<DocumentManagerReadiness>('/document-manager/readiness', noStore);
+    const { data } = response;
+    if (!data.issuance.usableNow) {
+      console.warn('[DocumentManager] Document issuing is unavailable', {
+        endpoint: '/api/document-manager/readiness',
+        status: response.status,
+        occurredAt: new Date().toISOString(),
+        requestId: responseRequestId(response.headers),
+        issuanceState: data.issuance.state,
+        reasonCodes: data.issuance.reasonCodes ?? [],
+        authorityState: data.authority.state,
+        signatoryState: data.authority.signatory?.state ?? null,
+        qrSigning: { state: data.qrSigning.state, reasonCode: data.qrSigning.reasonCode ?? null },
+        verificationOrigin: { state: data.verificationOrigin.state, reasonCode: data.verificationOrigin.reasonCode ?? null },
+        privateEnvelope: { state: data.privateEnvelope.state, reasonCode: data.privateEnvelope.reasonCode ?? null },
+        privateStorage: { state: data.privateStorage.state, reasonCode: data.privateStorage.reasonCode ?? null },
+      });
+    }
     return data;
   },
   async listTemplates(params: { state?: 'active' | 'archived'; limit?: number; after?: string } = {}): Promise<DocumentManagerPage<DocumentTemplateDto>> {

@@ -72,12 +72,13 @@ describe('API profile context', () => {
 });
 
 describe('unexpected step-up mismatch messaging', () => {
-  it('surfaces a request ID without suggesting automatic retry', () => {
+  it('keeps request IDs out of user-facing step-up messages', () => {
     const error = new ApiRequestError('Step-up required.', { status: 403, code: 'AUTH_STEP_UP_REQUIRED', requestId: 'req-123' });
     const message = unexpectedStepUpRequiredMessage(error, 'Saving the draft');
-    expect(message).toContain('was not retried');
-    expect(message).toContain('deployment or API-contract mismatch');
-    expect(message).toContain('Request ID: req-123');
+    expect(message).toContain('Refresh the page and try again');
+    expect(message).not.toContain('req-123');
+    expect(error.requestId).toBe('req-123');
+    expect(message).not.toContain('API-contract');
     expect(unexpectedStepUpRequiredMessage(new ApiRequestError('Forbidden.', { status: 403, code: 'PERMISSION_REQUIRED' }), 'Saving the draft')).toBeNull();
   });
 });
@@ -116,7 +117,7 @@ describe('API error normalization', () => {
   it('keeps the server message and code while providing safe conflict recovery when a message is absent', () => {
     const conflict = normalizeApiError(responseError(409, { code: 'CONFLICT_PROJECT_VERSION' }));
     expect(conflict).toMatchObject({
-      message: expect.stringMatching(/server state changed.*refresh/i),
+      message: 'Some information is already in use or has changed. Review the details and try again.',
       status: 409,
       code: 'CONFLICT_PROJECT_VERSION',
     });
@@ -157,14 +158,14 @@ describe('API error normalization', () => {
     const normalized = normalizeApiError(responseError(429, { code: 'AUTH_FACTOR_RATE_LIMITED' }, { 'retry-after': '30' }));
     expect(normalized).toMatchObject({ status: 429, code: 'AUTH_FACTOR_RATE_LIMITED', retryAfter: '30' });
     expect(normalized.message).toContain('Wait at least 30 seconds');
-    expect(normalized.message).toMatch(/check operation status before resubmitting/i);
+    expect(normalized.message).toContain('Too many attempts. Please wait before trying again.');
     expect(retryAfterDelayMs((normalized as ApiRequestError).retryAfter, 0)).toBe(30_000);
     expect(retryAfterDelayMs('Thu, 01 Jan 1970 00:00:10 GMT', 0)).toBe(10_000);
   });
 
   it('does not recommend blind resubmission for temporary service outages', () => {
     const unavailable = normalizeApiError(responseError(503, { code: 'FEATURE_PROVIDER_UNAVAILABLE' }));
-    expect(unavailable.message).toMatch(/check operation status before submitting again/i);
+    expect(unavailable.message).toBe('We could not confirm whether this action was completed. Check its latest status before trying again.');
   });
 
   it('preserves the gazetteer configuration code for the suggestion UI', () => {
@@ -207,6 +208,6 @@ describe('API error normalization', () => {
     expect(normalizeApiError(cancelled)).toBe(cancelled);
 
     const timedOut = Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }) as AxiosError<unknown>;
-    expect(normalizeApiError(timedOut).message).toMatch(/check the latest server status.*may have been processed/i);
+    expect(normalizeApiError(timedOut).message).toMatch(/check its latest status.*may already have gone through/i);
   });
 });

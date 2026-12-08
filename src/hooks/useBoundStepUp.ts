@@ -50,7 +50,7 @@ export const stepUpErrorMessage = (error: unknown): string => {
     case 'AUTH_CHALLENGE_SCOPE_INVALID': message = 'We could not confirm this action. Refresh the page and try again.'; break;
     default: return apiErrorMessage(error, 'This action could not be completed.');
   }
-  return error.requestId ? `${message} Support reference: ${error.requestId}.` : message;
+  return message;
 };
 
 export const useBoundStepUp = <T,>() => {

@@ -366,8 +366,8 @@ describe('Nigeria gazetteer candidate setup', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Set up an authenticator' })).toBeInTheDocument();
     expect(screen.getByText(/Your location-list draft is saved\. Approval has not been submitted/)).toBeInTheDocument();
-    await user.click(screen.getByText('Support details'));
-    expect(screen.getByText('Reference: factor-ref-1')).toBeInTheDocument();
+    expect(screen.queryByText('Support details')).not.toBeInTheDocument();
+    expect(screen.queryByText('Reference: factor-ref-1')).not.toBeInTheDocument();
     expect(mocks.decideRevision).not.toHaveBeenCalled();
     expect(mocks.complete).not.toHaveBeenCalled();
 

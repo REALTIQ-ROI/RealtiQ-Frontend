@@ -1,4 +1,5 @@
-﻿import Button from './Button';
+import { useEffect, useRef } from 'react';
+import { toast } from 'sonner';
 
 interface ErrorStateProps {
   message: string;
@@ -6,16 +7,29 @@ interface ErrorStateProps {
 }
 
 const ErrorState = ({ message, onRetry }: ErrorStateProps) => {
-  return (
-    <div className="py-10 text-center">
-      <p className="text-error mb-4">{message}</p>
-      {onRetry ? (
-        <Button variant="secondary" onClick={onRetry}>
-          Retry
-        </Button>
-      ) : null}
-    </div>
-  );
+  const retryRef = useRef(onRetry);
+  retryRef.current = onRetry;
+  const hasRetry = Boolean(onRetry);
+
+  useEffect(() => {
+    let notificationId: string | number;
+    notificationId = toast.error(message, {
+      duration: hasRetry ? 10_000 : 6_000,
+      ...(hasRetry ? {
+        action: {
+          label: 'Retry',
+          onClick: () => {
+            toast.dismiss(notificationId);
+            retryRef.current?.();
+          },
+        },
+      } : {}),
+    });
+
+    return () => toast.dismiss(notificationId);
+  }, [message, hasRetry]);
+
+  return null;
 };
 
 export default ErrorState;

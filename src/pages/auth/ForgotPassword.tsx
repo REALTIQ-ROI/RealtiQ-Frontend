@@ -4,6 +4,8 @@ import AuthLayout from '../../components/layout/AuthLayout';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import { authService, type RecoveryRole } from '../../services/authService';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
+import { userFacingMessage } from '../../lib/userFacingMessage';
 
 const COOLDOWN_SECONDS = 60;
 
@@ -46,10 +48,10 @@ const ForgotPassword = () => {
     setIsLoading(true);
     try {
       const response = await authService.forgotPassword({ email: trimmedEmail, role });
-      setSuccess(response.message || 'If this account exists, password reset instructions have been sent.');
+      setSuccess(userFacingMessage(response.message, { fallback: 'If this account exists, password reset instructions have been sent.' }));
       setCooldown(COOLDOWN_SECONDS);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send reset instructions. Please try again.');
+      setError(apiErrorMessage(err, 'We could not send the reset instructions. Please try again.'));
     } finally {
       setIsLoading(false);
     }

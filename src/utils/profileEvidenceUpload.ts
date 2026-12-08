@@ -1,6 +1,7 @@
 import type { ProfileEvidenceContract } from '../services/verificationCaseService';
 import { internationalIdentityUnavailable } from './individualKycEvidence';
 import { ApiRequestError } from '../lib/axios';
+import { removeSupportReference } from '../lib/userFacingMessage';
 
 export const HARD_EVIDENCE_UPLOAD_LIMIT = 50 * 1024 * 1024;
 export const MAX_EVIDENCE_UPLOAD_TEXT_FIELDS = 6;
@@ -10,11 +11,6 @@ const processingEvidenceStates = new Set(['migration_pending', 'awaiting_upload'
 export const isProfileEvidenceProcessing = (state: string): boolean => processingEvidenceStates.has(state);
 export const isProfileEvidenceAvailable = (state: string): boolean => state === 'available';
 export const profileEvidenceUploadLimitBytes = (contract: ProfileEvidenceContract): number => Math.min(contract.maxBytes, HARD_EVIDENCE_UPLOAD_LIMIT);
-
-export const withEvidenceSupportReference = (message: string, error: unknown): string => {
-  const requestId = error instanceof ApiRequestError ? error.requestId : undefined;
-  return requestId ? `${message} Support reference: ${requestId}.` : message;
-};
 
 export const formatEvidenceFileSize = (bytes: number): string => bytes >= 1024 * 1024
   ? `${Number((bytes / (1024 * 1024)).toFixed(2))} MiB`
@@ -50,7 +46,7 @@ export const formatEvidenceUploadError = (error: unknown, contract?: ProfileEvid
     default:
       message = error instanceof Error ? error.message : 'The upload could not be completed. Retry or contact support.';
   }
-  return withEvidenceSupportReference(message, error);
+  return removeSupportReference(message);
 };
 
 export interface BoundEvidenceMetadata {

@@ -31,15 +31,14 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 
 const apiMessage = (raw: unknown, context: 'queue' | 'detail' | 'decision') => {
   if (!(raw instanceof ApiRequestError)) return raw instanceof Error ? raw.message : `Unable to load the retention ${context}.`;
-  const request = raw.requestId ? ` Support reference: ${raw.requestId}.` : '';
-  if (raw.status === 401) return `Your Admin session expired. Sign in again before continuing.${request}`;
-  if (raw.status === 403) return `This retention review is restricted to authorized Compliance & Data Protection staff. Check your active staff profile and access.${request}`;
+  if (raw.status === 401) return 'Your Admin session expired. Sign in again before continuing.';
+  if (raw.status === 403) return 'This retention review is restricted to authorized Compliance & Data Protection staff. Check your active staff profile and access.';
   if (raw.status === 404) return context === 'detail'
-    ? `This retention suggestion is no longer available. Refresh the review queue.${request}`
-    : `The requested retention resource is no longer available.${request}`;
-  if (raw.status === 409) return `The retention review changed while you were viewing it. The latest details have been loaded. Review them before deciding again.${request}`;
-  if (raw.status === 503) return `The retention service is temporarily unavailable. Try again later.${request}`;
-  return `${raw.message}${request}`;
+    ? 'This retention suggestion is no longer available. Refresh the review queue.'
+    : 'The requested retention resource is no longer available.';
+  if (raw.status === 409) return 'The retention review changed while you were viewing it. The latest details have been loaded. Review them before deciding again.';
+  if (raw.status === 503) return 'The retention service is temporarily unavailable. Try again later.';
+  return raw.message;
 };
 
 const reasonText = (reason: unknown): string => {

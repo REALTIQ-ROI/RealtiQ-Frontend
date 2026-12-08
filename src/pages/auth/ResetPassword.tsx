@@ -4,6 +4,8 @@ import AuthLayout from '../../components/layout/AuthLayout';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import { authService } from '../../services/authService';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
+import { userFacingMessage } from '../../lib/userFacingMessage';
 
 const getPasswordError = (password: string) => {
   if (!password) return 'Enter a new password.';
@@ -22,7 +24,7 @@ const ResetPassword = () => {
   const token = params.token ?? searchParams.get('token') ?? '';
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState<string | null>(token ? null : 'This password reset link is missing a token.');
+  const [error, setError] = useState<string | null>(token ? null : 'This password reset link is incomplete. Request a new link.');
   const [success, setSuccess] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -35,7 +37,7 @@ const ResetPassword = () => {
     setSuccess(null);
 
     if (!token) {
-      setError('This password reset link is missing a token.');
+      setError('This password reset link is incomplete. Request a new link.');
       return;
     }
     if (passwordError) {
@@ -50,10 +52,10 @@ const ResetPassword = () => {
     setIsLoading(true);
     try {
       const response = await authService.resetPassword({ token, password });
-      setSuccess(response.message || 'Password reset successfully. Redirecting to login...');
+      setSuccess(userFacingMessage(response.message, { fallback: 'Your password has been reset. Taking you to sign in…' }));
       window.setTimeout(() => navigate('/login'), 1800);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid or expired reset token.');
+      setError(apiErrorMessage(err, 'This password reset link is invalid or has expired. Request a new link.'));
     } finally {
       setIsLoading(false);
     }

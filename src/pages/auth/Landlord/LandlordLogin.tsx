@@ -7,6 +7,7 @@ import EmailVerificationResend from '../../../components/auth/EmailVerificationR
 import Footer from '../../../components/layout/Footer';
 import { normalizeVerificationEmail } from '../../../lib/emailVerification';
 import { isEmailUnverifiedLoginError } from '../../../services/authService';
+import { apiErrorMessage } from '../../../utils/apiErrorMessage';
 
 const OwnerLogin = () => {
   const navigate = useNavigate();
@@ -44,8 +45,7 @@ const OwnerLogin = () => {
         if (normalizedEmail) setAutoResendKey((current) => current + 1);
         return;
       }
-      const message = err instanceof Error ? err.message : 'Unable to login. Please check your details.';
-      toast.error(message);
+      toast.error(apiErrorMessage(err, 'We could not sign you in. Check your details and try again.'));
     } finally {
       loginSubmissionRef.current = false;
     }
@@ -54,7 +54,7 @@ const OwnerLogin = () => {
   const finishLogin = (user: NonNullable<Awaited<ReturnType<typeof login>>>) => {
       if (user.role !== 'owner') {
         logout();
-        toast.error('You are attempting to log in through the wrong portal');
+        toast.error('This account does not match the Owner sign-in option. Choose the right account type and try again.');
         return;
       }
 

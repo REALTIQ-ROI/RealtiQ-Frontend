@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { mapsConfigService, type MapsConfig } from '../services/mapsConfigService';
 import { hasMapProviderCredential } from '../config/maps';
-import { ApiRequestError } from '../lib/axios';
 
 type MapConfigState =
   | { status: 'loading'; config: null; error: null }
@@ -31,9 +30,8 @@ export const MapConfigProvider = ({ children }: { children: ReactNode }) => {
       const config = await mapsConfigService.get();
       setState({ status: 'ready', config, error: null });
       return config;
-    } catch (error) {
-      const requestId = error instanceof ApiRequestError && error.requestId ? ` Support reference: ${error.requestId}.` : '';
-      setState({ status: 'error', config: null, error: `Map settings could not be loaded. Search results remain available.${requestId}` });
+    } catch {
+      setState({ status: 'error', config: null, error: 'Map settings could not be loaded. Search results remain available.' });
       return null;
     }
   }, []);

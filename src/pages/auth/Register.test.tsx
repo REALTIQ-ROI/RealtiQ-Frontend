@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Register from './Register';
 import { useAuth } from '../../contexts/AuthContext';
+import { toast } from 'sonner';
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 describe('Register organization profile option', () => {
   const register = vi.fn();
@@ -36,7 +38,7 @@ describe('Register organization profile option', () => {
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'StrongPass1!' } });
     fireEvent.change(screen.getByLabelText('Buyer profile type'), { target: { value: 'company' } });
     fireEvent.change(screen.getByLabelText(/Organization name/i), { target: { value: 'Alex Holdings' } });
-    fireEvent.click(screen.getByRole('button', { name: /start curating/i }));
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
 
     await waitFor(() => expect(register).toHaveBeenCalledWith({
       name: 'Alex User',
@@ -54,7 +56,7 @@ describe('Register organization profile option', () => {
     fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: 'Alex User' } });
     fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'Alex@Example.Test' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'StrongPass1!' } });
-    fireEvent.click(screen.getByRole('button', { name: /start curating/i }));
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
 
     const state = await screen.findByTestId('registration-success-state');
     expect(state).toHaveTextContent('"email":"alex@example.test"');
@@ -66,7 +68,7 @@ describe('Register organization profile option', () => {
     fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: 'Alex User' } });
     fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'alex@example.test' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'StrongPass1!' } });
-    fireEvent.click(screen.getByRole('button', { name: /start curating/i }));
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
 
     await waitFor(() => expect(register).toHaveBeenCalledWith({
       name: 'Alex User',
@@ -82,7 +84,7 @@ describe('Register organization profile option', () => {
     fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: 'Ada Example' } });
     fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'ada@example.test' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'StrongPass1!' } });
-    fireEvent.click(screen.getByRole('button', { name: /start curating/i }));
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
 
     await waitFor(() => expect(register).toHaveBeenCalledWith({
       name: 'Ada Example',
@@ -90,5 +92,18 @@ describe('Register organization profile option', () => {
       password: 'StrongPass1!',
       role: 'owner',
     }));
+  });
+
+  it('explains what to do when the email is already registered', async () => {
+    register.mockRejectedValueOnce(new Error('Sign in to the existing identity and add a profile.'));
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: 'Alex User' } });
+    fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'alex@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'StrongPass1!' } });
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      'This email is already linked to a REALTIQ account. Sign in with it, then add another profile if you need one.',
+    ));
   });
 });

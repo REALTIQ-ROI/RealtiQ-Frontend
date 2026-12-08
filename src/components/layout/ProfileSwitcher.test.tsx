@@ -39,11 +39,11 @@ describe('ProfileSwitcher navigation UI', () => {
 
     expect(screen.getByText('Buyer account')).toBeInTheDocument();
     expect(screen.queryByText('staff · individual · active · not_submitted')).not.toBeInTheDocument();
-    expect(screen.getByText('Profiles start private and unverified. Creating one does not grant verification or extra permissions.')).not.toBeVisible();
+    expect(screen.getByText('New profiles start private and unverified. Creating one does not give it extra access.')).not.toBeVisible();
     expect(screen.getByRole('button', { name: 'Create profile' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Create profile' }));
-    expect(screen.getByText('Profiles start private and unverified. Creating one does not grant verification or extra permissions.')).toBeInTheDocument();
+    expect(screen.getByText('New profiles start private and unverified. Creating one does not give it extra access.')).toBeInTheDocument();
     expect(screen.getByLabelText('Profile name')).toBeInTheDocument();
   });
 

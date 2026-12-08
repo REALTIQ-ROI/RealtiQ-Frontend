@@ -4,6 +4,8 @@ import PublicLayout from '../../components/layout/PublicLayout';
 import { PROFESSIONAL_TYPES } from '../../features/proxyNetwork/config';
 import { getNigeriaCities, NIGERIA_STATES } from '../../features/proxyNetwork/nigeriaLocations';
 import { proxyNetworkService } from '../../services/proxyNetworkService';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
+import { userFacingMessage } from '../../lib/userFacingMessage';
 
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const InspectorRegistration = () => {
@@ -81,11 +83,11 @@ const InspectorRegistration = () => {
         serviceAreas: form.serviceAreas.map((v) => v.trim()).filter(Boolean),
         specialties: form.specialties.map((v) => v.trim()).filter(Boolean), profileImage: photo,
       });
-      setSuccess(result.message); setPhoto(undefined);
-    } catch (raw) { setError(raw instanceof Error ? raw.message : 'Registration could not be completed.'); } finally { setPending(false); }
+      setSuccess(userFacingMessage(result.message, { fallback: 'Your account has been created. Check your email to verify it.' })); setPhoto(undefined);
+    } catch (raw) { setError(apiErrorMessage(raw, 'We could not create your account. Please try again.')); } finally { setPending(false); }
   };
-  if (success) return <PublicLayout><main className="mx-auto max-w-lg px-6 py-24 text-center"><div className="auth-form-card p-8 sm:p-10"><h1 className="text-3xl font-black">Check your email</h1><p className="mt-4 text-secondary">{success}</p><p className="mt-3 text-sm text-secondary">After verification, log in through the REALTIQ Partner Portal as an Inspection Partner and submit your KYC documents for review. Registration does not make your profile public.</p><Link to="/login?role=proxy_inspector" className="mt-8 inline-block rounded-lg bg-primary px-5 py-3 font-bold text-on-primary">Inspection Partner login</Link></div></main></PublicLayout>;
-  return <PublicLayout><main className="mx-auto max-w-4xl px-4 py-12 sm:px-8"><div><p className="text-xs font-bold uppercase tracking-widest text-secondary">Inspection Partner registration</p><h1 className="mt-2 text-4xl font-black">Register as an Inspection Partner</h1><p className="mt-3 text-secondary">Create a professional account. Email verification, KYC, and Admin approval are required before your profile can appear publicly.</p></div>
+  if (success) return <PublicLayout><main className="mx-auto max-w-lg px-6 py-24 text-center"><div className="auth-form-card p-8 sm:p-10"><h1 className="text-3xl font-black">Check your email</h1><p className="mt-4 text-secondary">{success}</p><p className="mt-3 text-sm text-secondary">After verifying your email, sign in as an Inspection Partner and submit your identity and professional documents for review. Your profile will not appear publicly until it is approved.</p><Link to="/login?role=proxy_inspector" className="mt-8 inline-block rounded-lg bg-primary px-5 py-3 font-bold text-on-primary">Inspection Partner login</Link></div></main></PublicLayout>;
+  return <PublicLayout><main className="mx-auto max-w-4xl px-4 py-12 sm:px-8"><div><p className="text-xs font-bold uppercase tracking-widest text-secondary">Inspection Partner registration</p><h1 className="mt-2 text-4xl font-black">Register as an Inspection Partner</h1><p className="mt-3 text-secondary">Create a professional account. You’ll need to verify your email, complete identity checks, and receive REALTIQ approval before your profile can appear publicly.</p></div>
     <form onSubmit={(e) => void submit(e)} className="auth-form-card mt-8 space-y-8 p-6 sm:p-10">
       <fieldset className="grid gap-4 sm:grid-cols-2"><legend className="mb-4 text-xl font-bold">Account</legend>
         {([['name','Full name','text'],['email','Email','email']] as const).map(([key,label,type]) => <label key={key} className="text-sm font-bold">{label}<input required type={type} value={form[key]} onChange={(e) => set(key, e.target.value)} className="mt-2 w-full rounded-lg bg-surface-container-low px-4 py-3 font-normal" /></label>)}
@@ -114,7 +116,7 @@ const InspectorRegistration = () => {
         })}
       </fieldset>
       <label className="block text-sm font-bold">Profile photo (optional, JPEG/PNG/WebP, max 10 MB)<input type="file" accept=".jpg,.jpeg,.png,.webp" onChange={(e) => setPhoto(e.target.files?.[0])} className="mt-2 block w-full rounded-lg bg-surface-container-low p-3" /></label>{preview ? <img src={preview} alt="Selected profile preview" className="h-24 w-24 rounded-full object-cover" /> : null}
-      <label className="flex gap-3 text-sm"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /><span>I understand that Inspection Partners are independent third parties, not REALTIQ employees, and that approval depends on email verification, KYC, and Admin review.</span></label>
+      <label className="flex gap-3 text-sm"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /><span>I understand that Inspection Partners are independent third parties, not REALTIQ employees, and that approval depends on email verification, identity checks, and REALTIQ review.</span></label>
       {error ? <div role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-800">{error}</div> : null}
       <button disabled={pending} className="rounded-lg bg-primary px-6 py-3 font-bold text-on-primary disabled:opacity-50">{pending ? 'Submitting…' : 'Create professional account'}</button>
     </form>

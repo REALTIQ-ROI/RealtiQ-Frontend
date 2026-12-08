@@ -493,7 +493,7 @@ describe('landlord profile verification loading', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(expected);
-    expect(alert).toHaveTextContent('Support reference: evidence-request-1');
+    expect(alert).not.toHaveTextContent('evidence-request-1');
     expect(alert).not.toHaveTextContent('Raw multipart parser internals');
   }, 15000);
 

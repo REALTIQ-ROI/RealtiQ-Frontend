@@ -172,16 +172,9 @@ const PolicyValueDisplay = ({ value }: { value: AdminPolicyJsonValue | null }) =
 };
 
 const errorText = (error: unknown) => {
-  if (error instanceof ApiRequestError) {
-    const requestId = error.requestId ? ` · Support reference: ${error.requestId}` : '';
-    return `${error.message}${requestId}`;
-  }
+  if (error instanceof ApiRequestError) return error.message;
   return error instanceof Error ? error.message : 'This setting could not be changed. Please try again.';
 };
-
-const requestIdSuffix = (error: unknown) => error instanceof ApiRequestError && error.requestId
-  ? ` Support reference: ${error.requestId}.`
-  : '';
 
 const isPolicyWriteDenied = (code: string | null | undefined) =>
   code === 'PERMISSION_DEPARTMENT_REQUIRED'
@@ -1176,17 +1169,17 @@ const AdminPolicies = () => {
     const validationErrors = validationMessages(error);
     if (code === 'CONFLICT_POLICY_VERSION') {
       await refreshPolicy(key, true);
-      setPanels((current) => ({ ...current, [key]: { ...current[key], needsReview: true, notice: `The approved setting changed. Review the current values and history before making another change.${requestIdSuffix(error)}`, validationErrors } }));
+      setPanels((current) => ({ ...current, [key]: { ...current[key], needsReview: true, notice: 'The approved setting changed. Review the current values and history before making another change.', validationErrors } }));
       return;
     }
     if (code === 'CONFLICT_POLICY_DECIDED') {
       await refreshPolicy(key, true);
-      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: `This change was already decided. The latest history is shown below.${requestIdSuffix(error)}`, validationErrors } }));
+      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: 'This change was already decided. The latest history is shown below.', validationErrors } }));
       return;
     }
     if (status === undefined || status >= 500) {
       await refreshPolicy(key, true);
-      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: `We could not confirm this change. The latest settings and history were refreshed; review them before taking another action.${requestIdSuffix(error)}`, validationErrors } }));
+      setPanels((current) => ({ ...current, [key]: { ...current[key], notice: 'We could not confirm this change. The latest settings and history were refreshed; review them before taking another action.', validationErrors } }));
     } else {
       setPanels((current) => ({ ...current, [key]: { ...current[key], notice: errorText(error), validationErrors } }));
     }

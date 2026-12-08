@@ -6,6 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import type { UserRole } from '../../types';
 import { clearMarketAccessIntent, marketAuthPath, useMarketAccessIntent } from '../../hooks/useMarketAccessIntent';
 import { normalizeVerificationEmail } from '../../lib/emailVerification';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 
 type RegisterRole = Extract<UserRole, 'buyer' | 'owner'>;
 
@@ -88,8 +89,7 @@ const Register = ({ purchaseMode = false }: RegisterProps) => {
       if (purchaseMode) navigate(buyerRedirect ?? '/checkout');
       else navigate('/registration-success', { state: verificationSuccessState });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to register. Please try again.';
-      toast.error(message);
+      toast.error(apiErrorMessage(err, 'We could not create your account. Please try again.'));
     }
   };
 
@@ -183,24 +183,24 @@ const Register = ({ purchaseMode = false }: RegisterProps) => {
 
             {!purchaseMode && role === 'buyer' ? (
               <section className="mb-7 rounded-xl border border-outline-variant/20 bg-white p-4">
-                <label className="block space-y-2 text-[11px] font-bold uppercase tracking-widest text-secondary" htmlFor="buyer-profile-structure">
-                  Buyer profile type
-                  <span className="relative block">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-widest text-secondary" htmlFor="buyer-profile-structure">Buyer profile type</label>
+                  <div className="relative mt-2">
                     <select id="buyer-profile-structure" className="auth-profile-select w-full rounded-lg bg-surface-container-low px-4 py-4 pr-12 text-sm font-medium normal-case tracking-normal text-on-surface" value={buyerStructure} onChange={(event) => setBuyerStructure(event.target.value as typeof buyerStructure)}>
                       <option value="individual">Individual</option>
                       <option value="company">Company</option>
                       <option value="cooperative">Cooperative</option>
                     </select>
                     <span aria-hidden="true" className="material-symbols-outlined pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xl text-secondary">expand_more</span>
-                  </span>
-                </label>
+                  </div>
+                </div>
                 {buyerStructure !== 'individual' ? (
                   <>
                     <label className="mt-3 block space-y-2 text-[11px] font-bold uppercase tracking-widest text-secondary" htmlFor="buyer-profile-name">
                       Organization name <span className="font-normal normal-case tracking-normal">(optional)</span>
                       <input id="buyer-profile-name" className="w-full rounded-lg border border-outline-variant/20 bg-surface-container-low px-4 py-3 text-sm font-normal normal-case tracking-normal text-on-surface" value={buyerProfileName} onChange={(event) => setBuyerProfileName(event.target.value)} />
                     </label>
-                    <p className="mt-2 text-xs text-secondary">The account registration request can create this private, unverified organization profile. Verification and team authority are separate steps.</p>
+                    <p className="mt-2 text-xs text-secondary">We’ll create a private profile for your organization. You can verify it and add team members later.</p>
                   </>
                 ) : null}
               </section>

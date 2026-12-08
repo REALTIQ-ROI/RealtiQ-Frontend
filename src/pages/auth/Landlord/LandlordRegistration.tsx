@@ -4,6 +4,7 @@ import Footer from '../../../components/layout/Footer';
 import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
 import { normalizeVerificationEmail } from '../../../lib/emailVerification';
+import { apiErrorMessage } from '../../../utils/apiErrorMessage';
 
 const validatePassword = (pwd: string): string | null => {
   if (pwd.length < 8) return 'Password must be at least 8 characters';
@@ -38,8 +39,7 @@ const LandlordRegistration = () => {
       toast.success('Registration successful. Check your inbox and spam folder for a verification email.');
       navigate('/registration-success', { state: { email: normalizeVerificationEmail(email), verificationRequestedAt: Date.now() } });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to register. Please try again.';
-      toast.error(message);
+      toast.error(apiErrorMessage(err, 'We could not create your account. Please try again.'));
     }
   };
 

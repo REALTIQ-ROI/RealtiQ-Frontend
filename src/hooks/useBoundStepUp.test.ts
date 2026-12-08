@@ -35,10 +35,10 @@ describe('useBoundStepUp', () => {
       status: 503,
       code: 'FEATURE_UNAVAILABLE',
       requestId: 'support-ref-2',
-    }))).toContain('Support reference: support-ref-2');
+    }))).not.toContain('support-ref-2');
   });
 
-  it('exposes the stable error code and support reference from a failed challenge request', async () => {
+  it('keeps the stable error code and request ID available without showing it in the message', async () => {
     vi.mocked(stepUpService.start).mockRejectedValueOnce(new ApiRequestError('Set up two-step verification to continue.', {
       status: 403,
       code: 'AUTH_FACTOR_REQUIRED',

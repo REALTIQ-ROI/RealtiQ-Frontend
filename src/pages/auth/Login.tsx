@@ -10,6 +10,7 @@ import Footer from '../../components/layout/Footer';
 import { normalizeVerificationEmail } from '../../lib/emailVerification';
 import { isEmailUnverifiedLoginError } from '../../services/authService';
 import { DIRECT_DEBIT_CALLBACK_PATH } from '../../utils/directDebit';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 
 type Role = Extract<UserRole, 'buyer' | 'owner' | 'proxy_inspector'>;
 
@@ -62,7 +63,7 @@ const Login = ({ purchaseMode = false }: LoginProps) => {
   const finishLogin = (user: NonNullable<Awaited<ReturnType<typeof login>>>, loginRole: Role) => {
     if (user.role !== loginRole) {
       logout();
-      toast.error('You are attempting to log in through the wrong portal');
+      toast.error('This account does not match the sign-in option you selected. Choose the right account type and try again.');
       return;
     }
 
@@ -107,8 +108,7 @@ const Login = ({ purchaseMode = false }: LoginProps) => {
         if (normalizedEmail) setAutoResendKey((current) => current + 1);
         return;
       }
-      const message = err instanceof Error ? err.message : 'Unable to login. Please check your details.';
-      toast.error(message);
+      toast.error(apiErrorMessage(err, 'We could not sign you in. Check your details and try again.'));
     } finally {
       loginSubmissionRef.current = false;
     }

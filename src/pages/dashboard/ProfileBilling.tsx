@@ -24,7 +24,7 @@ const providerLink = (url: string | null | undefined): string | null => {
   if (!url) return null;
   try { return new URL(url).protocol === 'https:' ? url : null; } catch { return null; }
 };
-const errorMessage = (error: unknown) => error instanceof ApiRequestError ? `${error.message}${error.requestId ? ` · Support reference: ${error.requestId}` : ''}` : error instanceof Error ? error.message : 'Your billing details could not be loaded. Please try again.';
+const errorMessage = (error: unknown) => error instanceof ApiRequestError ? error.message : error instanceof Error ? error.message : 'Your billing details could not be loaded. Please try again.';
 const directDebitErrorMessage = (message: string, code?: string) => {
   const normalizedCode = code?.toUpperCase() ?? '';
   if (normalizedCode.includes('FEATURE_PAYSTACK_DIRECT_DEBIT_UNAVAILABLE') || normalizedCode.includes('DIRECT_DEBIT_UNAVAILABLE')) return 'Direct Debit setup is unavailable right now. No payment instruction was started.';

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import FilterDrawer from '../../components/ui/FilterDrawer';
+import ModalPortal from '../../components/ui/ModalPortal';
 import PublicLayout from '../../components/layout/PublicLayout';
 import { useAuth } from '../../contexts/AuthContext';
 import { documentManagerService, type ManagedDocumentDto } from '../../services/documentManagerService';
@@ -25,6 +26,8 @@ const safeCommunityMessage = (value: unknown, fallback: string): string => {
 export default function Community() {
   const { isAuthenticated, activeProfile, token } = useAuth();
   const [tab, setTab] = useState<Tab>('explore');
+  const [createPostOpen, setCreatePostOpen] = useState(false);
+  const [postEligibilityNotice, setPostEligibilityNotice] = useState('');
   const [selectedPost, setSelectedPost] = useState<Group07PublicPost | null>(null);
   const [posts, setPosts] = useState<Group07PublicPost[]>([]);
   const [myPosts, setMyPosts] = useState<Group07PrivatePost[]>([]);
@@ -49,8 +52,78 @@ export default function Community() {
   const [mediaAsset, setMediaAsset] = useState<{ id: string; state: string; kind: string } | null>(null);
   const [mediaPreview, setMediaPreview] = useState('');
   const [reportDraft, setReportDraft] = useState<Record<string, { reason: string; details: string }>>({});
+  const createPostTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const createPostDialogRef = useRef<HTMLElement | null>(null);
   const profileRef = useRef(activeProfile?.id ?? ''); profileRef.current = activeProfile?.id ?? '';
-  const canAuthor = Boolean(isAuthenticated && activeProfile && authorKinds.has(activeProfile.kind));
+  const isAuthorProfileKind = Boolean(activeProfile && authorKinds.has(activeProfile.kind));
+  const canAuthor = Boolean(isAuthenticated && activeProfile && isAuthorProfileKind && activeProfile.status === 'active' && activeProfile.visibility === 'public');
+  const postFormBusy = busyId === 'media' || busyId === 'post';
+
+  const postingEligibilityMessage = !isAuthenticated
+    ? 'Sign in, then choose an active public seller or partner profile to create posts.'
+    : !activeProfile
+      ? 'Choose an active public seller or partner profile from the profile menu to create posts.'
+      : !isAuthorProfileKind
+        ? 'Posts can be created from an owner, agency, developer, or partner profile. Switch to an eligible profile to continue.'
+        : activeProfile.status !== 'active'
+          ? 'This profile is not active yet. Complete the profile steps shown in your dashboard, then try again.'
+          : activeProfile.visibility !== 'public'
+            ? 'This profile is not public yet. In Account settings, open Active profile visibility and make it Public. If you cannot change it, ask your profile administrator.'
+            : 'This profile cannot create posts right now. Choose another active public seller or partner profile, or complete any profile steps shown in your dashboard.';
+
+  useEffect(() => {
+    setPostEligibilityNotice('');
+  }, [activeProfile?.id, activeProfile?.status, activeProfile?.visibility, isAuthenticated]);
+
+  const openCreatePost = (event: MouseEvent<HTMLButtonElement>) => {
+    if (!canAuthor) {
+      setPostEligibilityNotice(postingEligibilityMessage);
+      return;
+    }
+    setPostEligibilityNotice('');
+    createPostTriggerRef.current = event.currentTarget;
+    setTab('my-posts');
+    setCreatePostOpen(true);
+  };
+  const closeCreatePost = () => {
+    if (postFormBusy) return;
+    setCreatePostOpen(false);
+    window.requestAnimationFrame(() => createPostTriggerRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!createPostOpen) return;
+    createPostDialogRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [createPostOpen]);
+
+  const handleCreatePostDialogKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      closeCreatePost();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const dialog = event.currentTarget;
+    const focusable = [...dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter((element) => element.offsetParent !== null);
+    if (focusable.length === 0) {
+      event.preventDefault();
+      dialog.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const loadVersion = useRef(0);
   const load = async (reset = true) => {
@@ -174,7 +247,8 @@ export default function Community() {
     setBusyId('post');
     try {
       const draft = await group07Service.createPost({ caption: caption.trim(), contentKind, ...(contentKind === 'client_story' ? { clientStoryConsentDocumentId: consentDocumentId } : {}), hashtags: words, mediaIds: [mediaAsset.id], commentsEnabled: true, ...(selectedServiceKey ? { serviceKey: selectedServiceKey } : {}) });
-      setMyPosts((current) => [draft, ...current]); setCaption(''); setHashtags(''); setContentKind('general'); setConsentDocumentId(''); setMediaAsset(null); setMediaPreview(''); toast.success('Post draft saved.');
+      setMyPosts((current) => [draft, ...current]); setCaption(''); setHashtags(''); setContentKind('general'); setConsentDocumentId(''); setMediaAsset(null); setMediaPreview(''); setCreatePostOpen(false); toast.success('Post draft saved.');
+      window.requestAnimationFrame(() => createPostTriggerRef.current?.focus());
     } catch (raw) { toast.error(raw instanceof Error ? raw.message : 'Unable to save the post draft.'); }
     finally { setBusyId(''); }
   };
@@ -187,19 +261,13 @@ export default function Community() {
   const tabOptions: Tab[] = useMemo(() => isAuthenticated ? ['explore', 'following', 'feed', ...(canAuthor ? ['my-posts' as const] : [])] : ['explore', 'following', 'feed'], [isAuthenticated, canAuthor]);
 
   return <PublicLayout><main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-8">
-    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-secondary">REALTIQ</p><h1 className="mt-2 text-3xl font-black">Community</h1><p className="mt-1 text-secondary">Posts stay on REALTIQ, are moderated before publication and show paid placements separately.</p></div>{canAuthor ? <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setTab('my-posts')} className="rounded-lg bg-primary px-4 py-2 font-bold text-on-primary">Create a post</button><Link to="/dashboard/community-tools" className="rounded-lg border bg-white px-4 py-2 font-bold">Sharing & Growth</Link></div> : null}</header>
+    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-secondary">REALTIQ</p><h1 className="mt-2 text-3xl font-black">Community</h1><p className="mt-1 text-secondary">Posts stay on REALTIQ, are moderated before publication and show paid placements separately.</p></div>{isAuthenticated ? <div className="flex flex-wrap gap-2"><button type="button" aria-disabled={!canAuthor} aria-describedby={postEligibilityNotice ? 'community-post-eligibility-notice' : undefined} title={!canAuthor ? postingEligibilityMessage : undefined} onClick={openCreatePost} className={`rounded-lg px-4 py-2 font-bold ${canAuthor ? 'bg-primary text-on-primary' : 'cursor-not-allowed border bg-surface-container-low text-secondary'}`}>Create a post</button>{canAuthor ? <Link to="/dashboard/community-tools" className="rounded-lg border bg-white px-4 py-2 font-bold">Sharing &amp; Growth</Link> : null}</div> : null}</header>
+    {postEligibilityNotice ? <p id="community-post-eligibility-notice" role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{postEligibilityNotice}</p> : null}
     <nav aria-label="Community sections" className="flex flex-wrap gap-2">{tabOptions.map((option) => <button key={option} onClick={() => setTab(option)} aria-current={tab === option ? 'page' : undefined} className={`rounded-full px-4 py-2 font-bold capitalize ${tab === option ? 'bg-primary text-on-primary' : 'border bg-white'}`}>{option === 'my-posts' ? 'My posts' : option === 'feed' ? 'Latest posts' : option === 'explore' ? 'Explore' : 'Following'}</button>)}</nav>
     {error ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-950">{safeCommunityMessage(error, 'Community content is unavailable.')}</p> : null}
     {loading ? <p role="status">Loading posts…</p> : null}
     {!loading && tab === 'my-posts' ? <section className="space-y-6">
-      <form onSubmit={(event) => void createDraft(event)} className="space-y-4 rounded-2xl border bg-white p-5"><div><h2 className="text-xl font-black">Create a post draft</h2><p className="text-sm text-secondary">Upload a photo into private custody, preview it, then send the draft for independent moderation.</p></div><label className="block text-sm font-bold">Photo<input className="mt-1 block w-full rounded-lg border p-3 font-normal" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void uploadPhoto(file); event.currentTarget.value = ''; }} /></label>{mediaAsset ? <div className="rounded-lg bg-surface-container-low p-3"><p className="text-sm">Photo status: <strong className="capitalize">{mediaAsset.state.replaceAll('_', ' ')}</strong></p>{mediaPreview ? <img src={mediaPreview} alt="Private photo preview" className="mt-3 max-h-72 rounded-lg object-contain"/> : null}{mediaAsset.state !== 'ready' ? <button type="button" onClick={() => void refreshMedia()} className="mt-2 font-bold underline">Refresh content status</button> : null}</div> : null}
-        <label className="block text-sm font-bold">Caption<textarea required rows={4} value={caption} onChange={(event) => setCaption(event.target.value)} className="mt-1 w-full rounded-lg border p-3 font-normal" placeholder="Write an on-platform caption"/></label>
-        <label className="block text-sm font-bold">Hashtags, separated by commas<input value={hashtags} onChange={(event) => setHashtags(event.target.value)} className="mt-1 w-full rounded-lg border p-3 font-normal" placeholder="Property, architecture"/></label>
-        <label className="block text-sm font-bold">Post type<select value={contentKind} onChange={(event) => setContentKind(event.target.value as 'general' | 'client_story')} className="mt-1 block rounded-lg border p-3 font-normal"><option value="general">General post</option><option value="client_story">Client story</option></select></label>
-        {contentKind === 'client_story' ? <label className="block text-sm font-bold">Signed client consent<select required value={consentDocumentId} onChange={(event) => setConsentDocumentId(event.target.value)} className="mt-1 block w-full rounded-lg border p-3 font-normal"><option value="">Choose a current signed consent document</option>{consents.map((document) => <option key={document.id} value={document.id}>{safeCommunityMessage(document.title, 'Signed consent document')}</option>)}</select><span className="mt-1 block text-xs font-normal text-secondary">The signed The document is checked again before posting. Its details are not shown publicly.</span></label> : null}
-        {serviceKeys.length ? <label className="block text-sm font-bold">Partner service<select value={selectedServiceKey} onChange={(event) => setSelectedServiceKey(event.target.value)} className="mt-1 block rounded-lg border p-3 font-normal"><option value="">Choose an approved service</option>{serviceKeys.map((item) => <option key={item.serviceKey} value={item.serviceKey}>{item.label}</option>)}</select></label> : null}
-        <button disabled={busyId !== '' || !mediaAsset || mediaAsset.state !== 'ready' || !caption.trim()} className="rounded-lg bg-primary px-5 py-3 font-bold text-on-primary disabled:opacity-50">Save draft</button>
-      </form>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">My posts</h2><p className="text-sm text-secondary">Create drafts, check their status, and send them for moderation.</p></div><button type="button" onClick={openCreatePost} className="rounded-lg bg-primary px-4 py-2 font-bold text-on-primary">Create a post</button></div>
       <div className="space-y-3">{myPosts.map((post) => <article key={post.id} className="rounded-xl border bg-white p-4"><div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">{safeCommunityMessage(post.caption, 'Post without a caption')}</h3><span className="rounded-full bg-surface-container-low px-3 py-1 text-sm capitalize">{post.state.replaceAll('_', ' ')}</span></div>{post.reviewReason ? <p className="mt-2 text-sm text-secondary">Review note: {safeCommunityMessage(post.reviewReason, '')}</p> : null}{post.publicationErrorCode ? <p role="alert" className="mt-2 text-sm">This content could not be prepared. Refresh the post to check its latest status.</p> : null}<div className="mt-3 flex flex-wrap gap-3">{post.state === 'draft' || post.state === 'rejected' ? <button disabled={busyId !== ''} onClick={() => void submitDraft(post)} className="rounded-lg bg-primary px-4 py-2 font-bold text-on-primary">Submit for moderation</button> : null}{post.mediaIds.length ? <span className="self-center text-sm text-secondary">{post.mediaIds.length} photo attached · private author preview</span> : null}</div></article>)}{!myPosts.length ? <p className="rounded-xl border border-dashed bg-white p-6 text-secondary">No drafts or posts yet.</p> : null}</div>
     </section> : null}
     {!loading && tab === 'explore' && featured.length > 0 ? <section aria-label="Featured by REALTIQ"><h2 className="mb-3 text-sm font-black">Featured by REALTIQ <span className="font-normal text-secondary">· posts chosen by the REALTIQ team</span></h2><div className="flex gap-4 overflow-x-auto pb-2">{featured.map((post) => <article key={post.id} className="w-64 shrink-0"><button type="button" onClick={() => setSelectedPost(post)} aria-label={`Open post by ${post.author.name}`} className="block w-full text-left overflow-hidden rounded-xl bg-surface-container-low">{post.media[0] ? <img src={post.media[0].coverUrl ?? post.media[0].url} alt={post.caption} className="h-36 w-full object-cover"/> : <p className="flex h-36 items-center p-4 text-sm">{post.caption}</p>}</button><p className="mt-2 text-xs font-bold">{post.author.name}{post.author.verified ? ' · Verified' : ''}</p></article>)}</div></section> : null}
@@ -207,6 +275,22 @@ export default function Community() {
     {!loading && tab === 'feed' ? <PostList layout="latest" onOpen={setSelectedPost} posts={posts} isAuthenticated={isAuthenticated} engagement={engagement} busyId={busyId} comments={comments} commentDraft={commentDraft} setCommentDraft={(id, value) => setCommentDraft((current) => ({ ...current, [id]: value }))} onEngagement={changeEngagement} onComments={reloadComments} onComment={submitComment} reportDraft={reportDraft} setReportDraft={(id, value) => setReportDraft((current) => ({ ...current, [id]: value }))} onReport={reportPost}/> : null}
     {!loading && tab === 'following' ? isAuthenticated ? <FollowingItems items={feedItems} onOpen={setSelectedPost}/> : <div className="rounded-xl border border-dashed p-8 text-center"><h2 className="text-xl font-bold">Follow your property interests</h2><p className="mt-2 text-secondary">Sign in to see updates from the professionals and projects you follow.</p><Link to="/login" className="mt-4 inline-block rounded-lg bg-primary px-5 py-3 font-bold text-on-primary">Sign in</Link></div> : null}
     {cursor && !loading && tab !== 'my-posts' ? <button onClick={() => void load(false)} className="rounded-lg border bg-white px-5 py-3 font-bold">{tab === 'following' ? 'Load older followed updates' : 'Load more'}</button> : null}
+
+    {createPostOpen ? <ModalPortal><div className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/65 p-4" role="presentation" onClick={closeCreatePost}>
+      <section ref={createPostDialogRef} role="dialog" aria-modal="true" aria-labelledby="community-create-post-title" tabIndex={-1} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6" onClick={(event) => event.stopPropagation()} onKeyDown={handleCreatePostDialogKeyDown}>
+        <div className="mb-5 flex items-start justify-between gap-3"><div><h2 id="community-create-post-title" className="text-xl font-black">Create a post draft</h2><p className="mt-1 text-sm text-secondary">Upload a photo, add your caption, then send the draft for moderation.</p></div><button type="button" aria-label="Close post form" disabled={postFormBusy} onClick={closeCreatePost} className="rounded-full border px-3 py-1 text-lg disabled:opacity-50">×</button></div>
+        <form onSubmit={(event) => void createDraft(event)} className="space-y-4">
+          <label className="block text-sm font-bold">Photo<input className="mt-1 block w-full rounded-lg border p-3 font-normal" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" disabled={postFormBusy} onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void uploadPhoto(file); event.currentTarget.value = ''; }} /></label>
+          {mediaAsset ? <div className="rounded-lg bg-surface-container-low p-3"><p className="text-sm">Photo status: <strong className="capitalize">{mediaAsset.state.replaceAll('_', ' ')}</strong></p>{mediaPreview ? <img src={mediaPreview} alt="Private photo preview" className="mt-3 max-h-72 rounded-lg object-contain"/> : null}{mediaAsset.state !== 'ready' ? <button type="button" disabled={postFormBusy} onClick={() => void refreshMedia()} className="mt-2 font-bold underline disabled:opacity-50">Refresh content status</button> : null}</div> : null}
+          <label className="block text-sm font-bold">Caption<textarea required rows={4} value={caption} onChange={(event) => setCaption(event.target.value)} className="mt-1 w-full rounded-lg border p-3 font-normal" placeholder="Write an on-platform caption"/></label>
+          <label className="block text-sm font-bold">Hashtags, separated by commas<input value={hashtags} onChange={(event) => setHashtags(event.target.value)} className="mt-1 w-full rounded-lg border p-3 font-normal" placeholder="Property, architecture"/></label>
+          <label className="block text-sm font-bold">Post type<select value={contentKind} onChange={(event) => setContentKind(event.target.value as 'general' | 'client_story')} className="mt-1 block rounded-lg border p-3 font-normal"><option value="general">General post</option><option value="client_story">Client story</option></select></label>
+          {contentKind === 'client_story' ? <label className="block text-sm font-bold">Signed client consent<select required value={consentDocumentId} onChange={(event) => setConsentDocumentId(event.target.value)} className="mt-1 block w-full rounded-lg border p-3 font-normal"><option value="">Choose a current signed consent document</option>{consents.map((document) => <option key={document.id} value={document.id}>{safeCommunityMessage(document.title, 'Signed consent document')}</option>)}</select><span className="mt-1 block text-xs font-normal text-secondary">The signed document is checked again before posting. Its details are not shown publicly.</span></label> : null}
+          {serviceKeys.length ? <label className="block text-sm font-bold">Partner service<select value={selectedServiceKey} onChange={(event) => setSelectedServiceKey(event.target.value)} className="mt-1 block rounded-lg border p-3 font-normal"><option value="">Choose an approved service</option>{serviceKeys.map((item) => <option key={item.serviceKey} value={item.serviceKey}>{item.label}</option>)}</select></label> : null}
+          <div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={postFormBusy} onClick={closeCreatePost} className="rounded-lg border px-4 py-2 font-bold disabled:opacity-50">Cancel</button><button disabled={postFormBusy || !mediaAsset || mediaAsset.state !== 'ready' || !caption.trim()} className="rounded-lg bg-primary px-5 py-3 font-bold text-on-primary disabled:opacity-50">{postFormBusy ? 'Saving…' : 'Save draft'}</button></div>
+        </form>
+      </section>
+    </div></ModalPortal> : null}
 
     <FilterDrawer open={Boolean(selectedPost)} title="Community post" closeLabel="Close post" className="community-viewer" onClose={() => setSelectedPost(null)}>
       {selectedPost ? <PostCard key={selectedPost.id} post={selectedPost} viewer={isAuthenticated} engagement={engagement[selectedPost.id] ?? null} comments={comments[selectedPost.id] ?? []} commentDraft={commentDraft[selectedPost.id] ?? ''} setCommentDraft={(value) => setCommentDraft((old) => ({ ...old, [selectedPost.id]: value }))} onComments={() => void reloadComments(selectedPost.id)} onEngagement={(kind) => void changeEngagement(selectedPost, kind)} onComment={() => void submitComment(selectedPost.id)} reportDraft={reportDraft[selectedPost.id] ?? { reason: 'spam', details: '' }} setReportDraft={(value) => setReportDraft((old) => ({ ...old, [selectedPost.id]: value }))} onReport={() => void reportPost(selectedPost)} busy={busyId === selectedPost.id}/> : null}

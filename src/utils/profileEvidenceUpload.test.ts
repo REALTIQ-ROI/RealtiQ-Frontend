@@ -91,7 +91,7 @@ describe('profile evidence byte-bound multipart request', () => {
     expect(malformed).toMatch(/upload request could not be parsed/i);
     expect(malformed).toMatch(/one file/i);
     expect(malformed).toMatch(/up to 6 text fields/i);
-    expect(malformed).toContain('req-upload-1');
+    expect(malformed).not.toContain('req-upload-1');
     expect(malformed).not.toMatch(/corrupt|raw parser detail/i);
 
     const content = formatEvidenceUploadError(new ApiRequestError('Internal scanner or parser detail.', { status: 422, code: 'DOCUMENT_CONTENT_INVALID' }), contract);

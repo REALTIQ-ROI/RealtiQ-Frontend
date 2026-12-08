@@ -19,7 +19,7 @@ import type { BoundStepUpChallenge } from '../../../hooks/useBoundStepUp';
 import { stepUpService } from '../../../services/stepUpService';
 import { profileService, type AccountProfileSummary, type ProfileOnboardingDraft } from '../../../services/profileService';
 import { verificationCaseService, type ProfileEvidence, type ProfileEvidenceContract, type VerificationCase, type VerificationCaseHistoryPage, type VerificationCasePersonRoute, type VerificationCaseSubmission } from '../../../services/verificationCaseService';
-import { buildBoundEvidenceFormData, buildEvidenceStepUpBody, evidenceUploadFieldLimitMessage, formatEvidenceFileSize, formatEvidenceUploadError, isProfileEvidenceAvailable, isProfileEvidenceProcessing, profileEvidenceUploadLimitBytes, sha256File, validateEvidenceUpload, withEvidenceSupportReference, type BoundEvidenceMetadata } from '../../../utils/profileEvidenceUpload';
+import { buildBoundEvidenceFormData, buildEvidenceStepUpBody, evidenceUploadFieldLimitMessage, formatEvidenceFileSize, formatEvidenceUploadError, isProfileEvidenceAvailable, isProfileEvidenceProcessing, profileEvidenceUploadLimitBytes, sha256File, validateEvidenceUpload, type BoundEvidenceMetadata } from '../../../utils/profileEvidenceUpload';
 import { buildLandlordKycProgress } from '../../../utils/landlordKycProgress';
 import { availableIndividualEvidence, identityRouteContractIssue, internationalIdentityUnavailable } from '../../../utils/individualKycEvidence';
 import { latestProfileEvidence, mergeProfileEvidence, profileEvidenceFor } from '../../../utils/profileEvidenceVersions';
@@ -779,7 +779,7 @@ const LandlordVerification = () => {
         const message = codeValue === 'AUTH_STEP_UP_REQUIRED'
           ? 'Security confirmation did not match this exact file and its details. Start a fresh authenticator confirmation for the selected file.'
           : stepUpErrorMessage(raw);
-        setUploadError(withEvidenceSupportReference(message, raw));
+        setUploadError(message);
       } else if (codeValue === 'CONFLICT_EVIDENCE_VERSION') {
         setPendingUpload(null);
         operationKeyRef.current = null;
@@ -792,10 +792,10 @@ const LandlordVerification = () => {
           const latest = latestProfileEvidence(records, pending.profileId, pending.metadata.purpose, pending.metadata.subject);
           setUploadPreviousEvidenceId(latest?.id ?? '');
           setEvidenceVersionConflict({ purpose: pending.metadata.purpose, subject: pending.metadata.subject, latest });
-          setUploadError(withEvidenceSupportReference('Evidence history changed before the upload. Review the latest record and confirm it before starting a new upload challenge.', raw));
+          setUploadError('Evidence history changed before the upload. Review the latest record and confirm it before starting a new upload challenge.');
         } catch {
           setEvidenceVersionConflict({ purpose: pending.metadata.purpose, subject: pending.metadata.subject, latest: null, refreshError: true });
-          setUploadError(withEvidenceSupportReference('The evidence history changed, but the current version could not be refreshed. Retry the evidence list before replacing this file.', raw));
+          setUploadError('The evidence history changed, but the current version could not be refreshed. Retry the evidence list before replacing this file.');
         }
       } else if (codeValue === 'CONFLICT_EVIDENCE_OPERATION') {
         setPendingUpload(null);
@@ -813,7 +813,7 @@ const LandlordVerification = () => {
         setUploadError(formatEvidenceUploadError(raw, contract));
       } else if (codeValue === 'CONFLICT_ONBOARDING_VERSION') {
         setPendingUpload(null);
-        setUploadError(withEvidenceSupportReference(raw instanceof ApiRequestError ? raw.message : 'The profile draft changed. Review the latest draft before continuing.', raw));
+        setUploadError(raw instanceof ApiRequestError ? raw.message : 'The profile draft changed. Review the latest draft before continuing.');
         await refreshDraftAfterConflict(pending.profileId, 'The onboarding draft changed while evidence was being uploaded. Review the latest saved draft before continuing.');
       } else {
         setPendingUpload(null);
@@ -826,7 +826,7 @@ const LandlordVerification = () => {
         }
         setUploadError(raw instanceof ApiRequestError && (raw.code || raw.status)
           ? formatEvidenceUploadError(raw, contract)
-          : withEvidenceSupportReference('We couldn’t confirm whether this file was received. If you retry, use the same file and details.', raw));
+          : 'We couldn’t confirm whether this file was received. If you retry, use the same file and details.');
       }
       return false;
     } finally { setUploadBusy(false); }

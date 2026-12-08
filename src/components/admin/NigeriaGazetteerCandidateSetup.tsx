@@ -147,7 +147,6 @@ const NigeriaGazetteerCandidateSetup = ({ canRead, canReadManagement, canPrepare
   const [loadingMore, setLoadingMore] = useState(false);
   const [readError, setReadError] = useState<{ message: string; requestId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [noticeRequestId, setNoticeRequestId] = useState<string | undefined>();
   const [reason, setReason] = useState('');
   const [decisionReason, setDecisionReason] = useState('');
   const [prepareAcknowledged, setPrepareAcknowledged] = useState(false);
@@ -208,7 +207,6 @@ const NigeriaGazetteerCandidateSetup = ({ canRead, canReadManagement, canPrepare
       setProgressReviewed(false);
       await refresh();
       setNotice('Authenticator set up. Review the location list and confirm approval to continue.');
-      setNoticeRequestId(undefined);
     } catch (error) {
       const readable = readAuthenticatorSetupError(error);
       setAuthenticatorError(readable);
@@ -336,7 +334,6 @@ const NigeriaGazetteerCandidateSetup = ({ canRead, canReadManagement, canPrepare
     } catch (error) {
       const readable = readableError(error);
       setNotice(readable.message);
-      setNoticeRequestId(readable.requestId);
     } finally {
       setLoadingMore(false);
     }
@@ -385,12 +382,10 @@ const NigeriaGazetteerCandidateSetup = ({ canRead, canReadManagement, canPrepare
     actionRef.current = action;
     setStepUpCooldownSeconds(0);
     setNotice(null);
-    setNoticeRequestId(undefined);
     const started = await stepUp.begin({ method: 'POST', path, body, label, execute });
     if (!started) {
       actionRef.current = null;
       const code = stepUp.getErrorCode();
-      const startRequestId = stepUp.getErrorRequestId() ?? undefined;
       if (action.kind === 'approve' && code === 'AUTH_FACTOR_REQUIRED' && retryAfterFactorCheck) {
         setAuthenticatorStatusBusy(true);
         try {
@@ -409,24 +404,19 @@ const NigeriaGazetteerCandidateSetup = ({ canRead, canReadManagement, canPrepare
             setAuthenticatorCode('');
             setAuthenticatorError(null);
             setNotice('Set up an authenticator app for your account before approving this location list. Your draft is saved.');
-            setNoticeRequestId(startRequestId);
           }
         } catch (error) {
           const readable = readAuthenticatorSetupError(error);
           setNotice(readable.message);
-          setNoticeRequestId(readable.requestId);
         } finally {
           setAuthenticatorStatusBusy(false);
         }
       } else if (code === 'FEATURE_AUTH_FACTOR_CONFIGURATION_REQUIRED') {
         setNotice('Authenticator setup is temporarily unavailable. Try again later.');
-        setNoticeRequestId(startRequestId);
       } else if (action.kind === 'approve' && code === 'AUTH_FACTOR_REQUIRED') {
         setNotice('Your authenticator setup could not be confirmed. Refresh the location list and try again.');
-        setNoticeRequestId(startRequestId);
       } else {
         setNotice(stepUp.getError() ?? 'This change could not be started. Refresh and try again.');
-        setNoticeRequestId(startRequestId);
       }
     }
   };
@@ -641,8 +631,8 @@ const NigeriaGazetteerCandidateSetup = ({ canRead, canReadManagement, canPrepare
     </header>
 
     {loading ? <LoadingState label="Loading the complete Nigeria location candidate…" /> : null}
-    {readError ? <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert"><p>{readError.message}</p>{readError.requestId ? <details className="mt-2"><summary>Support details</summary><p>Reference: {readError.requestId}</p></details> : null}<Button type="button" variant="secondary" className="mt-2" onClick={() => void refresh()}>Try again</Button></div> : null}
-    {notice ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>{notice}</p>{noticeRequestId ? <details className="mt-2"><summary>Support details</summary><p>Reference: {noticeRequestId}</p></details> : null}</div> : null}
+    {readError ? <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert"><p>{readError.message}</p><Button type="button" variant="secondary" className="mt-2" onClick={() => void refresh()}>Try again</Button></div> : null}
+    {notice ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>{notice}</p></div> : null}
 
     {!loading && !readError && status ? <section className="space-y-2 rounded-xl border border-outline-variant/20 bg-white p-4" aria-label="Current active Nigeria location dataset">
       <h3 className="font-bold">Current active Nigeria location dataset</h3>
@@ -750,7 +740,7 @@ const NigeriaGazetteerCandidateSetup = ({ canRead, canReadManagement, canPrepare
           </div>
           <Button type="button" variant="secondary" disabled={authenticatorBusy || authenticatorStatusBusy} onClick={closeAuthenticatorSetup}>Close</Button>
         </div>
-        {authenticatorError ? <div role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-900"><p>{authenticatorError.message}</p>{authenticatorError.requestId ? <details className="mt-2"><summary>Support details</summary><p>Reference: {authenticatorError.requestId}</p></details> : null}</div> : null}
+        {authenticatorError ? <div role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-900"><p>{authenticatorError.message}</p></div> : null}
         {authenticatorEnrollmentConfirmed && !authenticatorEnrollment ? <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
           <p>Authenticator confirmation was received. Check your account status before continuing.</p>
           <Button type="button" className="mt-3" disabled={authenticatorBusy} loading={authenticatorBusy} onClick={() => void checkAuthenticatorAfterEnrollment()}>Check setup status</Button>

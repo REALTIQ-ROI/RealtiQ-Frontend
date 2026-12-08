@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiRequestError, retryAfterDelayMs } from '../../lib/axios';
+import { userFacingMessage } from '../../lib/userFacingMessage';
 import { EMAIL_VERIFICATION_RESEND_COOLDOWN_MS, normalizeVerificationEmail } from '../../lib/emailVerification';
 import { authService } from '../../services/authService';
 
@@ -62,7 +63,7 @@ const EmailVerificationResend = ({
     extendCooldown(attemptStartedAt + EMAIL_VERIFICATION_RESEND_COOLDOWN_MS);
     try {
       const response = await authService.resendVerificationEmail(normalizedEmail);
-      setStatusMessage(response.message);
+      setStatusMessage(userFacingMessage(response.message, { fallback: 'Check your inbox for a verification email.' }));
       extendCooldown(Date.now() + EMAIL_VERIFICATION_RESEND_COOLDOWN_MS);
       return true;
     } catch (error) {
@@ -72,7 +73,7 @@ const EmailVerificationResend = ({
           attemptStartedAt + EMAIL_VERIFICATION_RESEND_COOLDOWN_MS,
           Date.now() + Math.max(EMAIL_VERIFICATION_RESEND_COOLDOWN_MS, serverDelay),
         ));
-        setErrorMessage(error.message || 'Too many requests. Please wait before trying again.');
+        setErrorMessage(userFacingMessage(error.message, { code: error.code, fallback: 'Please wait before requesting another email.' }));
       } else {
         setErrorMessage('We could not confirm the verification email request. Please try again when the countdown ends.');
       }

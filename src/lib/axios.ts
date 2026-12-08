@@ -1,4 +1,5 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from 'axios';
+import { removeSupportReference, userFacingMessage } from './userFacingMessage';
 
 export type AuthlessRequestConfig = AxiosRequestConfig & { skipAuth: true };
 
@@ -58,7 +59,7 @@ export class ApiRequestError extends Error {
     passwordChangeRequired?: boolean;
     publicationReadiness?: ApiRequestError['publicationReadiness'];
   }) {
-    super(message);
+    super(removeSupportReference(message));
     this.name = 'ApiRequestError';
     Object.assign(this, details);
   }
@@ -66,8 +67,7 @@ export class ApiRequestError extends Error {
 
 export const unexpectedStepUpRequiredMessage = (error: unknown, _operation: string): string | null => {
   if (!(error instanceof ApiRequestError) || error.code !== 'AUTH_STEP_UP_REQUIRED') return null;
-  const requestReference = error.requestId ? ` Support reference: ${error.requestId}. ` : '';
-  return `We could not complete this action. Refresh the page and try again, or contact support if the problem continues.${requestReference}`;
+  return 'We could not complete this action. Refresh the page and try again, or contact support if the problem continues.';
 };
 
 type ErrorObject = Record<string, unknown>;
@@ -76,45 +76,6 @@ const asObject = (value: unknown): ErrorObject | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
     ? value as ErrorObject
     : null;
-
-const plainLanguageMessage = (value: string): string => value
-  .replace(/\bwebhooks?\b/gi, 'payment update')
-  .replace(/\bJSON\s+(?:body|payload)\b/gi, 'information you sent')
-  .replace(/\bHTTP\s+\d{3}\b/gi, 'service')
-  .replace(/\b(?:MongoDB|ObjectId|UUID|DTO)\b/gi, 'reference')
-  .replace(/\brequest ID\b/gi, 'support reference')
-  .replace(/\bbackend\b/gi, 'service')
-  .replace(/\bAPI\b/gi, 'service')
-  .replace(/\bJSON\b/gi, 'information')
-  .replace(/\bHTTP\b/gi, 'service')
-  .replace(/\bserver\b/gi, 'service')
-  .replace(/\bendpoint\b/gi, 'service')
-  .replace(/\brequest body\b/gi, 'information you sent')
-  .replace(/\brequest payload\b/gi, 'information you sent')
-  .replace(/\bpayload\b/gi, 'details')
-  .replace(/\bmetadata\b/gi, 'details')
-  .replace(/\bschema\b/gi, 'field rules')
-  .replace(/\bcanonical\b/gi, 'current')
-  .replace(/\bpolicy revision\b/gi, 'policy change')
-  .replace(/\brevision conflict\b/gi, 'settings changed')
-  .replace(/\brevision\b/gi, 'change')
-  .replace(/\bcursor\b/gi, 'page details')
-  .replace(/\bdurable\b/gi, 'saved')
-  .replace(/\bmultipart\b/gi, 'file upload')
-  .replace(/\bSDK\b/gi, 'video service')
-  .replace(/\bprovider\b/gi, 'service')
-  .replace(/\bpermissions?\b/gi, 'access')
-  .replace(/\bauthorization\b/gi, 'access check')
-  .replace(/\bprecondition\b/gi, 'required information')
-  .replace(/\bidempotency key\b/gi, 'reference for this action')
-  .replace(/\bunconfigured\b/gi, 'not set up')
-  .replace(/\bconfigured\b/gi, 'set up')
-  .replace(/\bconfiguration\b/gi, 'setup')
-  .replace(/\breconciliation\b/gi, 'status check')
-  .replace(/\breconciled\b/gi, 'checked')
-  .replace(/\breconcile\b/gi, 'check the status of')
-  .replace(/\bversion conflict\b/gi, 'details changed')
-  .replace(/\bexpected version\b/gi, 'latest details');
 
 const responseHeader = (headers: unknown, name: string): string | undefined => {
   const headerObject = asObject(headers);
@@ -148,7 +109,7 @@ export const retryAfterDelayMs = (retryAfter?: string, now = Date.now()): number
   return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
 };
 
-const fallbackMessage = (status: number, code?: string, hasFieldErrors = false): string => {
+const fallbackMessage = (status: number, code?: string, hasFieldErrors = false, isReadRequest = false): string => {
   if (code === 'FEATURE_PAID_TOUR_UNAVAILABLE') return 'Paid/live virtual tours are not available. No tour payment was initialized.';
   if (code === 'PAYMENT_INITIALIZATION_OUTCOME_UNKNOWN' || code === 'PAYMENT_INITIALIZATION_PENDING') return 'We could not confirm the payment. Check its current status before trying again.';
   if (code === 'CONFLICT_SAVED_SEARCH_VERSION') return 'This saved search changed elsewhere. Review the latest settings before applying your edits.';
@@ -157,14 +118,16 @@ const fallbackMessage = (status: number, code?: string, hasFieldErrors = false):
   if (status === 401) return 'You have been signed out. Sign in again to continue.';
   if (status === 403) return 'You do not have access to do this with the current profile.';
   if (status === 404) return 'This item is unavailable or cannot be accessed with the current profile.';
-  if (status === 409) return 'This information changed while you were viewing it. Refresh and review the latest details before submitting again.';
+  if (status === 409) return 'Some information is already in use or has changed. Review the details and try again.';
   if (status === 410) return 'This operation is no longer available.';
   if (status === 412) return 'This action is out of date. Refresh and review the latest information.';
   if (status === 413) return 'The selected file is too large. Choose a smaller file and try again.';
   if (status === 415) return 'This file format is not supported.';
   if (status === 422) return 'Some of the information could not be accepted. Review the highlighted details and try again.';
-  if (status === 429) return 'There have been too many attempts. Wait a little, then check the latest status before trying again.';
-  if (status === 503) return 'This feature is temporarily unavailable. Please try again later.';
+  if (status === 429) return 'Too many attempts. Please wait before trying again.';
+  if (status === 503) return isReadRequest
+    ? 'This information is unavailable right now. Please try again later.'
+    : 'We could not confirm whether this action was completed. Check its latest status before trying again.';
   if (status >= 500) return 'We could not confirm whether this action was completed. Check its latest status before trying again; it may already have gone through.';
   return 'This action could not be completed.';
 };
@@ -206,19 +169,24 @@ export const normalizeApiError = (error: AxiosError<unknown>): Error => {
   ) {
     window.dispatchEvent(new Event('realtiq:admin-access-refresh'));
   }
+  const defaultMessage = fallbackMessage(status, code, Boolean(payload?.errors), isReadRequest);
   const fieldErrors = normalizeFieldErrors(payload?.errors)?.map((item) => ({
     ...item,
-    ...(item.msg ? { msg: plainLanguageMessage(item.msg) } : {}),
+    ...(item.msg ? { msg: userFacingMessage(item.msg, { fallback: defaultMessage }) } : {}),
   }));
-  const responseMessage = typeof payload?.message === 'string' ? plainLanguageMessage(payload.message.trim()) : '';
+  const responseMessage = code === 'CONFLICT_IDENTITY_EMAIL' || code === 'FEATURE_POLICY_UNCONFIGURED'
+    ? userFacingMessage('', { code })
+    : typeof payload?.message === 'string'
+      ? userFacingMessage(payload.message, { code, fallback: defaultMessage })
+      : '';
   const fieldMessage = fieldErrors?.map((item) => item.msg).filter((item): item is string => Boolean(item?.trim())).join(' ');
   const retryDelay = status === 429 ? retryAfterDelayMs(retryAfter) : undefined;
   const retryGuidance = retryDelay && retryDelay > 0
     ? ` Wait at least ${Math.ceil(retryDelay / 1000)} seconds before trying again.`
     : '';
   const baseMessage = code === 'FEATURE_PAID_TOUR_UNAVAILABLE'
-    ? fallbackMessage(status, code)
-    : responseMessage || fieldMessage || fallbackMessage(status, code, Boolean(fieldErrors));
+    ? fallbackMessage(status, code, false, isReadRequest)
+    : responseMessage || fieldMessage || fallbackMessage(status, code, Boolean(fieldErrors), isReadRequest);
   const message = `${baseMessage}${retryGuidance}`;
 
   return new ApiRequestError(message, {

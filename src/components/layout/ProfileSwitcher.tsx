@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import Button from '../ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
 import { PROFILE_STRUCTURES_BY_KIND, profileService, type CreateProfileKind, type ProfileStructure } from '../../services/profileService';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 
 const profileKinds: Array<{ value: CreateProfileKind; label: string }> = [
   { value: 'buyer', label: 'Buyer' },
@@ -44,7 +45,7 @@ const ProfileSwitcher = ({ allowCreate = true }: ProfileSwitcherProps) => {
       await switchProfile(profileId);
       window.location.reload();
     } catch (raw) {
-      setError(raw instanceof Error ? raw.message : 'The profile exists, but could not be selected. Refresh profiles and try again.');
+      setError(apiErrorMessage(raw, 'Your profile was created, but we could not open it. Refresh the page and select it from your profiles.'));
     } finally {
       setSwitching(false);
     }
@@ -54,7 +55,7 @@ const ProfileSwitcher = ({ allowCreate = true }: ProfileSwitcherProps) => {
     event.preventDefault();
     if (!canCreateProfile || creating || switching || !name.trim()) return;
     if (!availableStructures.includes(structure)) {
-      setError('Choose a supported structure for this profile type.');
+      setError('Choose a different structure for this profile type.');
       return;
     }
     const selectedStructure = structure;
@@ -74,7 +75,7 @@ const ProfileSwitcher = ({ allowCreate = true }: ProfileSwitcherProps) => {
       operationPayloadRef.current = '';
       await selectCreatedProfile(result.profile.id);
     } catch (raw) {
-      setError(raw instanceof Error ? raw.message : 'Unable to create the profile. Keep the same details for a safe retry.');
+      setError(apiErrorMessage(raw, 'We could not create this profile. Please try again with the same details.'));
     } finally {
       setCreating(false);
     }
@@ -95,7 +96,7 @@ const ProfileSwitcher = ({ allowCreate = true }: ProfileSwitcherProps) => {
             await switchProfile(event.target.value);
             window.location.reload();
           } catch (raw) {
-            setError(raw instanceof Error ? raw.message : 'Unable to switch profile.');
+            setError(apiErrorMessage(raw, 'We could not open this profile. Please try again.'));
             setSwitching(false);
           }
         }}
@@ -108,7 +109,7 @@ const ProfileSwitcher = ({ allowCreate = true }: ProfileSwitcherProps) => {
       <summary aria-label="Create profile" title="Create profile" className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-full border border-outline-variant/30 bg-white text-lg font-medium text-secondary transition hover:bg-surface-container-low hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">+</summary>
       <div className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-outline-variant/20 bg-white p-4 text-left shadow-xl">
         <h2 className="text-sm font-bold text-on-surface">Create profile</h2>
-        <p className="mt-1 text-xs text-secondary">Profiles start private and unverified. Creating one does not grant verification or extra permissions.</p>
+        <p className="mt-1 text-xs text-secondary">New profiles start private and unverified. Creating one does not give it extra access.</p>
         <form className="mt-3 space-y-3" onSubmit={(event) => void createProfile(event)}>
           <label className="block text-xs font-semibold">Profile type
             <select className="mt-1 w-full rounded-lg border border-outline-variant/30 p-2 text-sm font-normal" value={kind} onChange={(event) => { const nextKind = event.target.value as CreateProfileKind; setKind(nextKind); setStructure(PROFILE_STRUCTURES_BY_KIND[nextKind][0]); }}>

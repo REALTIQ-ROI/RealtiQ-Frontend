@@ -21,7 +21,7 @@ const phoneVerificationLabel = (state: string) => ({ pending: 'Waiting for code'
 const phoneVerificationActionLabel = (action: string) => ({ requested: 'Code requested', sent: 'Code sent', verified: 'Phone number confirmed', failed: 'Verification unsuccessful', cancelled: 'Verification cancelled', expired: 'Code expired', challenge_created: 'Code requested', challenge_verified: 'Phone number confirmed' }[action] ?? 'Verification update');
 
 const errorText = (error: unknown) => {
-  if (error instanceof ApiRequestError) return `${error.message}${error.requestId ? ` · Support reference: ${error.requestId}` : ''}`;
+  if (error instanceof ApiRequestError) return error.message;
   return error instanceof Error ? error.message : 'The request could not be completed.';
 };
 

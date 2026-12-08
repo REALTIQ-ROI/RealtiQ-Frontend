@@ -33,7 +33,6 @@ const SellerComparisonInsights = ({ propertyId, profileId = '' }: SellerComparis
     return () => { current = false; };
   }, [propertyId, profileId, attempt]);
 
-  const requestId = error instanceof ApiRequestError ? error.requestId : undefined;
   const restricted = error instanceof ApiRequestError && (error.status === 403 || error.status === 404);
 
   return (
@@ -49,7 +48,6 @@ const SellerComparisonInsights = ({ propertyId, profileId = '' }: SellerComparis
       {loading ? <p role="status" className="mt-5 text-sm text-secondary">Loading comparison insights…</p> : null}
       {error ? <div role="status" className="mt-5 rounded-lg bg-surface-container-low p-4 text-sm text-secondary">
         <p>{restricted ? 'Comparison insights are not available for this listing in the current profile.' : 'Comparison insights could not be loaded right now.'}</p>
-        {requestId ? <p className="mt-2 text-xs">Support reference: {requestId}</p> : null}
       </div> : null}
       {data ? <>
         <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

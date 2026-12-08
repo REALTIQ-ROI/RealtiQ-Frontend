@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { authService } from '../../services/authService';
 import AuthLoader from '../../components/common/AuthLoader';
 import { marketAuthPath, useMarketAccessIntent } from '../../hooks/useMarketAccessIntent';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
+import { userFacingMessage } from '../../lib/userFacingMessage';
 
 type Status = 'loading' | 'success' | 'error';
 
@@ -17,7 +19,7 @@ const VerifyEmail = () => {
   const marketRedirect = useMarketAccessIntent();
   const loginPath = marketAuthPath(proxyInspectorVerification ? '/login?role=proxy_inspector' : '/login', marketRedirect);
   const [status, setStatus] = useState<Status>(token ? 'loading' : 'error');
-  const [message, setMessage] = useState(token ? '' : 'Invalid verification link. No token provided.');
+  const [message, setMessage] = useState(token ? '' : 'This verification link is incomplete. Request a new link.');
   const [countdown, setCountdown] = useState(3);
   // Prevents React StrictMode's double-invocation from firing two API calls.
   // The token is a one-time secret; a second request would return "already used".
@@ -35,13 +37,11 @@ const VerifyEmail = () => {
       .verifyEmail(token)
       .then((res) => {
         setStatus('success');
-        setMessage(res.message);
+        setMessage(userFacingMessage(res.message, { fallback: 'Your email has been verified. You can now sign in.' }));
       })
       .catch((err: unknown) => {
         setStatus('error');
-        setMessage(
-          err instanceof Error ? err.message : 'Email verification failed. Please try again.',
-        );
+        setMessage(apiErrorMessage(err, 'We could not verify your email. Please request a new link.'));
       });
   }, [token]);
 

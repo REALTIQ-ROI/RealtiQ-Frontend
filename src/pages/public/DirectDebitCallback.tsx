@@ -34,7 +34,7 @@ const callbackErrorMessage = (error: unknown): string => {
   if (error instanceof ApiRequestError) {
     if (error.status === 401) return 'Your session expired. Sign in again to check this mandate.';
     if (error.status === 403) return 'The selected profile cannot read payment authorizations. Switch to an eligible billing profile and check again.';
-    return `${error.message}${error.requestId ? ` · Support reference ${error.requestId}` : ''}`;
+    return error.message;
   }
   return error instanceof Error ? error.message : 'Unable to check the current mandate status.';
 };

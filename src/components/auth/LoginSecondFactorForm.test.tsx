@@ -63,7 +63,7 @@ describe('LoginSecondFactorForm', () => {
     await userEvent.type(screen.getByLabelText('Authenticator code'), '123456');
     await userEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Start sign-in again');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign in again');
     expect(screen.getByRole('button', { name: 'Return to sign in' })).toBeInTheDocument();
     expect(screen.getByLabelText('Authenticator code')).toBeDisabled();
   });
@@ -112,7 +112,7 @@ describe('LoginSecondFactorForm', () => {
     await userEvent.type(screen.getByLabelText('Authenticator code'), '123456');
     await userEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Start sign-in again');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign in again');
     expect(screen.getByRole('button', { name: 'Return to sign in' })).toBeInTheDocument();
     expect(onSuccess).not.toHaveBeenCalled();
   });

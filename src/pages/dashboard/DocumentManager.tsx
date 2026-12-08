@@ -16,6 +16,26 @@ type Section = 'documents' | 'templates';
 type ProtectedAction = 'approve' | 'issue' | 'sign' | 'archive';
 const documentStatusLabels: Record<string, string> = { draft: 'Draft', approval_pending: 'Waiting for approval', approved: 'Approved', issued: 'Issued', issuing: 'Being issued', signed: 'Signed', acknowledged: 'Receipt confirmed', archived: 'Archived', pending: 'Waiting', requested: 'Requested', declined: 'Declined', revoked: 'Access ended', active: 'Active', superseded: 'Replaced by a newer copy', rejected: 'Declined', failed: 'Could not complete', unavailable: 'Unavailable' };
 const label = (value: string) => documentStatusLabels[value] ?? value.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+const readinessReasonLabels: Record<string, string> = {
+  FEATURE_PRIVATE_ENVELOPE_UNCONFIGURED: 'Secure document protection has not been set up.',
+  FEATURE_MEDIA_STORAGE_UNCONFIGURED: 'Secure file storage has not been set up.',
+};
+const readinessCheckLabel = (state: string) => state === 'configured' ? 'Ready' : 'Not ready';
+const readinessAuthorityLabel = (state: string) => state === 'authorized' ? 'Allowed' : 'Not available';
+const readinessSignatoryLabel = (state: string) => ({
+  not_required: 'No additional signature is needed',
+  required: 'A signatory is required',
+  authorized: 'The required signatory is approved',
+  unavailable: 'Signatory status could not be confirmed',
+} as Record<string, string>)[state] ?? 'Signatory status could not be confirmed';
+const formatMaximumFileSize = (bytes: number) => `${new Intl.NumberFormat('en-NG', { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
+const readinessBlockerMessage = (readiness: DocumentManagerReadiness) => {
+  const knownReasons = [...new Set((readiness.issuance.reasonCodes ?? [])
+    .map((code) => readinessReasonLabels[code])
+    .filter((reason): reason is string => Boolean(reason)))];
+  const explanation = knownReasons.length ? knownReasons.join(' ') : 'A required document service is not ready.';
+  return `${explanation} Please contact your platform administrator for help.`;
+};
 const placeholders = (body: string) => [...new Set(Array.from(body.matchAll(/\{\{\s*([a-zA-Z][\w.-]*)\s*\}\}/g), (match) => match[1]))];
 
 const DocumentManager = () => {
@@ -99,7 +119,20 @@ const DocumentManager = () => {
     if (templateResult.status === 'fulfilled') { setTemplates(templateResult.value.items); setTemplatesCursor(templateResult.value.nextCursor); }
     else setTemplateError(templateResult.reason instanceof Error ? templateResult.reason.message : 'Templates are unavailable for this profile.');
     if (readinessResult.status === 'fulfilled') { setReadiness(readinessResult.value); setReadinessError(null); }
-    else { const requestId = readinessResult.reason instanceof ApiRequestError ? readinessResult.reason.requestId : undefined; setReadiness(null); setReadinessError(`Issuance readiness is unavailable for this profile.${requestId ? ` Support reference: ${requestId}.` : ''}`); }
+    else {
+      const error = readinessResult.reason;
+      console.warn('[DocumentManager] Could not load document issuing status', {
+        endpoint: '/api/document-manager/readiness',
+        occurredAt: new Date().toISOString(),
+        ...(error instanceof ApiRequestError ? {
+          status: error.status,
+          code: error.code,
+          requestId: error.requestId,
+          message: error.message,
+        } : { message: error instanceof Error ? error.message : 'Unknown request error' }),
+      });
+      setReadiness(null); setReadinessError('Issuance readiness is unavailable for this profile.');
+    }
     setLoading(false);
   }, [canIssueDocuments, canReadDocuments, clearPrivateState, profileId]);
 
@@ -301,7 +334,7 @@ const DocumentManager = () => {
     <section className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-secondary">Private, profile-scoped workspace</p><h2 className="text-3xl font-black">Document Manager</h2><p className="mt-1 text-sm text-secondary">Templates, drafts, issued records and recipient actions are checked against your selected profile.</p>{activeProfile ? <p className="mt-2 text-xs text-secondary">Current profile: <strong>{activeProfile.name}</strong></p> : <p role="alert" className="mt-2 text-sm text-error">Select a profile before viewing documents.</p>}</div><Button type="button" variant="secondary" onClick={() => void load()} disabled={loading}>Refresh</Button></div>
       <div className="flex gap-2" role="tablist" aria-label="Document workspace"><button type="button" role="tab" aria-selected={section === 'documents'} onClick={() => setSection('documents')} className={`rounded-lg px-4 py-2 text-sm font-bold ${section === 'documents' ? 'bg-primary text-on-primary' : 'bg-surface-container-low'}`}>Documents</button>{canIssueDocuments ? <button type="button" role="tab" aria-selected={section === 'templates'} onClick={() => setSection('templates')} className={`rounded-lg px-4 py-2 text-sm font-bold ${section === 'templates' ? 'bg-primary text-on-primary' : 'bg-surface-container-low'}`}>Templates</button> : null}</div>
-      {canIssueDocuments ? <Card className="p-4"><h3 className="font-bold">Sealed-document readiness</h3>{readinessError ? <p role="status" className="mt-2 text-sm text-secondary">Readiness could not be loaded: {readinessError}</p> : !readiness ? <p className="mt-2 text-sm text-secondary">Loading current issuance readiness…</p> : <><p role="status" className="mt-2 text-sm">Issuance {label(readiness.issuance.state)} · Authority {label(readiness.authority.state)} · Signatory {label(readiness.authority.signatory?.state ?? 'not provided')}</p><p className="mt-1 text-xs text-secondary">QR signing {label(readiness.qrSigning.state)} · Verification origin {label(readiness.verificationOrigin.state)} · Private envelope {label(readiness.privateEnvelope.state)} · Private storage {label(readiness.privateStorage.state)}{Number.isInteger(readiness.maxIssuedBytes) ? ` · Maximum ${Math.ceil((readiness.maxIssuedBytes ?? 0) / 1024)} KiB` : ''}</p>{readiness.issuance.reasonCodes?.length ? <p className="mt-1 text-xs text-secondary">Unavailable because: {readiness.issuance.reasonCodes.map(label).join(', ')}.</p> : null}<p className="mt-1 text-xs text-secondary">This check is for guidance. Your access and the latest document details are checked again before issuing.</p></>}</Card> : null}
+      {canIssueDocuments ? <Card className="p-4"><h3 className="font-bold">Document issuing status</h3>{readinessError ? <p role="status" className="mt-2 text-sm text-secondary">We couldn’t check whether documents can be issued. Refresh the page or try again later.</p> : !readiness ? <p className="mt-2 text-sm text-secondary">Checking whether documents can be issued…</p> : <><p role="status" className="mt-2 text-sm font-semibold">{readiness.issuance.usableNow ? 'Documents can be issued' : 'Documents can’t be issued right now'}</p><p className="mt-1 text-sm text-secondary">Permission: {readinessAuthorityLabel(readiness.authority.state)} · Sign-off: {readinessSignatoryLabel(readiness.authority.signatory?.state ?? 'unavailable')}</p><ul className="mt-3 grid gap-1 text-sm text-secondary sm:grid-cols-2"><li>Document authenticity check: {readinessCheckLabel(readiness.qrSigning.state)}</li><li>Verification link: {readinessCheckLabel(readiness.verificationOrigin.state)}</li><li>Secure document protection: {readinessCheckLabel(readiness.privateEnvelope.state)}</li><li>Secure file storage: {readinessCheckLabel(readiness.privateStorage.state)}</li>{Number.isInteger(readiness.maxIssuedBytes) ? <li>Maximum file size: {formatMaximumFileSize(readiness.maxIssuedBytes ?? 0)}</li> : null}</ul>{!readiness.issuance.usableNow ? <p className="mt-2 text-sm text-secondary">{readinessBlockerMessage(readiness)}</p> : null}<p className="mt-2 text-xs text-secondary">This status can change. Your permission and the document details are checked again when you issue a document.</p></>}</Card> : null}
       {!canIssueDocuments && canReadDocuments ? <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">This profile can read its available documents. Draft creation and templates require the current profile’s document-issue permission.</p> : null}
       {loading ? <LoadingState label="Loading documents for this profile…" /> : null}
       {section === 'documents' && !loading ? <>

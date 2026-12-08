@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import type { LoginSecondFactorChallenge } from '../../services/authService';
 import type { User } from '../../types';
+import { apiErrorMessage } from '../../utils/apiErrorMessage';
 
 interface LoginSecondFactorFormProps {
   challenge: LoginSecondFactorChallenge;
@@ -38,22 +39,22 @@ const LoginSecondFactorChallengeForm = ({ challenge, onSuccess }: LoginSecondFac
       onSuccess(user);
     } catch (raw) {
       const failure = raw as { message?: unknown; code?: unknown; status?: unknown };
-      const message = typeof failure.message === 'string' ? failure.message : 'Unable to verify the authenticator code.';
+      const message = apiErrorMessage(raw, 'We could not verify the code. Please try again.');
       const errorCode = typeof failure.code === 'string' ? failure.code : undefined;
       const status = typeof failure.status === 'number' ? failure.status : undefined;
 
       if (errorCode === 'AUTH_CHALLENGE_INVALID') {
         setChallengeUnavailable(true);
-        setError('This sign-in challenge expired or was already used. Start sign-in again to get a fresh challenge.');
+        setError('This sign-in request has expired or was already used. Sign in again to get a new code.');
       } else if (errorCode === 'AUTH_FACTOR_REQUIRED') {
         setChallengeUnavailable(true);
-        setError(`${message} This challenge cannot be completed. Return to sign in; if your authenticator is already enabled, contact support before retrying.`);
+        setError(`${message} Sign in again. If your authenticator app is already set up, contact support before trying again.`);
       } else if (errorCode === 'AUTH_FACTOR_RATE_LIMITED') {
         setChallengeUnavailable(true);
         setError('Too many invalid authenticator codes. Wait five minutes, then start sign-in again.');
       } else if (status === undefined || status >= 500) {
         setChallengeUnavailable(true);
-        setError('The verification result could not be confirmed. Start sign-in again before trying another code.');
+        setError('We could not confirm whether your code was accepted. Sign in again before trying another code.');
       } else {
         // Invalid codes and documented request rate limits keep the challenge visible;
         // the backend decides whether another attempt is allowed.
@@ -68,7 +69,7 @@ const LoginSecondFactorChallengeForm = ({ challenge, onSuccess }: LoginSecondFac
     <section aria-labelledby="login-second-factor-title" className="rounded-xl border border-outline-variant/20 bg-white p-5">
       <h2 id="login-second-factor-title" className="text-xl font-bold text-primary">Verify your sign-in</h2>
       <p className="mt-2 text-sm text-secondary">Enter the current code from your authenticator app to finish signing in.</p>
-      <p className="mt-2 text-xs text-secondary">This challenge expires at {new Date(challenge.expiresAt).toLocaleTimeString()}.</p>
+      <p className="mt-2 text-xs text-secondary">This code expires at {new Date(challenge.expiresAt).toLocaleTimeString()}.</p>
       <form className="mt-5 space-y-4" onSubmit={(event) => void onSubmit(event)}>
         <label htmlFor="login-authenticator-code" className="block text-sm font-semibold text-on-surface">
           Authenticator code

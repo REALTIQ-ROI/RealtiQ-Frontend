@@ -10,7 +10,7 @@ import Button from '../ui/Button';
 
 type Kind = 'escrow_refund' | 'proxy_settlement' | 'proxy_refund';
 type Execution = EscrowRefundExecution | ProxySettlementExecution | ProxyRefundExecution;
-const errorMessage = (raw: unknown) => raw instanceof ApiRequestError ? `${raw.message}${raw.requestId ? ` · Support reference: ${raw.requestId}` : ''}` : raw instanceof Error ? raw.message : 'Transfer details could not be loaded. Please try again.';
+const errorMessage = (raw: unknown) => raw instanceof ApiRequestError ? raw.message : raw instanceof Error ? raw.message : 'Transfer details could not be loaded. Please try again.';
 const isProxyRefund = (value: Execution): value is ProxyRefundExecution => !('beneficiaries' in value);
 
 const FinanceExecutionPanel = ({ kind, resourceId }: { kind: Kind; resourceId: string }) => {
