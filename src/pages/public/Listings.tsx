@@ -3,12 +3,15 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import PublicLayout from "../../components/layout/PublicLayout";
 import PropertyCard from "../../components/property/PropertyCard";
+import MatchingProjectSummary from '../../components/project/MatchingProjectSummary';
 import ActiveCatalogueFilters from "../../components/property/ActiveCatalogueFilters";
 import CatalogueResultInsights from '../../components/property/CatalogueResultInsights';
-import PropertyFiltersPanel from "../../components/property/PropertyFiltersPanel";
+import PropertyFiltersPanel, { CatalogueSort } from "../../components/property/PropertyFiltersPanel";
 import PropertyMap from "../../components/property/map/PropertyMap";
+import MapSearchToggle from "../../components/property/map/MapSearchToggle";
 import ErrorState from "../../components/ui/ErrorState";
 import LoadingState from "../../components/ui/LoadingState";
+import FilterDrawer from "../../components/ui/FilterDrawer";
 import { useAuth } from "../../contexts/AuthContext";
 import { useProperties as usePropertyCatalog } from "../../hooks/useProperties";
 import { personalisationService } from "../../services/personalisationService";
@@ -107,13 +110,14 @@ const Listings = () => {
     west: number;
     zoom: number;
   } | null>(null);
-  const [mapState, setMapState] = useState<{ queryKey: string; count: number | null; error: string | null; markers: CanonicalMapMarker[]; skipped: number; mode: 'properties' | 'clusters' | null; truncated: boolean; limit: number; facets: Record<string, unknown>; priceAggregateState: string | null; normalizationNotices: unknown[] }>({ queryKey: '', count: null, error: null, markers: [], skipped: 0, mode: null, truncated: false, limit: 0, facets: {}, priceAggregateState: null, normalizationNotices: [] });
-  const mapQuery = new URLSearchParams(displaySearchParams);
+  const [mapState, setMapState] = useState<{ profileId: string | null; queryKey: string; count: number | null; error: string | null; markers: CanonicalMapMarker[]; skipped: number; mode: 'properties' | 'clusters' | null; truncated: boolean; limit: number; facets: Record<string, unknown>; priceAggregateState: string | null; normalizationNotices: unknown[] }>({ profileId: activeProfile?.id ?? null, queryKey: '', count: null, error: null, markers: [], skipped: 0, mode: null, truncated: false, limit: 0, facets: {}, priceAggregateState: null, normalizationNotices: [] });
+  const [searchAsMove, setSearchAsMove] = useState(false);
+  const mapQuery = viewport ? writeCatalogueMapViewport(displaySearchParams, viewport, false) : new URLSearchParams(displaySearchParams);
   mapQuery.delete('page');
   mapQuery.delete('limit');
   const mapQueryKey = mapQuery.toString();
   const mapRequestIdentity = JSON.stringify([activeProfile?.id ?? null, mapQueryKey]);
-  const mapActive = displaySearchParams.get('mapActive') === 'true';
+  const mapActive = mapQuery.get('mapActive') === 'true';
   const requestedViewport = useMemo(() => {
     const keys = ['north', 'south', 'east', 'west', 'mapZoom'] as const;
     const values = keys.map((key) => Number(displaySearchParams.get(key)));
@@ -122,15 +126,14 @@ const Listings = () => {
     if (north! <= south! || east! <= west! || zoom! < 0) return null;
     return { north: north!, south: south!, east: east!, west: west!, zoom: zoom! };
   }, [displaySearchParams]);
-  const mapLoading = mapActive && mapState.queryKey !== mapRequestIdentity;
   const mapError = mapState.queryKey === mapRequestIdentity ? mapState.error : null;
-  const activeMapMarkers = useMemo(() => mapActive && mapState.queryKey === mapRequestIdentity
+  const activeMapMarkers = useMemo(() => mapActive && mapState.profileId === (activeProfile?.id ?? null)
     ? mapState.markers.map((marker) => {
       if (marker.kind !== 'property' || typeof marker.priceAmount !== 'number' || !marker.priceCurrency) return marker;
       const result = getPricePresentation(marker.priceAmount, marker.priceCurrency, displayCurrency, officialRate);
       return { ...marker, label: result.unsupportedCurrency ? result.displayText : formatCompactCurrencyAmount(result.displayAmount, result.displayCurrency) };
     })
-    : [], [displayCurrency, mapActive, mapRequestIdentity, mapState.markers, mapState.queryKey, officialRate]);
+    : [], [activeProfile?.id, displayCurrency, mapActive, mapState.markers, mapState.profileId, officialRate]);
   const resultsRef = useRef<HTMLDivElement>(null);
   const viewportKey = useRef("");
   const viewportInteracted = useRef(false);
@@ -172,7 +175,7 @@ const Listings = () => {
           adoptNormalization(result.normalization?.query ?? withoutUnsupportedCatalogueFilters(query), query);
         }
         const parsed = canonicalMapMarkers(result);
-        setMapState({ queryKey: mapRequestIdentity, count: Number.isFinite(result.total) ? result.total : null, error: null,
+        setMapState({ profileId: activeProfile?.id ?? null, queryKey: mapRequestIdentity, count: Number.isFinite(result.total) ? result.total : null, error: null,
           markers: parsed.markers, skipped: parsed.skipped, mode: result.mode,
           truncated: result.mode === 'properties' && result.truncated,
           limit: result.limit,
@@ -180,14 +183,14 @@ const Listings = () => {
           normalizationNotices: visibleCatalogueNotices(result.normalization?.notices) });
       })
       .catch((raw: unknown) => {
-        if (!controller.signal.aborted) setMapState({ queryKey: mapRequestIdentity, count: null, error: apiErrorMessage(raw, 'Map results are unavailable.'), markers: [], skipped: 0, mode: null, truncated: false, limit: 0, facets: {}, priceAggregateState: null, normalizationNotices: [] });
+        if (!controller.signal.aborted) setMapState({ profileId: activeProfile?.id ?? null, queryKey: mapRequestIdentity, count: null, error: apiErrorMessage(raw, 'Map results are unavailable.'), markers: [], skipped: 0, mode: null, truncated: false, limit: 0, facets: {}, priceAggregateState: null, normalizationNotices: [] });
       });
     return () => controller.abort();
   }, [mapQueryKey, mapRequestIdentity, adoptNormalization]);
 
   const handleApplyFilters = useCallback(
     (changes: Parameters<typeof writeCatalogueQuery>[0], clearAll = false, replace = false) => {
-      const patch = viewport && viewportInteracted.current && !clearAll
+      const patch = viewport && searchAsMove && viewportInteracted.current && !clearAll
         ? { ...changes, north: viewport.north, south: viewport.south, east: viewport.east, west: viewport.west, mapActive: true, mapZoom: viewport.zoom }
         : changes;
       const nextParams = writeCatalogueQuery(patch, { base: searchParams, resetPage: true, clearAll });
@@ -201,7 +204,7 @@ const Listings = () => {
       setSearchParams(nextParams, replace ? { replace: true } : undefined);
       applyFilters(nextParams);
     },
-    [applyFilters, searchParams, viewport, setSearchParams],
+    [applyFilters, searchParams, viewport, searchAsMove, setSearchParams],
   );
 
   const handleViewportChange = useCallback(
@@ -217,6 +220,7 @@ const Listings = () => {
       viewportKey.current = key;
       setViewport(nextViewport);
       if (userInitiated) viewportInteracted.current = true;
+      if (!searchAsMove || !userInitiated) return;
       const current = searchParamsRef.current;
       const nextParams = writeCatalogueMapViewport(current, nextViewport, userInitiated);
       if (nextParams.toString() === current.toString()) return;
@@ -225,7 +229,7 @@ const Listings = () => {
       setSearchParams(nextParams);
       applyFilters(nextParams, userInitiated ? 1 : cataloguePageFromQuery(nextParams));
     },
-    [applyFilters, requestedViewport, setSearchParams],
+    [applyFilters, requestedViewport, searchAsMove, setSearchParams],
   );
 
   const profileContext = useRef(activeProfile?.id ?? null);
@@ -234,7 +238,7 @@ const Listings = () => {
     if (profileContext.current === nextProfileId) return;
     profileContext.current = nextProfileId;
     clearResults();
-    setMapState({ queryKey: '', count: null, error: null, markers: [], skipped: 0, mode: null, truncated: false, limit: 0, facets: {}, priceAggregateState: null, normalizationNotices: [] });
+    setMapState({ profileId: nextProfileId, queryKey: '', count: null, error: null, markers: [], skipped: 0, mode: null, truncated: false, limit: 0, facets: {}, priceAggregateState: null, normalizationNotices: [] });
     void fetchProperties(filters, page);
   }, [activeProfile?.id, clearResults, fetchProperties, filters, page]);
 
@@ -332,33 +336,43 @@ const Listings = () => {
     } finally { setSavingSearch(false); }
   };
 
+  const [showMap, setShowMap] = useState(true);
+  const [mobileMap, setMobileMap] = useState(false);
   return (
     <PublicLayout fullHeight>
-      <section className="flex h-full min-h-0 flex-col lg:h-full">
-        <div className="flex flex-wrap items-center justify-end gap-3 px-4 pt-3">
-          {user ? <>
-            {!saveSearchOpen ? <button type="button" className="rounded-lg border border-outline-variant/30 bg-white px-4 py-2 text-sm font-bold text-primary" onClick={() => setSaveSearchOpen(true)}>{savedSearchEdit ? 'Update saved search' : 'Save this search'}</button> : null}
-            {saveSearchOpen ? <form onSubmit={(event) => void saveCurrentSearch(event)} className="flex flex-wrap items-center gap-2 rounded-lg bg-white p-2">
-              <label className="sr-only" htmlFor="saved-search-name">Saved search name</label>
-              <input id="saved-search-name" value={savedSearchName} onChange={(event) => setSavedSearchName(event.target.value)} maxLength={120} required placeholder="Name this search" className="rounded-md border border-outline-variant/30 px-3 py-2 text-sm" />
-              <SavedSearchAlertsFields value={savedSearchAlerts} onChange={(next) => { setSavedSearchAlerts(next); setSavedSearchAlertsDirty(true); }} idPrefix="catalogue-saved-search" />
-              <button type="submit" disabled={savingSearch || !savedSearchName.trim() || Boolean(savedSearchConflict && !reviewedLatestSavedSearch)} className="rounded-md bg-primary px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{savingSearch ? 'Saving…' : savedSearchEdit ? 'Update search' : 'Save search'}</button>
-              <button type="button" disabled={savingSearch} onClick={() => setSaveSearchOpen(false)} className="px-3 py-2 text-sm font-semibold text-secondary">Cancel</button>
-              {savedSearchEdit ? <p className="w-full text-xs text-secondary">Your saved search changed. Review the latest settings before saving your changes.</p> : null}
-              {savedSearchError ? <div role="alert" className="w-full rounded bg-amber-50 p-3 text-xs text-amber-950">{savedSearchError}{savedSearchConflict ? <><Link className="mt-2 inline-block font-bold underline" to={`/properties?${savedSearchFiltersToUrl(savedSearchConflict.filters)}`}>Open the latest saved search</Link><label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={reviewedLatestSavedSearch} onChange={(event) => setReviewedLatestSavedSearch(event.target.checked)} />I reviewed the latest saved search and want to use my current filters.</label></> : null}</div> : null}
-            </form> : null}
-          </> : null}
-        </div>
+      <section className="discovery-shell">
+        <FilterDrawer
+          open={saveSearchOpen && Boolean(user)}
+          title={savedSearchEdit ? 'Update saved search' : 'Save search'}
+          closeLabel="Close saved search"
+          onClose={() => setSaveSearchOpen(false)}
+          footer={<div className="flex items-center justify-end gap-3">
+            <button type="button" disabled={savingSearch} onClick={() => setSaveSearchOpen(false)} className="min-h-11 rounded-lg px-4 text-sm font-semibold text-secondary disabled:opacity-50">Cancel</button>
+            <button type="submit" form="catalogue-save-search-form" disabled={savingSearch || !savedSearchName.trim() || Boolean(savedSearchConflict && !reviewedLatestSavedSearch)} className="min-h-11 rounded-lg bg-primary px-5 text-sm font-bold text-white disabled:opacity-50">{savingSearch ? 'Saving…' : savedSearchEdit ? 'Update search' : 'Save search'}</button>
+          </div>}
+        >
+          <form id="catalogue-save-search-form" onSubmit={(event) => void saveCurrentSearch(event)} className="space-y-5 p-5">
+            <label htmlFor="saved-search-name" className="block text-sm font-bold text-on-surface">Search name</label>
+            <input id="saved-search-name" autoFocus value={savedSearchName} onChange={(event) => setSavedSearchName(event.target.value)} maxLength={120} required placeholder="Name this search" className="-mt-3 block w-full rounded-lg border border-outline-variant/30 bg-surface-container-lowest px-3 py-2.5 text-sm" />
+            <p className="text-sm text-secondary">This saves the filters currently shown on the Properties page{activeProfile ? ` to ${activeProfile.name}` : ''}.</p>
+            <SavedSearchAlertsFields value={savedSearchAlerts} onChange={(next) => { setSavedSearchAlerts(next); setSavedSearchAlertsDirty(true); }} idPrefix="catalogue-saved-search" />
+            {savedSearchError ? <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{savedSearchError}{savedSearchConflict ? <><Link className="mt-2 block font-bold underline" to={`/properties?${savedSearchFiltersToUrl(savedSearchConflict.filters)}`}>Open the latest saved search</Link><label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={reviewedLatestSavedSearch} onChange={(event) => setReviewedLatestSavedSearch(event.target.checked)} className="mt-1" /><span>I reviewed the latest saved search and want to use my current filters.</span></label></> : null}</div> : null}
+          </form>
+        </FilterDrawer>
         <PropertyFiltersPanel
           key={catalogueFilterFormKey(searchParams)}
           initialFilters={readCatalogueQuery(searchParams)}
           initialQuery={searchParams}
           activeProfile={activeProfile}
+          onSaveSearch={() => user ? setSaveSearchOpen(true) : navigate('/login')}
           onApply={handleApplyFilters}
         />
-        <div className="min-h-0 flex-1 lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(380px,1fr)]">
+        <ActiveCatalogueFilters params={searchParams} onClear={clearFilterChip} />
+        <div className="flex items-center justify-between gap-2 border-b border-outline-variant/20 px-4 py-2 md:hidden"><span className="text-sm font-bold">{total.toLocaleString()} Properties</span><button className="rounded-lg border px-4 py-2 text-sm font-bold" onClick={() => { setShowMap(true); setMobileMap(!mobileMap); }}>{mobileMap ? 'List' : 'Map'}</button></div>
+        <div className={`discovery-body ${showMap ? '' : 'map-hidden'} ${mobileMap ? 'mobile-map' : ''}`}>
+
           <section
-            className="relative h-[52vh] min-h-[420px] overflow-hidden bg-surface-container-low lg:h-full lg:min-h-0"
+            className="discovery-map bg-surface-container-low"
             aria-label="Property map panel"
           >
             <PropertyMap
@@ -385,27 +399,23 @@ const Listings = () => {
               requestedViewport={requestedViewport}
               onSelectProperty={selectProperty}
             />
-            {loading ? (
-              <div className="absolute left-4 top-4 z-[1000] rounded-full bg-white/95 px-3 py-2 text-xs font-bold text-secondary shadow">
-                Updating this area…
-              </div>
-            ) : null}
-            {mapActive && (mapLoading || mapError || (mapState.queryKey === mapRequestIdentity && (mapState.priceAggregateState === 'fx_unconfigured' || mapState.normalizationNotices.length > 0 || mapState.truncated))) ? <div className="absolute bottom-4 left-4 z-[1000] max-w-[min(90%,340px)] rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-secondary shadow" role="status">
-              {mapLoading ? 'Checking map results…' : mapError ? `Map results unavailable: ${mapError}` : null}
-              {!mapLoading && !mapError && mapState.queryKey === mapRequestIdentity && mapState.priceAggregateState === 'fx_unconfigured' ? <span className="block font-semibold text-amber-800">Price summaries are unavailable in this currency right now.</span> : null}
-              {!mapLoading && !mapError && mapState.queryKey === mapRequestIdentity && mapState.truncated ? <span className="block font-normal">The map shows up to {mapState.limit} property markers. Zoom in or narrow the area to view more detail.</span> : null}
-              {!mapLoading && !mapError && mapState.queryKey === mapRequestIdentity ? mapState.normalizationNotices.map((notice, index) => mapNoticeText(notice) ? <span key={`map-notice-${index}`} className="mt-1 block font-normal">Search notice: {mapNoticeText(notice)}</span> : null) : null}
+            <MapSearchToggle className="left-4 top-4" checked={searchAsMove} onChange={(enabled) => { setSearchAsMove(enabled); if (enabled && viewport) handleApplyFilters({ north: viewport.north, south: viewport.south, east: viewport.east, west: viewport.west, mapZoom: viewport.zoom, mapActive: true }); }} />
+            {mapActive && (mapError || (mapState.queryKey === mapRequestIdentity && (mapState.priceAggregateState === 'fx_unconfigured' || mapState.normalizationNotices.length > 0 || mapState.truncated))) ? <div className="absolute bottom-4 left-4 z-[1000] max-w-[min(90%,340px)] rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-secondary shadow" role="status">
+              {mapError ? `Map results unavailable: ${mapError}` : null}
+              {!mapError && mapState.queryKey === mapRequestIdentity && mapState.priceAggregateState === 'fx_unconfigured' ? <span className="block font-semibold text-amber-800">Price summaries are unavailable in this currency right now.</span> : null}
+              {!mapError && mapState.queryKey === mapRequestIdentity && mapState.truncated ? <span className="block font-normal">The map shows up to {mapState.limit} property markers. Zoom in or narrow the area to view more detail.</span> : null}
+              {!mapError && mapState.queryKey === mapRequestIdentity ? mapState.normalizationNotices.map((notice, index) => mapNoticeText(notice) ? <span key={`map-notice-${index}`} className="mt-1 block font-normal">Search notice: {mapNoticeText(notice)}</span> : null) : null}
             </div> : null}
           </section>
           <section
-            className="flex min-h-[480px] min-w-0 flex-col border-l border-outline-variant/20 bg-surface lg:min-h-0"
+            className="discovery-results flex flex-col"
             aria-label="Property results"
           >
             <header className="shrink-0 border-b border-outline-variant/20 bg-surface px-4 py-3 sm:px-6">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h1 className="font-headline text-xl font-extrabold tracking-tight text-on-surface">
-                    Properties
+                    {total.toLocaleString()} Properties
                   </h1>
                   <p className="mt-1 text-xs font-semibold text-secondary">
                     {formatRange(page, total)}
@@ -423,12 +433,13 @@ const Listings = () => {
                   Refresh
                 </button>
               </div>
-              <FxDisplayControl className="mt-3" />
+              <div className="mt-3 flex flex-wrap items-center gap-3"><CatalogueSort value={searchParams.get('sort') ?? 'recommended'} onChange={(sort) => handleApplyFilters({ sort })}/><button className="hidden min-h-11 rounded-lg border px-4 py-2 text-sm font-bold md:block" onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide Map' : 'Show Map'}</button><Link to="/compare#compare-suggestions" className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm font-bold">Compare Top Matches</Link></div>
+              <details className="mt-2 text-xs"><summary className="cursor-pointer font-semibold">Display currency &amp; exchange rate</summary><FxDisplayControl className="mt-2" /></details>
             </header>
             {notices.length > 0 ? <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900" role="status">
               {notices.map((notice, index) => <p key={index}>{typeof notice === 'string' ? notice : notice && typeof notice === 'object' && 'code' in notice ? String(notice.code) : 'Some search options were adjusted to show the closest matching results.'}</p>)}
             </div> : null}
-            <ActiveCatalogueFilters params={searchParams} onClear={clearFilterChip} />
+
             <div className="px-4 pt-3 sm:px-5"><CatalogueResultInsights diagnostics={diagnostics} onApplySuggestion={(patch) => handleApplyFilters(patch)} /></div>
             <div
               ref={resultsRef}
@@ -458,7 +469,10 @@ const Listings = () => {
                 </div>
               ) : null}
               {properties.length > 0 ? (
-                <div className="grid grid-cols-1 gap-4">
+                <MatchingProjectSummary params={searchParams} />
+              ) : null}
+              {properties.length > 0 ? (
+                <div className="discovery-card-grid">
                   {properties.map((property) => (
                     <div
                       id={`property-card-${propertyRouteReference(property)}`}
@@ -473,6 +487,7 @@ const Listings = () => {
                       }
                     >
                       <PropertyCard
+                        discovery
                         property={property}
                         showSaveAction
                         showCompareAction

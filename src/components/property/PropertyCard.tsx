@@ -25,11 +25,13 @@ const PropertyCard = ({
   showSaveAction = false,
   showCompareAction = false,
   onSave,
+  discovery = false,
 }: {
   property: Property;
   showSaveAction?: boolean;
   showCompareAction?: boolean;
   onSave?: (property: Property) => void;
+  discovery?: boolean;
 }) => {
   const location = useLocation();
   const { isAuthenticated, activeProfile } = useAuth();
@@ -83,7 +85,7 @@ const PropertyCard = ({
   }, [activeProfile?.id, activeProfile?.kind, isAuthenticated, property.titleDocumentReferences, routeReference]);
 
   return (
-    <article className="group bg-surface-container-lowest rounded-xl overflow-hidden border border-outline-variant/10 hover:shadow-lg transition-shadow duration-300">
+    <article className={`group bg-surface-container-lowest rounded-xl overflow-hidden border border-outline-variant/10 hover:shadow-lg transition-shadow duration-300 ${discovery ? 'discovery-property-card' : ''}`}>
       {/* Image */}
       <div className="aspect-[4/3] overflow-hidden bg-surface-container-low relative">
         {coverUrl ? (
@@ -97,6 +99,7 @@ const PropertyCard = ({
             />
           ) : (
             <img
+              loading="lazy"
               src={coverUrl}
               alt={title}
               className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -110,6 +113,8 @@ const PropertyCard = ({
           </div>
         )}
 
+        {discovery && routeReference ? <Link to={`/properties/${routeReference}`} state={{ from: `${location.pathname}${location.search}`, discoveryFrom: (location.state as { discoveryFrom?: string } | null)?.discoveryFrom }} aria-label={`View ${title}`} className="absolute inset-0" /> : null}
+        {discovery && property.media?.length ? <span className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-black/65 px-3 py-1 text-xs font-bold text-white">{property.media.filter((item) => item.type !== 'video').length} Photos{property.media.some((item) => item.type === 'video') ? ' · Video' : ''}</span> : null}
         {/* Badges */}
         <div className="absolute top-3 left-3 flex flex-col gap-1.5">
           {property.featured && (
@@ -149,6 +154,7 @@ const PropertyCard = ({
 
       {/* Body */}
       <div className="p-5 space-y-3">
+        {discovery ? <div className="text-xl font-black"><FxPriceDisplay amount={property.price} currency={property.currency} priceOnApplication={priceOnApplication} /></div> : null}
         <div className="flex justify-between items-start gap-2">
           <div className="min-w-0">
             <h3
@@ -162,12 +168,12 @@ const PropertyCard = ({
               {propertyLocation}
             </p>
           </div>
-          <span
+          {!discovery ? <span
             className="font-black text-base text-on-surface shrink-0"
             style={{ fontFamily: 'Manrope, sans-serif' }}
           >
             <FxPriceDisplay amount={property.price} currency={property.currency} priceOnApplication={priceOnApplication} />
-          </span>
+          </span> : null}
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -201,7 +207,7 @@ const PropertyCard = ({
         </div>
         <PaymentTypeBadges paymentTypes={paymentTypes} />
 
-        <div className="flex items-center gap-3 text-xs text-on-surface-variant pt-3 border-t border-outline-variant/20">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-on-surface-variant pt-3 border-t border-outline-variant/20">
           <span className="flex items-center gap-1">
             <span className="material-symbols-outlined text-xs">bed</span>
             {formatCount(property.bedrooms)} Beds

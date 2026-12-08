@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import Footer from '../../../components/layout/Footer';
 import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
 import { normalizeVerificationEmail } from '../../../lib/emailVerification';
@@ -43,26 +44,25 @@ const LandlordRegistration = () => {
   };
 
   return (
-    <div className="bg-surface text-on-surface min-h-screen overflow-x-hidden" style={{ fontFamily: 'Inter, sans-serif' }}>
+    <div className="auth-experience bg-surface text-on-surface min-h-screen overflow-x-hidden">
       <header className="fixed top-0 w-full z-50 flex justify-between items-center px-8 py-6 max-w-screen-2xl mx-auto">
         <Link
           to="/"
           className="text-2xl font-black tracking-tighter text-slate-900"
           style={{ fontFamily: 'Manrope, sans-serif' }}
         >
-          RealtIQ
+          REALTIQ
         </Link>
         <Link
           to="/properties"
-          className="text-sm font-semibold text-secondary hover:text-primary transition-colors flex items-center gap-2"
+          className="text-sm font-semibold text-secondary hover:text-primary transition-colors"
         >
           Back to Explore
-          <span className="material-symbols-outlined text-sm">arrow_forward</span>
         </Link>
       </header>
 
-      <main className="min-h-screen flex flex-col md:flex-row">
-        <div className="hidden md:flex md:w-1/2 lg:w-3/5 bg-primary-container relative overflow-hidden items-center justify-center p-20">
+      <main className="auth-registration-layout">
+        <div className="auth-visual auth-visual--registration bg-primary-container relative overflow-hidden">
           <div className="absolute inset-0 opacity-40">
             <img
               alt="Minimalist modern villa architecture"
@@ -72,37 +72,29 @@ const LandlordRegistration = () => {
           </div>
           <div className="relative z-10 max-w-lg">
             <span className="inline-block px-4 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[10px] uppercase tracking-widest font-bold mb-6">
-              Curated Selection
+              REALTIQ · SELLER PORTAL
             </span>
             <h1
               className="font-extrabold text-white leading-[1.1] tracking-tighter mb-8 text-5xl lg:text-7xl"
               style={{ fontFamily: 'Manrope, sans-serif' }}
             >
-              The Archive of <br />
-              Fine Living.
+              A better way to <br />
+              present property.
             </h1>
             <p className="text-on-primary-container text-lg max-w-md font-light leading-relaxed mb-12">
-              Join RealtIQ as a property seller and manage listings, buyer interest, and property workflows from a dedicated
-              portfolio dashboard.
+              Create a seller account to manage listings, buyer interest and property work from one place.
             </p>
-            <div className="flex items-center gap-4 text-white">
-              <div className="flex -space-x-3">
-                <div className="w-10 h-10 rounded-full border-2 border-primary-container bg-surface-container-highest" />
-                <div className="w-10 h-10 rounded-full border-2 border-primary-container bg-surface-container-high" />
-                <div className="w-10 h-10 rounded-full border-2 border-primary-container bg-surface-container-low" />
-              </div>
-              <span className="text-sm font-medium opacity-80">Joined by 4,200+ curators</span>
-            </div>
+            <p className="border-t border-white/30 pt-5 text-sm font-medium text-white/80">Manage your property in one place</p>
           </div>
         </div>
 
-        <div className="flex-1 flex flex-col justify-center items-center px-6 py-16 bg-surface">
+        <div className="auth-registration-form bg-surface">
           <div className="w-full max-w-md">
             <div
               className="md:hidden text-2xl font-black tracking-tighter text-slate-900 mb-12 text-center"
               style={{ fontFamily: 'Manrope, sans-serif' }}
             >
-              RealtIQ
+              REALTIQ
             </div>
 
             <div className="mb-8 text-center md:text-left">
@@ -112,7 +104,7 @@ const LandlordRegistration = () => {
               >
                 Create Account
               </h2>
-              <p className="text-secondary font-medium">Elevate your property management in seconds.</p>
+              <p className="text-secondary font-medium">Create your seller account to manage your properties.</p>
             </div>
 
             <div className="grid gap-3 mb-7 grid-cols-1">
@@ -203,7 +195,7 @@ const LandlordRegistration = () => {
                 type="submit"
                 disabled={isLoading}
               >
-                {isLoading ? 'Creating Account...' : 'Start Curating'}
+                {isLoading ? 'Creating Account...' : 'Create Account'}
                 <span className="material-symbols-outlined group-hover:translate-x-1 transition-transform">
                   chevron_right
                 </span>
@@ -223,11 +215,7 @@ const LandlordRegistration = () => {
         </div>
       </main>
 
-      <div className="fixed bottom-6 w-full flex justify-center gap-8 md:justify-end md:pr-12 text-[10px] uppercase tracking-tighter text-outline pointer-events-none">
-        <span className="pointer-events-auto cursor-pointer hover:text-primary transition-colors">Support</span>
-        <span className="pointer-events-auto cursor-pointer hover:text-primary transition-colors">Privacy</span>
-        <span className="pointer-events-auto cursor-pointer hover:text-primary transition-colors">Security</span>
-      </div>
+      <Footer />
     </div>
   );
 };

@@ -25,6 +25,13 @@ export interface ProxyPricing {
 
 export interface PublicInspectorProfile {
   _id: string;
+  id?: string;
+  name?: string;
+  roleLabel?: string;
+  profileImageUrl?: string;
+  verified?: boolean;
+  bookingUserId?: string;
+  qualifyingReviewCount?: number;
   user?: EntityRef<{ _id: string; name: string }> | null;
   professionalType: ProfessionalType;
   professionalTitle?: string; bio?: string; yearsOfExperience?: number; specialties?: string[];

@@ -107,7 +107,7 @@ const CreateProxyInspection = () => {
     }
   };
 
-  const agentDirectoryPath = `/proxy-inspectors${propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : ''}`;
+  const agentDirectoryPath = `/partners?kind=inspection_partner${propertyId ? `&propertyId=${encodeURIComponent(propertyId)}` : ''}`;
   const agentDisplayName = inspectorName || 'Inspection Partner';
 
   return (

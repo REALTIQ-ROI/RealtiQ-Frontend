@@ -94,7 +94,7 @@ const ForgotPassword = () => {
         </div>
 
         {error ? <p className="text-error text-sm">{error}</p> : null}
-        {success ? <p className="text-emerald-700 text-sm">{success}</p> : null}
+        {success ? <p className="text-primary text-sm">{success}</p> : null}
 
         <Button type="submit" fullWidth disabled={isLoading || cooldown > 0 || Boolean(emailError)}>
           {isLoading ? 'Sending...' : cooldown > 0 ? `Resend in ${cooldown}s` : 'Send Reset Link'}

@@ -1,3 +1,4 @@
+import FollowButton from '../ui/FollowButton';
 import { Link, useLocation } from 'react-router-dom';
 import type { ProjectCard as ProjectCardType } from '../../types';
 import { formatCurrencyRangesForDisplay, labelize, projectStatusClasses } from '../../utils/projectFormatters';
@@ -9,11 +10,12 @@ import { useFxDisplay } from '../../contexts/FxDisplayContext';
 interface ProjectCardProps {
   project: ProjectCardType;
   requirePublishedToView?: boolean;
+  horizontal?: boolean;
 }
 
 const internalProjectStates = new Set(['draft', 'suspended', 'unpublished']);
 
-const ProjectCard = ({ project, requirePublishedToView = false }: ProjectCardProps) => {
+const ProjectCard = ({ project, requirePublishedToView = false, horizontal = false }: ProjectCardProps) => {
   const location = useLocation();
   const { dictionary } = useCanonicalFieldDictionary();
   const { displayCurrency, officialRate } = useFxDisplay();
@@ -67,9 +69,10 @@ const ProjectCard = ({ project, requirePublishedToView = false }: ProjectCardPro
   );
 
   return (
-    <article className="overflow-hidden rounded-xl border border-outline-variant/10 bg-surface-container-lowest transition-shadow hover:shadow-lg">
+    <article className={`${horizontal ? 'project-result-card' : ''} overflow-hidden rounded-xl border border-outline-variant/10 bg-surface-container-lowest transition-shadow hover:shadow-lg`}>
       {canViewProject ? <Link to={path} state={navigationState} className="block">{media}</Link> : media}
-      <div className="space-y-4 p-5">
+      <div className="space-y-3 p-4">
+        {horizontal ? <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-secondary">Developer Project</span><FollowButton id={project._id} project /></div> : null}
         <div>
           {canViewProject ? (
             <Link to={path} state={navigationState} className="text-lg font-black tracking-tight text-on-surface hover:underline">
@@ -104,10 +107,11 @@ const ProjectCard = ({ project, requirePublishedToView = false }: ProjectCardPro
           </div>
         ) : null}
 
+        {horizontal && canViewProject ? <Link to={`/projects/${project.slug || project._id}/properties${location.search}`} state={navigationState} className="inline-flex min-h-11 items-center rounded-lg border border-outline-variant/30 px-3 py-2 text-sm font-bold">{typeof project.matchingUnitCount === 'number' ? 'View Matching Units' : 'View Available Units'}</Link> : null}
         <div className="flex items-center justify-between gap-3 border-t border-outline-variant/10 pt-4">
           {project.developer?.name ? <div className="min-w-0 text-xs text-secondary"><p className="font-bold">Developer project</p><p className="mt-1 truncate">{project.developer.name}</p></div> : <span />}
           {canViewProject ? (
-            <Link to={path} state={navigationState} className="text-sm font-bold text-primary hover:underline">View project</Link>
+            <Link to={path} state={navigationState} className="text-sm font-bold text-primary hover:underline">{horizontal ? 'Open Project Page' : 'View project'}</Link>
           ) : (
             <span className="cursor-not-allowed text-sm font-bold text-secondary opacity-60" aria-disabled="true">
               View project

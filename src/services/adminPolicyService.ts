@@ -3,7 +3,7 @@ import { adminPolicyKeys, type AdminPolicyKey } from './adminPolicyRegistry';
 
 // Policy cards are loaded independently. Bound stalled reads so a single
 // unresponsive policy route cannot leave its card spinning indefinitely.
-const POLICY_READ_TIMEOUT_MS = 20_000;
+const POLICY_READ_TIMEOUT_MS = 30_000;
 
 export { adminPolicyKeys };
 export type { AdminPolicyKey };

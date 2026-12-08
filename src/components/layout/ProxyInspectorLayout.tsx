@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 
 const links = [
   ['/proxy/tasks', 'Tasks'], ['/proxy-inspector/onboarding', 'Inspection Partner setup'], ['/dashboard/verification', 'Profile KYC'],
-  ['/proxy-inspector/payout-account', 'Payout account'], ['/account/security', 'Account security'], ['/proxy-inspectors', 'Public directory'],
+  ['/proxy-inspector/payout-account', 'Payout account'], ['/account/security', 'Account security'], ['/partners?kind=inspection_partner', 'Public directory'],
 ] as const;
 const ProxyInspectorLayout = ({ children, title }: { children: ReactNode; title: string }) => {
   const { user, logout } = useAuth();

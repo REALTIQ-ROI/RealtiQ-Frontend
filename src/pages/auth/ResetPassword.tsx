@@ -94,7 +94,7 @@ const ResetPassword = () => {
         />
 
         {error ? <p className="text-error text-sm">{error}</p> : null}
-        {success ? <p className="text-emerald-700 text-sm">{success}</p> : null}
+        {success ? <p className="text-primary text-sm">{success}</p> : null}
 
         <Button
           type="submit"

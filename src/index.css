@@ -22,8 +22,8 @@ a {
 }
 /* Mapbox price pins follow RealtiQ's primary palette. */
 .realtiq-map-marker { background: transparent; border: 0; }
-.realtiq-map-marker span { display: block; position: relative; width: max-content; min-width: 64px; transform: translateX(-50%); border-radius: 999px; background: var(--color-primary, #173d32); color: white; padding: 7px 10px; text-align: center; font-size: 11px; font-weight: 800; box-shadow: 0 4px 12px rgb(0 0 0 / .25); }
-.realtiq-map-marker span::after { content: ''; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); border: 6px solid transparent; border-top-color: var(--color-primary, #173d32); border-bottom: 0; }
+.realtiq-map-marker span { display: block; position: relative; width: max-content; min-width: 64px; transform: translateX(-50%); border-radius: 999px; background: var(--color-primary, #000); color: white; padding: 7px 10px; text-align: center; font-size: 11px; font-weight: 800; box-shadow: 0 4px 12px rgb(0 0 0 / .25); }
+.realtiq-map-marker span::after { content: ''; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); border: 6px solid transparent; border-top-color: var(--color-primary, #000); border-bottom: 0; }
 .mapboxgl-map { font-family: inherit; z-index: 0; }
 .leaflet-container { font-family: inherit; z-index: 0; }
 

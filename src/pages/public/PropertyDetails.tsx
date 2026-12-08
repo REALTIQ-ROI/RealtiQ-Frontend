@@ -1311,7 +1311,7 @@ const PropertyDetails = () => {
                     fullWidth
                     variant='secondary'
                     onClick={() => {
-                      const path = `/proxy-inspectors?propertyId=${encodeURIComponent(property._id)}`;
+                      const path = `/partners?kind=inspection_partner&propertyId=${encodeURIComponent(property._id)}`;
                       navigate(path);
                     }}
                   >

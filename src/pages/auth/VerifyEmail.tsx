@@ -67,22 +67,21 @@ const VerifyEmail = () => {
 
   return (
     <div
-      className="min-h-screen flex flex-col items-center justify-center px-6"
-      style={{ backgroundColor: '#f7f9fb', fontFamily: 'Inter, sans-serif' }}
+      className="auth-experience min-h-screen flex flex-col items-center justify-center px-6 py-12"
     >
-      <div className="w-full max-w-md bg-white rounded-2xl p-10 shadow-sm text-center">
+      <div className="auth-form-card w-full max-w-md p-8 text-center sm:p-10">
         <Link
           to="/"
           className="text-2xl font-black tracking-tighter text-slate-900 mb-8 block"
           style={{ fontFamily: 'Manrope, sans-serif' }}
         >
-          RealtIQ
+          REALTIQ
         </Link>
 
         {status === 'success' ? (
           <>
-            <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-6">
-              <span className="material-symbols-outlined text-green-600 text-3xl">check_circle</span>
+            <div className="w-16 h-16 rounded-full bg-surface-container-low flex items-center justify-center mx-auto mb-6">
+              <span className="material-symbols-outlined text-primary text-3xl">check_circle</span>
             </div>
             <h1
               className="text-2xl font-extrabold text-slate-900 tracking-tight mb-3"

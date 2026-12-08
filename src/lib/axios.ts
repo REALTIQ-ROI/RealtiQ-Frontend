@@ -173,13 +173,20 @@ const fallbackMessage = (status: number, code?: string, hasFieldErrors = false):
 export const normalizeApiError = (error: AxiosError<unknown>): Error => {
   if (axios.isCancel(error) || error.code === 'ERR_CANCELED') return error;
 
+  const method = error.config?.method?.toUpperCase();
+  const isReadRequest = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+
   if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
-    return new ApiRequestError('This action is taking longer than expected. Check its latest status before trying again; it may already have gone through.');
+    return new ApiRequestError(isReadRequest
+      ? 'This information is taking longer than expected to load. Please try again.'
+      : 'This action is taking longer than expected. Check its latest status before trying again; it may already have gone through.');
   }
 
   const response = error.response;
   if (!response) {
-    return new ApiRequestError('We could not confirm whether this action was completed. Check its latest status before trying again; it may already have gone through.');
+    return new ApiRequestError(isReadRequest
+      ? 'We could not load this information. Check your connection and try again.'
+      : 'We could not confirm whether this action was completed. Check its latest status before trying again; it may already have gone through.');
   }
 
   const status = response.status;

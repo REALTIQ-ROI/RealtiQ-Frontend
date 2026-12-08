@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { locationService, locationSuggestionFailureMessage, type LocationSuggestion, type LocationSuggestionLevel } from '../../services/locationService';
 
 interface Props {
@@ -13,6 +13,7 @@ interface Props {
 }
 
 const LocationSuggestionInput = ({ label, level, value, parentId, onChange, onSelect, enabled = true, className = '' }: Props) => {
+  const inputId = useId();
   const query = value.trim();
   const requestKey = `${level}:${parentId ?? ''}:${query}`;
   const [result, setResult] = useState<{
@@ -48,8 +49,8 @@ const LocationSuggestionInput = ({ label, level, value, parentId, onChange, onSe
   }, [enabled, level, parentId, query, requestKey, retryNonce]);
 
   return <div className="relative">
-    <label className="sr-only" htmlFor={`location-${level}`}>{label}</label>
-    <input id={`location-${level}`} aria-label={label} aria-autocomplete="list" aria-expanded={Boolean(suggestions.length)} maxLength={80} disabled={!enabled} value={value} onChange={(event) => onChange(event.target.value)} className={className} placeholder={`Search ${label.toLowerCase()}`} />
+    <label className="sr-only" htmlFor={inputId}>{label}</label>
+    <input id={inputId} aria-label={label} aria-autocomplete="list" aria-expanded={Boolean(suggestions.length)} maxLength={80} disabled={!enabled} value={value} onChange={(event) => onChange(event.target.value)} className={className} placeholder={`Search ${label.toLowerCase()}`} />
     {loading ? <p role="status" className="mt-1 text-[11px] font-medium text-secondary">Finding published locations…</p> : null}
     {level !== 'state' && query.length >= 2 && !parentId ? <p className="mt-1 text-[11px] font-medium text-secondary">Select a parent location first to get suggestions.</p> : null}
     {query.length > 80 ? <p role="alert" className="mt-1 text-[11px] font-medium text-amber-800">Search text can be at most 80 characters.</p> : null}

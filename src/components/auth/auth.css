@@ -1,0 +1,195 @@
+.auth-experience {
+  background: #f7f9fb;
+  color: #191c1e;
+}
+
+.auth-experience > header {
+  position: sticky !important;
+  top: 0;
+  width: 100%;
+  max-width: none;
+  min-height: 76px;
+  border-bottom: 1px solid rgb(25 28 30 / 8%);
+  background: rgb(255 255 255 / 94%);
+  backdrop-filter: blur(16px);
+  z-index: 50;
+}
+
+.auth-experience .auth-header-inner {
+  max-width: 1280px;
+  margin-inline: auto;
+}
+
+.auth-experience > main {
+  padding-top: clamp(2rem, 5vw, 4.5rem);
+  padding-bottom: clamp(2rem, 5vw, 4.5rem);
+}
+
+.auth-split-card {
+  border: 1px solid rgb(25 28 30 / 8%);
+  border-radius: 24px;
+  box-shadow: 0 28px 80px rgb(25 28 30 / 9%);
+}
+
+.auth-visual {
+  isolation: isolate;
+  background: #111c2d;
+}
+
+.auth-visual::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: linear-gradient(180deg, rgb(17 28 45 / 42%) 0%, rgb(17 28 45 / 94%) 100%);
+  pointer-events: none;
+}
+
+.auth-visual > img,
+.auth-visual > div:first-child img {
+  filter: saturate(.76);
+}
+
+.auth-visual > div:not(:first-child) {
+  z-index: 1;
+}
+
+.auth-visual p {
+  color: rgb(255 255 255 / 82%);
+}
+
+.auth-visual--registration {
+  min-height: 100%;
+}
+
+.auth-registration-form {
+  min-width: 0;
+}
+
+.auth-experience > main.auth-registration-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 38%) minmax(0, 62%);
+  width: min(100% - 2rem, 1080px);
+  min-height: 0;
+  margin: 2rem auto 4rem;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #c6c6cd;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 24px 64px rgb(17 28 45 / 8%);
+}
+
+.auth-experience .auth-visual--registration {
+  position: relative;
+  top: auto;
+  display: flex !important;
+  width: 100% !important;
+  padding: 2.5rem !important;
+  align-items: flex-end;
+}
+
+.auth-visual--registration h1 {
+  max-width: 360px;
+  margin-bottom: .75rem;
+  font-size: clamp(2rem, 3vw, 2.5rem);
+  line-height: 1.12;
+}
+
+.auth-visual--registration p {
+  max-width: 340px;
+  margin-bottom: 0;
+  font-size: .95rem;
+  line-height: 1.5;
+}
+
+.auth-visual--registration p:last-child {
+  display: none;
+}
+
+.auth-experience .auth-registration-form {
+  display: block;
+  padding: 2.5rem clamp(1.5rem, 4vw, 3.5rem) 3rem !important;
+  background: #fff;
+}
+
+.auth-registration-form > div {
+  max-width: 520px;
+  margin-inline: auto;
+}
+
+.auth-registration-form > div > div:first-child {
+  display: none;
+}
+
+.auth-profile-select {
+  appearance: none;
+  cursor: pointer;
+}
+
+.auth-form-panel {
+  min-width: 0;
+}
+
+.auth-experience input:not([type='checkbox']):not([type='file']),
+.auth-experience select,
+.auth-experience textarea,
+.auth-form-card input:not([type='checkbox']):not([type='file']),
+.auth-form-card select,
+.auth-form-card textarea {
+  border: 1px solid #c6c6cd !important;
+  border-radius: 12px;
+  background: #fff;
+  min-height: 48px;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+
+.auth-experience input:focus-visible,
+.auth-experience select:focus-visible,
+.auth-experience textarea:focus-visible,
+.auth-form-card input:focus-visible,
+.auth-form-card select:focus-visible,
+.auth-form-card textarea:focus-visible {
+  border-color: #111c2d !important;
+  outline: 2px solid rgb(17 28 45 / 18%);
+  outline-offset: 2px;
+}
+
+.auth-experience button[type='submit'],
+.auth-form-card button[type='submit'] {
+  border-radius: 12px;
+  background: var(--color-primary, #000) !important;
+  box-shadow: none !important;
+}
+
+.auth-experience button:disabled,
+.auth-form-card button:disabled {
+  cursor: not-allowed;
+}
+
+.auth-form-card {
+  border: 1px solid rgb(25 28 30 / 9%);
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 20px 55px rgb(25 28 30 / 7%);
+}
+
+.auth-form-card a[style*='linear-gradient'] {
+  background: var(--color-primary, #000) !important;
+}
+
+.auth-experience > main .auth-step-panel {
+  border: 1px solid #c6c6cd;
+  border-radius: 18px;
+  background: #fff;
+}
+
+@media (max-width: 767px) {
+  .auth-experience > header { min-height: 64px; }
+  .auth-experience > main { padding-inline: 1rem; }
+  .auth-split-card { border-radius: 18px; }
+  .auth-form-panel { padding: 1.5rem; }
+  .auth-experience > main.auth-registration-layout { display: block; width: min(100% - 1.5rem, 560px); margin: 1.25rem auto 3rem; border-radius: 16px; }
+  .auth-experience .auth-visual--registration { display: none !important; }
+  .auth-experience .auth-registration-form { padding: 2rem 1.5rem !important; }
+}

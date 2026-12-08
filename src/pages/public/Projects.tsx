@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import SaveCatalogueSearch from '../../components/property/SaveCatalogueSearch';
 import PublicLayout from '../../components/layout/PublicLayout';
 import ProjectCard from '../../components/project/ProjectCard';
-import PropertyFiltersPanel from '../../components/property/PropertyFiltersPanel';
+import ProjectsMap from './ProjectsMap';
+import PropertyFiltersPanel, { CatalogueSort } from '../../components/property/PropertyFiltersPanel';
 import ActiveCatalogueFilters from '../../components/property/ActiveCatalogueFilters';
 import CatalogueResultInsights from '../../components/property/CatalogueResultInsights';
 import ErrorState from '../../components/ui/ErrorState';
@@ -29,8 +31,13 @@ const searchNotice = (value: unknown) => {
 
 const Projects = () => {
   const location = useLocation();
+  const navigate = useNavigate();
+  const [saveSearchOpen, setSaveSearchOpen] = useState(false);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const [showMap, setShowMap] = useState(true);
+  const [mobileMap, setMobileMap] = useState(false);
   const [searchParams, setSearchParams] = useBuyerCatalogueSearchParams();
-  const { activeProfile } = useAuth();
+  const { activeProfile, isAuthenticated } = useAuth();
   const searchParamsRef = useRef(searchParams);
   useEffect(() => { searchParamsRef.current = searchParams; }, [searchParams]);
   const [data, setData] = useState<ProjectListResponse | null>(null);
@@ -89,45 +96,38 @@ const Projects = () => {
     else next.set('page', String(nextPage));
     searchParamsRef.current = next;
     setSearchParams(next);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    resultsRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const refresh = () => setRefreshVersion((version) => version + 1);
 
   return (
-    <PublicLayout>
-      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-8">
-        <header className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-secondary">Developments</p>
-            <h1 className="mt-2 text-4xl font-black tracking-tight text-on-surface sm:text-5xl">Property Projects</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-secondary">
-              Browse estates, apartment developments, housing projects, and off-plan communities. Purchase actions stay on individual property units.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link to={{ pathname: '/properties', search: location.search }} className="rounded-lg bg-surface-container-low px-4 py-3 text-sm font-bold text-primary">Browse properties</Link>
-            <Link to={{ pathname: '/projects/map', search: location.search }} className="rounded-lg bg-primary px-4 py-3 text-sm font-bold text-on-primary">Map view</Link>
-          </div>
-        </header>
-
-        <div className="-mx-4 mb-6 sm:-mx-8">
+    <PublicLayout fullHeight>
+      <section className="discovery-shell">
+        <div>
           <PropertyFiltersPanel
             key={catalogueFilterFormKey(searchParams)}
             initialFilters={readCatalogueQuery(searchParams)}
             initialQuery={searchParams}
             activeProfile={activeProfile}
             entityLabel="projects"
+            onSaveSearch={() => isAuthenticated ? setSaveSearchOpen(true) : navigate('/login')}
             onApply={applyFilters}
           />
         </div>
-        <div className="-mx-4 sm:-mx-8"><ActiveCatalogueFilters params={searchParams} onClear={clearFilterChip} /></div>
+        <div><ActiveCatalogueFilters params={searchParams} onClear={clearFilterChip} /></div>
+        <div className="flex items-center justify-between gap-2 border-b px-4 py-2 md:hidden"><span className="text-sm font-bold">{resultLabel}</span><button className="rounded-lg border px-4 py-2 text-sm font-bold" onClick={() => { setShowMap(true); setMobileMap(!mobileMap); }}>{mobileMap ? 'List' : 'Map'}</button></div>
+        <div className={`discovery-body ${showMap ? '' : 'map-hidden'} ${mobileMap ? 'mobile-map' : ''}`}>
+        <aside className="discovery-map" aria-label="Project map"><ProjectsMap embedded /></aside>
+        <div ref={resultsRef} className="discovery-results p-4 sm:p-6">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-black">{resultLabel}</h1><div className="flex flex-wrap gap-2"><CatalogueSort value={searchParams.get('sort') ?? 'recommended'} onChange={(sort) => applyFilters({ sort })}/><button className="hidden rounded-lg border px-4 py-2 text-sm font-bold md:block" onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide Map' : 'Show Map'}</button></div></header>
+        <Link to={{ pathname: '/properties', search: location.search }} className="mb-4 inline-block text-sm font-bold text-primary underline">Browse individual properties</Link>
         <CatalogueResultInsights diagnostics={currentData?.diagnostics} onApplySuggestion={(patch) => applyFilters(patch)} />
 
         <div className="mb-5 flex items-center justify-between">
           <div><p className="text-sm font-semibold text-secondary">{resultLabel}</p></div>
           <button type="button" onClick={refresh} className="text-sm font-bold text-primary hover:underline">Refresh</button>
         </div>
-        <FxDisplayControl className="mb-5" />
+        <details className="mb-4 text-xs"><summary className="cursor-pointer font-semibold">Display currency &amp; exchange rate</summary><FxDisplayControl className="mt-2" /></details>
 
         {visibleCatalogueNotices(currentData?.normalization?.notices).length ? <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{visibleCatalogueNotices(currentData?.normalization?.notices).map((notice, index) => <p key={`project-notice-${index}`}>{searchNotice(notice) || 'Your search was adjusted to match the available options.'}</p>)}</div> : null}
 
@@ -137,8 +137,8 @@ const Projects = () => {
           <div className="rounded-xl border border-dashed border-outline-variant/20 bg-surface-container-lowest p-12 text-center text-secondary">No projects match your search. Try removing one filter at a time.</div>
         ) : null}
         {projects.length ? (
-          <div className={`grid gap-6 md:grid-cols-2 xl:grid-cols-3 ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
-            {projects.map((project) => <ProjectCard key={project._id} project={project} />)}
+          <div className={`grid gap-4 ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
+            {projects.map((project) => <ProjectCard key={project._id} project={project} horizontal />)}
           </div>
         ) : null}
         {total > PAGE_SIZE ? <nav className="mt-8 flex items-center justify-between" aria-label="Project result pages">
@@ -146,7 +146,9 @@ const Projects = () => {
           <span className="text-sm font-semibold text-secondary">Page {page} of {totalPages}</span>
           <button type="button" onClick={() => changePage(Math.min(totalPages, page + 1))} disabled={page >= totalPages || loading} className="rounded-lg bg-surface-container-low px-4 py-2 text-sm font-bold disabled:opacity-40">Next</button>
         </nav> : null}
+        </div></div>
       </section>
+      {saveSearchOpen ? <SaveCatalogueSearch key={activeProfile?.id} params={searchParams} onClose={() => setSaveSearchOpen(false)} /> : null}
     </PublicLayout>
   );
 };

@@ -1,4 +1,5 @@
 import { FEE_PRODUCTS, FEE_PAYER_OPTIONS } from './feeScheduleCatalog';
+import { PARTNER_PAYMENT_TERMS, PARTNER_SERVICE_DEFINITIONS, PARTNER_SERVICE_KEYS, PARTNER_SERVICE_KINDS, PARTNER_SPECIALTIES } from './partnerServiceTermsCatalog';
 
 /**
  * Single frontend schema registry for the mounted Console policy routes.
@@ -269,6 +270,25 @@ const definitions = {
         s('registryRecipientSubAccountCode', 'Registry Monnify subaccount code', { required: false, maxLength: 120, pattern: '^[A-Za-z0-9_-]{1,120}$', patternMessage: 'Use the approved subaccount code with letters, numbers, hyphens, or underscores.', help: 'Enter the approved Monnify subaccount code. Positive pass-through charges need recipient routing before a quote can be payable.' }), s('travelRecipientSubAccountCode', 'Travel Monnify subaccount code', { required: false, maxLength: 120, pattern: '^[A-Za-z0-9_-]{1,120}$', patternMessage: 'Use the approved subaccount code with letters, numbers, hyphens, or underscores.', help: 'Enter the approved Monnify subaccount code. Positive pass-through charges need recipient routing before a quote can be payable.' }),
       ], 37, 37)],
     note: 'Use the current approved gazetteer state list and Finance-approved costs and recipients. No state, band, price, or recipient is generated in the browser. Changes require independent approval.',
+  },
+  partner_service_terms: {
+    label: 'Partner service terms', category: 'Partner services', department: 'third_party_network',
+    fields: [
+      objectArray('services', 'Partner services', [
+        e('kind', 'Partner type', PARTNER_SERVICE_KINDS),
+        e('serviceKey', 'Service', PARTNER_SERVICE_KEYS),
+        s('label', 'Service label', { minLength: 1 }),
+        arr('specialties', 'Specialties', enumItem(PARTNER_SPECIALTIES), 1, PARTNER_SPECIALTIES.length, { unique: true }),
+        arr('paymentTerms', 'Payment terms', enumItem(PARTNER_PAYMENT_TERMS.map(({ value }) => value)), 1, PARTNER_PAYMENT_TERMS.length, { unique: true }),
+        nullable('depositPercent', 'Deposit percentage', 'number', { min: 0, max: 100 }),
+      ], PARTNER_SERVICE_DEFINITIONS.length, PARTNER_SERVICE_DEFINITIONS.length),
+      n('newPartnerMinimumCompletedJobs', 'Completed jobs before other payment terms', 1, 1_000_000, { help: 'A new partner may use only on-acceptance terms until completing this number of qualifying paid jobs.' }),
+      n('reportAcceptanceHours', 'Report acceptance window (hours)', 1, 8760),
+      n('aboutWordLimit', 'Partner About word limit', 1, 1000),
+      n('matchCandidateLimit', 'Automatic matching candidate limit', 1, 100),
+    ],
+    note: 'This setting controls service names, eligible specialties and payment options for new bookings. It does not verify a professional, approve a service offering, set prices or activate payments. Partner credentials, service review, Finance fees and service availability are checked separately. Partner job payments currently use NGN only.',
+    unconfiguredNote: 'Partner service terms have not been set up. Configure every supported service, its label, at least one eligible specialty and at least one payment term. No choices or starting values are supplied.',
   },
   promotion_campaign_controls: {
     label: 'Promotion campaign controls', category: 'Revenue and payments', department: 'sales_partnerships',

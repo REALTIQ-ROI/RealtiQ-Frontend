@@ -39,7 +39,7 @@ describe('RegisterToPurchase', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(/The Archive of/i)).toBeInTheDocument();
+    expect(screen.getByText(/A clearer way to/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Create Account' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Buyer/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Landlord/i })).not.toBeInTheDocument();
@@ -48,7 +48,7 @@ describe('RegisterToPurchase', () => {
     await userEvent.type(screen.getByLabelText('Full Name'), 'Buyer One');
     await userEvent.type(screen.getByLabelText('Email Address'), 'buyer@example.com');
     await userEvent.type(screen.getByLabelText('Password'), 'Secure1!');
-    await userEvent.click(screen.getByRole('button', { name: /Start Curating/i }));
+    await userEvent.click(screen.getByRole('button', { name: /Create Account/i }));
 
     expect(register).toHaveBeenCalledWith({
       name: 'Buyer One',

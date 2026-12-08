@@ -2,8 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import { Link, useLocation } from 'react-router-dom';
 import PublicLayout from '../../components/layout/PublicLayout';
-import ErrorState from '../../components/ui/ErrorState';
-import LoadingState from '../../components/ui/LoadingState';
 import { projectService, type ProjectMapItem } from '../../services/projectService';
 import { projectMapPricePresentation } from '../../utils/projectFormatters';
 import { apiErrorMessage } from '../../utils/apiErrorMessage';
@@ -13,6 +11,7 @@ import { useMapConfig } from '../../contexts/MapConfigContext';
 import { writeCatalogueMapViewport } from '../../utils/catalogueMapViewport';
 import { adoptCanonicalQuery, catalogueQueryForDisplay, hasFeaturedFilterIgnoredNotice, sameCanonicalCriteria, writeCatalogueQuery, withoutUnsupportedCatalogueFilters } from '../../utils/catalogueQuery';
 import CatalogueResultInsights from '../../components/property/CatalogueResultInsights';
+import MapSearchToggle from '../../components/property/map/MapSearchToggle';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBuyerCatalogueSearchParams } from '../../hooks/useBuyerCatalogueSearchParams';
 import FxDisplayControl from '../../components/property/FxDisplayControl';
@@ -20,8 +19,20 @@ import { useFxDisplay } from '../../contexts/FxDisplayContext';
 import { formatPriceRangeForDisplay } from '../../utils/fxDisplay';
 
 const emptyProjects: ProjectMapItem[] = [];
+const normalizeViewport = (viewport: { north: number; south: number; east: number; west: number; zoom: number }) => ({
+  north: Number(viewport.north.toFixed(4)),
+  south: Number(viewport.south.toFixed(4)),
+  east: Number(viewport.east.toFixed(4)),
+  west: Number(viewport.west.toFixed(4)),
+  zoom: Number(viewport.zoom.toFixed(2)),
+});
+type StableViewport = ReturnType<typeof normalizeViewport>;
+const sameViewport = (left: StableViewport, right: StableViewport) =>
+  Math.abs(left.north - right.north) < 0.0001 && Math.abs(left.south - right.south) < 0.0001 &&
+  Math.abs(left.east - right.east) < 0.0001 && Math.abs(left.west - right.west) < 0.0001 &&
+  Math.abs(left.zoom - right.zoom) < 0.01;
 
-const ProjectsMap = () => {
+const ProjectsMap = ({ embedded = false }: { embedded?: boolean }) => {
   const location = useLocation();
   const [searchParams, setSearchParams] = useBuyerCatalogueSearchParams();
   const displaySearchParams = useMemo(() => catalogueQueryForDisplay(searchParams), [searchParams]);
@@ -37,22 +48,30 @@ const ProjectsMap = () => {
   const markersRef = useRef<mapboxgl.Marker[]>([]);
   const [mapInstanceVersion, setMapInstanceVersion] = useState(0);
   const [mapRetryVersion, setMapRetryVersion] = useState(0);
-  const [mapResult, setMapResult] = useState<{ requestKey: string; projects: ProjectMapItem[]; total: number; error: string; truncated: boolean; limit: number; facets: Record<string, unknown>; diagnostics: unknown }>({ requestKey: '', projects: emptyProjects, total: 0, error: '', truncated: false, limit: 0, facets: {}, diagnostics: null });
+  const [mapResult, setMapResult] = useState<{ profileId: string | null; requestKey: string; projects: ProjectMapItem[]; total: number; error: string; truncated: boolean; limit: number; facets: Record<string, unknown>; diagnostics: unknown }>({ profileId: null, requestKey: '', projects: emptyProjects, total: 0, error: '', truncated: false, limit: 0, facets: {}, diagnostics: null });
   const [selectedProject, setSelectedProject] = useState<{ requestKey: string; project: ProjectMapItem } | null>(null);
   const [mapTilesError, setMapTilesError] = useState('');
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const queryKey = searchParams.toString();
+  const [searchAsMove, setSearchAsMove] = useState(false);
+  const searchAsMoveRef = useRef(searchAsMove); searchAsMoveRef.current = searchAsMove;
+  const [localViewport, setLocalViewport] = useState<{ north: number; south: number; east: number; west: number; zoom: number } | null>(null);
+  const mapParams = localViewport ? writeCatalogueMapViewport(searchParams, localViewport, false) : searchParams;
+  const requestParams = new URLSearchParams(mapParams);
+  requestParams.delete('page');
+  requestParams.delete('limit');
+  const queryKey = requestParams.toString();
   const requestKey = JSON.stringify([queryKey, refreshVersion, activeProfile?.id ?? null]);
-  const mapActive = displaySearchParams.get('mapActive') === 'true';
+  const mapActive = mapParams.get('mapActive') === 'true';
   const mapQueryHasBounds = ['north', 'south', 'east', 'west', 'mapZoom'].every((key) => {
-    const value = displaySearchParams.get(key);
+    const value = mapParams.get(key);
     return value !== null && Number.isFinite(Number(value));
   });
   const mapRequestEnabled = mapActive && mapQueryHasBounds;
   const activeMapResult = mapResult.requestKey === requestKey ? mapResult : null;
-  const projects = activeMapResult?.projects ?? emptyProjects;
-  const total = activeMapResult?.total ?? 0;
   const loading = mapRequestEnabled && activeMapResult === null;
+  const sameProfileResult = mapResult.profileId === (activeProfile?.id ?? null);
+  const projects = activeMapResult?.projects ?? (loading && sameProfileResult ? mapResult.projects : emptyProjects);
+  const total = activeMapResult?.total ?? (loading && sameProfileResult ? mapResult.total : 0);
   const error = activeMapResult?.error ?? '';
   const selected = selectedProject?.requestKey === requestKey ? selectedProject.project : null;
   const searchParamsRef = useRef(searchParams);
@@ -89,6 +108,18 @@ const ProjectsMap = () => {
       markersRef.current = [];
     };
   }, [mapProvider, hasCredential, mapRetryVersion]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const observer = new ResizeObserver(() => {
+      if (!container.clientWidth || !container.clientHeight) return;
+      mapRef.current?.resize();
+      if (googleMapRef.current) googleMapsRef.current?.event.trigger(googleMapRef.current, 'resize');
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [mapInstanceVersion]);
 
   useEffect(() => {
     if (mapProvider !== 'google_maps' || !containerRef.current || googleMapRef.current) return undefined;
@@ -163,7 +194,7 @@ const ProjectsMap = () => {
     const updateViewport = (userInitiated: boolean) => {
       // Applying URL bounds to the map also emits moveend/idle. Only user
       // movement should change the search URL and trigger another map request.
-      if (!userInitiated) return;
+
       const zoom = mapbox ? mapbox.getZoom() : googleMap!.getZoom();
       if (typeof zoom !== 'number') return;
       let north: number; let south: number; let east: number; let west: number;
@@ -177,6 +208,9 @@ const ProjectsMap = () => {
         const northEast = bounds.getNorthEast(); const southWest = bounds.getSouthWest();
         north = northEast.lat(); south = southWest.lat(); east = northEast.lng(); west = southWest.lng();
       }
+      const nextViewport = normalizeViewport({ north, south, east, west, zoom });
+      setLocalViewport((current) => current && sameViewport(current, nextViewport) ? current : nextViewport);
+      if (!userInitiated || !searchAsMoveRef.current) return;
       const current = searchParamsRef.current;
       const next = writeCatalogueMapViewport(current, {
         north, south, east, west, zoom,
@@ -220,7 +254,7 @@ const ProjectsMap = () => {
     void projectService.getProjectMap(params, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
-        setMapResult({ requestKey, projects: response.projects ?? emptyProjects, total: response.total ?? 0, error: '', truncated: response.truncated, limit: response.limit, facets: response.facets ?? {}, diagnostics: response.diagnostics ?? null });
+        setMapResult({ profileId: activeProfile?.id ?? null, requestKey, projects: response.projects ?? emptyProjects, total: response.total ?? 0, error: '', truncated: response.truncated, limit: response.limit, facets: response.facets ?? {}, diagnostics: response.diagnostics ?? null });
         if (response.normalization?.query !== undefined || hasFeaturedFilterIgnoredNotice(response.normalization?.notices)) {
           const current = searchParamsRef.current;
           if (sameCanonicalCriteria(current, params)) {
@@ -229,7 +263,7 @@ const ProjectsMap = () => {
           }
         }
       })
-      .catch((raw: unknown) => { if (!controller.signal.aborted) setMapResult({ requestKey, projects: emptyProjects, total: 0, error: apiErrorMessage(raw, 'Unable to load project map.'), truncated: false, limit: 0, facets: {}, diagnostics: null }); });
+      .catch((raw: unknown) => { if (!controller.signal.aborted) setMapResult({ profileId: activeProfile?.id ?? null, requestKey, projects: emptyProjects, total: 0, error: apiErrorMessage(raw, 'Unable to load project map.'), truncated: false, limit: 0, facets: {}, diagnostics: null }); });
     return () => controller.abort();
   }, [queryKey, requestKey, activeProfile?.id, setSearchParams]);
 
@@ -241,7 +275,7 @@ const ProjectsMap = () => {
     markersRef.current = mapped.map((project) => {
       const element = document.createElement('button');
       element.type = 'button'; element.className = 'realtiq-map-marker'; element.title = project.name;
-      const label = document.createElement('span'); label.textContent = `${project.availableUnitCount} units`; element.appendChild(label);
+      const label = document.createElement('span'); label.textContent = projectMapPricePresentation(project.minimumPrice, project.maximumPrice, project.currency, project.priceAggregateState).label; element.appendChild(label);
       element.addEventListener('click', () => setSelectedProject({ requestKey, project }));
       return new mapboxgl.Marker({ element, anchor: 'bottom' }).setLngLat([project.coordinates!.lng, project.coordinates!.lat]).addTo(map);
     });
@@ -256,7 +290,7 @@ const ProjectsMap = () => {
     googleMarkersRef.current = mapped.map((project) => {
       const marker = new maps.Marker({
         map, position: { lat: project.coordinates!.lat, lng: project.coordinates!.lng }, title: project.name,
-        label: { text: `${project.availableUnitCount} units`, color: '#ffffff', fontWeight: '700', fontSize: '11px' },
+        label: { text: projectMapPricePresentation(project.minimumPrice, project.maximumPrice, project.currency, project.priceAggregateState).label, color: '#ffffff', fontWeight: '700', fontSize: '11px' },
         icon: { path: maps.SymbolPath.CIRCLE, scale: 24, fillColor: '#173d32', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2 },
       });
       const listener = marker.addListener('click', () => setSelectedProject({ requestKey, project }));
@@ -273,27 +307,27 @@ const ProjectsMap = () => {
     : selected && selected.currency && (typeof selected.minimumPrice === 'number' || typeof selected.maximumPrice === 'number')
     ? formatPriceRangeForDisplay(selected.minimumPrice, selected.maximumPrice, selected.currency, displayCurrency, officialRate)
     : selectedPrice?.label;
-  return (
-    <PublicLayout>
-      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-8">
-        <header className="mb-6 flex items-end justify-between gap-3">
+  const content = <section className={embedded ? "h-full flex flex-col min-h-0" : "mx-auto max-w-7xl px-4 py-8 sm:px-8"}>
+        <header className={`${embedded ? 'hidden' : ''} mb-6 flex items-end justify-between gap-3`}>
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-secondary">Projects Map</p>
             <h1 className="mt-2 text-4xl font-black tracking-tight">Project locations</h1>
           </div>
           <div className="flex items-center gap-3"><span className="text-sm font-semibold text-secondary">{total.toLocaleString()} matching projects</span><button type="button" onClick={() => setRefreshVersion((version) => version + 1)} className="text-sm font-bold text-primary">Refresh</button><Link to={{ pathname: '/projects', search: location.search }} className="rounded-lg bg-surface-container-low px-4 py-3 text-sm font-bold text-primary">List view</Link></div>
         </header>
-        <FxDisplayControl className="mb-4" />
-        {loading ? <LoadingState label="Loading project map..." /> : null}
-        {error ? <ErrorState message={error} onRetry={() => setRefreshVersion((version) => version + 1)} /> : null}
-        {!loading && !error && activeMapResult?.truncated ? <p role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">The map is showing up to {activeMapResult.limit} projects at a time. Zoom in or narrow the area to see more.</p> : null}
-        {!loading && !error && activeMapResult ? <CatalogueResultInsights diagnostics={activeMapResult.diagnostics} onApplySuggestion={(patch) => { const next = writeCatalogueQuery(patch, { base: searchParams, resetPage: true }); searchParamsRef.current = next; setSearchParams(next); }} /> : null}
-        <div className="relative min-h-[640px] overflow-hidden rounded-xl bg-surface-container-low">
+        {!embedded ? <FxDisplayControl className="mb-4" /> : null}
+        <div className={embedded ? "relative flex-1 min-h-[300px] overflow-hidden bg-surface-container-low" : "relative min-h-[640px] overflow-hidden rounded-xl bg-surface-container-low"}>
+          <MapSearchToggle className="bottom-4 right-4" checked={searchAsMove} onChange={(enabled) => { setSearchAsMove(enabled); if (enabled && localViewport) setSearchParams(writeCatalogueMapViewport(searchParams, localViewport, true)); }} />
           <div ref={containerRef} className="absolute inset-0" />
           {mapConfigState.status === 'loading' ? <p role="status" className="absolute left-4 right-4 top-4 z-[1000] rounded-lg bg-white/95 p-3 text-sm text-secondary shadow">Loading active map settings…</p> : null}
           {mapConfigState.status === 'error' ? <div role="alert" className="absolute left-4 right-4 top-4 z-[1000] rounded-lg bg-error-container p-3 text-sm text-on-error-container"><p>{mapConfigState.error}</p><button type="button" className="mt-2 font-bold underline" onClick={() => void refreshMapConfig()}>Retry map settings</button></div> : null}
           {mapTilesError && mapConfigState.status === 'ready' ? <div role="alert" className="absolute left-4 right-4 top-4 z-[1000] rounded-lg bg-error-container p-3 text-sm text-on-error-container"><p>{mapTilesError}</p>{hasCredential(mapConfigState.config.provider) ? <button type="button" className="mt-2 font-bold underline" onClick={() => setMapRetryVersion((version) => version + 1)}>Retry map</button> : null}</div> : null}
-          {!loading && !error && mapRequestEnabled && total === 0 ? <div role="status" className="absolute left-4 top-4 z-[1000] rounded-lg bg-white/95 px-4 py-3 text-sm font-semibold text-secondary shadow">No projects match this map area.</div> : null}
+          {error && mapConfigState.status === 'ready' && !mapTilesError ? <div role="alert" className="absolute left-4 right-4 top-4 z-[1000] max-w-md rounded-lg bg-error-container p-4 text-sm text-on-error-container shadow"><p>{error}</p><button type="button" className="mt-2 font-bold underline" onClick={() => setRefreshVersion((version) => version + 1)}>Retry project results</button></div> : null}
+          {!loading && !error && mapConfigState.status === 'ready' && !mapTilesError && mapRequestEnabled && total === 0 ? <div role="status" className="absolute left-4 top-4 z-[1000] rounded-lg bg-white/95 px-4 py-3 text-sm font-semibold text-secondary shadow">No projects match this map area.</div> : null}
+          {!loading && !error && mapConfigState.status === 'ready' && !mapTilesError && activeMapResult && (activeMapResult.truncated || Boolean(activeMapResult.diagnostics)) ? <div className="absolute left-4 right-4 top-16 z-[1000] max-h-[45%] max-w-sm space-y-2 overflow-y-auto">
+            {activeMapResult.truncated ? <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">The map is showing up to {activeMapResult.limit} projects at a time. Zoom in or narrow the area to see more.</p> : null}
+            <CatalogueResultInsights diagnostics={activeMapResult.diagnostics} onApplySuggestion={(patch) => { const next = writeCatalogueQuery(patch, { base: searchParams, resetPage: true }); searchParamsRef.current = next; setSearchParams(next); }} />
+          </div> : null}
           {selected ? (
             <div className="absolute bottom-5 left-5 z-[1000] max-w-sm rounded-xl bg-white p-5 shadow-xl">
               <button type="button" onClick={() => setSelectedProject(null)} className="absolute right-3 top-3 text-secondary">
@@ -308,9 +342,8 @@ const ProjectsMap = () => {
             </div>
           ) : null}
         </div>
-      </section>
-    </PublicLayout>
-  );
+      </section>;
+  return embedded ? content : <PublicLayout>{content}</PublicLayout>;
 };
 
 export default ProjectsMap;

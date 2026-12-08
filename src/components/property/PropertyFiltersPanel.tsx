@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { PropertyFilters } from '../../types';
 import { catalogueQueryForDisplay, type CatalogueQueryChanges } from '../../utils/catalogueQuery';
 import { useCanonicalFieldDictionary } from '../../hooks/useCanonicalFieldDictionary';
 import { canonicalSearchControls, canonicalSearchQueryValue, canonicalSearchValueFromUrl, type CanonicalSearchControl } from '../../utils/canonicalSearchFilters';
 import type { AccountProfileSummary } from '../../services/profileService';
 import Button from '../ui/Button';
-import Input from '../ui/Input';
+import FilterDrawer from '../ui/FilterDrawer';
+import { catalogueFilterChips } from '../../utils/catalogueFilterChips';
 import LocationCascadeFields from './LocationCascadeFields';
 import type { LocationCascadeSelection, LocationSuggestionLevel } from '../../services/locationService';
 import { dictionaryVocabularyOptions, fieldVocabularyOptions, groupedFieldVocabularyOptions } from '../../utils/propertyVocabulary';
@@ -15,6 +16,7 @@ interface PropertyFiltersProps {
   initialQuery?: URLSearchParams;
   activeProfile?: AccountProfileSummary | null;
   entityLabel?: 'properties' | 'projects';
+  onSaveSearch?: () => void;
   onApply: (changes: CatalogueQueryChanges, clearAll?: boolean, replace?: boolean) => void;
 }
 
@@ -41,7 +43,7 @@ const dynamicFilterGroup = (control: CanonicalSearchControl): DynamicFilterGroup
   return 'features';
 };
 
-const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryInput, activeProfile, entityLabel = 'properties', onApply }: PropertyFiltersProps) => {
+const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryInput, activeProfile, entityLabel = 'properties', onSaveSearch, onApply }: PropertyFiltersProps) => {
   const initialQuery = useMemo(() => catalogueQueryForDisplay(initialQueryInput ?? new URLSearchParams()), [initialQueryInput]);
   const { dictionary, error: dictionaryError, refresh: refreshDictionary } = useCanonicalFieldDictionary();
   const dynamicControls = useMemo(() => canonicalSearchControls(dictionary).filter(({ field }) => !['projectType', 'availability', 'advertiserType'].includes(field.key)), [dictionary]);
@@ -135,6 +137,7 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
     nearbyRadiusKm: initialQuery?.get('nearbyRadiusKm') ?? '',
   });
   const startingValues = useRef(values);
+  const [clearRequested, setClearRequested] = useState(false);
   const initialSearchValue = initialQuery.get('search') ?? '';
   const lastUrlSearch = useRef(initialSearchValue);
   const lastSubmittedSearch = useRef(initialSearchValue.trim());
@@ -147,18 +150,26 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
     lastSubmittedSearch.current = nextSearch.trim();
     setValues((current) => current.search === nextSearch ? current : { ...current, search: nextSearch });
   }, [initialSearchValue]);
-  useEffect(() => {
-    const nextSearch = values.search.trim();
-    if (nextSearch === lastSubmittedSearch.current) return;
-    const timer = window.setTimeout(() => {
-      lastSubmittedSearch.current = nextSearch;
-      onApplyRef.current({ search: nextSearch || null }, false, true);
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [values.search]);
   const [locationLabels, setLocationLabels] = useState<Partial<Record<LocationSuggestionLevel, string>>>({});
   const [locationSelection, setLocationSelection] = useState<LocationCascadeSelection>({});
   const [moreOpen, setMoreOpen] = useState(false);
+  const [locationVersion, setLocationVersion] = useState(0);
+  const draftSnapshot = useRef({ values, dynamicValues, locationLabels, locationSelection, clearRequested });
+  const openFilters = () => {
+    draftSnapshot.current = { values, dynamicValues, locationLabels, locationSelection, clearRequested };
+    setMoreOpen(true);
+  };
+  const closeFilters = () => {
+    const previous = draftSnapshot.current;
+    setValues(previous.values);
+    setDynamicValues(previous.dynamicValues);
+    setLocationLabels(previous.locationLabels);
+    setLocationSelection(previous.locationSelection);
+    setClearRequested(previous.clearRequested);
+    setLocationVersion((version) => version + 1);
+    setDynamicError('');
+    setMoreOpen(false);
+  };
   const set = (key: keyof typeof values, value: string | boolean | string[]) => setValues((current) => ({ ...current, [key]: value }));
   const buildFilters = (current: typeof values): CatalogueQueryChanges => ({
     search: current.search.trim() || undefined,
@@ -240,7 +251,7 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
     const changes = Object.fromEntries(
       (Object.keys(current) as Array<keyof typeof values>)
         .filter((key) => JSON.stringify(current[key]) !== JSON.stringify(startingValues.current[key]))
-        .map((key) => [key === 'bathrooms' ? 'exactFullBathrooms' : key, key === 'bathrooms' ? built.exactFullBathrooms : built[key]]),
+        .map((key) => [key === 'bathrooms' ? 'exactFullBathrooms' : key === 'exactReference' ? 'reference' : key, key === 'bathrooms' ? built.exactFullBathrooms : key === 'exactReference' ? built.reference : built[key]]),
     ) as CatalogueQueryChanges;
     for (const control of dynamicControls) {
       const nextValue = dynamicValue(control);
@@ -294,25 +305,29 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
       setDynamicError('Choose each entered location from current suggestions. A typed name is not a valid location ID.');
       return;
     }
-    if (Object.entries({ state: initialQuery?.get('state'), lga: initialQuery?.get('lga'), area: initialQuery?.get('area') }).some(([level, id]) => Boolean(id) && !locationSelection[level as LocationSuggestionLevel])) {
+    if (!clearRequested && Object.entries({ state: initialQuery?.get('state'), lga: initialQuery?.get('lga'), area: initialQuery?.get('area') }).some(([level, id]) => Boolean(id) && !locationSelection[level as LocationSuggestionLevel])) {
       setDynamicError('A saved location filter has not been confirmed against the active directory. Select it again before applying filters.');
       return;
     }
     if (!dynamicValuesAreValid()) { setDynamicError('Check the selected filters and number ranges.'); return; }
     setDynamicError('');
     lastSubmittedSearch.current = current.search.trim();
-    onApply(changedFilters(current));
+    onApply(changedFilters(current), clearRequested);
+    setClearRequested(false);
+    return true;
   };
-  const clear = () => {
-    setDynamicValues({});
+  const clear = (commit = true) => {
+    setLocationVersion((version) => version + 1);
+    setClearRequested(!commit);
+    setDynamicValues(Object.fromEntries(dynamicControls.map((control) => [control.field.key, control.kind === 'numeric' ? ['', ''] : control.kind === 'multi_enum' ? [] : ''])));
     setDynamicError('');
     setLocationSelection({});
     setLocationLabels({});
     setValues({ search: '', minPrice: '', maxPrice: '', propertyType: '', projectType: '', bedrooms: '', bathrooms: '', buildStage: [], status: 'available', sort: 'recommended', priceBand: '', includeUnpriced: true, withPhotosOnly: true, includeUnderOffer: false, includeSold: false, platformVerifiedTitleOnly: false, platformVerifiedListingOnly: false, has3dTour: false, hasFloorPlan: false, openHouse: false, reducedSinceListing: false, negotiable: false, serviceCharge: '', paymentOptions: [], instalmentDuration: '', initialDepositCap: '', escrowAvailable: false, readyToMoveIn: false, furnishing: '', servicedStatus: '', parkingSpaces: '', occupancy: '', publishedWithin: '', videoTour: '', hasDroneFlyThrough: false, openHouseThisWeekend: false, privateShowingsByAppointment: false, hasShowHome: false, distressSaleOnly: false, allBedroomsEnSuite: '', minInternalFloorArea: '', maxInternalFloorArea: '', minBedrooms: '', maxBedrooms: '', minFullBathrooms: '', maxFullBathrooms: '', exactBedrooms: '', internalFloorArea: '', unitFootprint: '', plotSize: '', powderRooms: '', minPowderRooms: '', maxPowderRooms: '', minBuiltUpArea: '', maxBuiltUpArea: '', minPlotArea: '', maxPlotArea: '', numberOfFloors: '', handoverFrom: '', handoverBy: '', state: '', lga: '', area: '', gatedEstate: '', estateName: '', exactReference: '', advertiserType: '', fromAccountsIFollow: false, commuteFrom: '', commuteMinutes: '', nearbyLat: '', nearbyLng: '', nearbyRadiusKm: '' });
     lastSubmittedSearch.current = '';
-    onApply({ queryVersion: 'canonical-v1', sort: 'recommended', status: 'available', includeUnpriced: true, withPhotosOnly: true, includeUnderOffer: false, includeSold: false }, true);
+    if (commit) onApply({ queryVersion: 'canonical-v1', sort: 'recommended', status: 'available', includeUnpriced: true, withPhotosOnly: true, includeUnderOffer: false, includeSold: false }, true);
   };
-  const selectClass = 'rounded-full border border-outline-variant/30 bg-surface-container-lowest px-4 py-2.5 text-sm font-bold text-on-surface outline-none focus:ring-2 focus:ring-primary/20';
+  const selectClass = 'rounded-lg border border-outline-variant/30 bg-surface-container-lowest px-4 py-2.5 text-sm font-bold text-on-surface outline-none focus:ring-2 focus:ring-primary/20';
   const fieldClass = 'w-full rounded-lg bg-surface-container-low px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary/20';
   const renderDynamicControls = (group: DynamicFilterGroup) => dynamicControls
     .filter((control) => dynamicFilterGroup(control) === group)
@@ -331,36 +346,44 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
       const groups = control.kind === 'enum' && /milestone/i.test(control.field.key) ? groupedFieldVocabularyOptions(dictionary, control.field) : [];
       return <label key={control.field.key} className="space-y-1 text-xs font-bold text-secondary">{control.label}<select aria-label={control.label} value={selected} onChange={(event) => setDynamicValue(control, event.target.value)} className={fieldClass}>{control.kind === 'boolean' ? <><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></> : <><option value="">Any</option>{selected && !control.options.includes(selected) ? <option value={selected}>Unavailable option: {selected}</option> : null}{groups.length ? groups.map((group) => <optgroup key={group.label} label={group.label}>{group.values.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>) : control.options.map((option) => <option key={option} value={option}>{control.optionLabels[option] ?? option}</option>)}</>}</select></label>;
     });
-  return <div className="relative z-20 border-b border-outline-variant/20 bg-surface-container-lowest px-4 py-3 sm:px-6">
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="min-w-[min(100%,280px)] flex-1 sm:min-w-[300px]">
-        <label htmlFor="property-search" className="sr-only">Search {entityLabel}</label>
-        <Input id="property-search" value={values.search} onChange={(event) => set('search', event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') apply(values); }} placeholder={`Search ${entityLabel}`} />
-      </div>
-      <Button onClick={() => apply(values)}>Search</Button>
-      <select aria-label={entityLabel === 'projects' ? 'Unit property type' : 'Property type'} value={values.propertyType} onChange={(event) => { const next = { ...values, propertyType: event.target.value }; setValues(next); apply(next); }} className={selectClass} disabled={!dictionary}>
+  const activeCount = catalogueFilterChips(initialQuery).length;
+  const closeOtherQuickFilters = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const selected = target.closest('summary')?.parentElement;
+    if (!selected?.classList.contains('catalogue-quick')) return;
+    event.currentTarget.querySelectorAll<HTMLDetailsElement>('details.catalogue-quick[open]').forEach((details) => {
+      if (details !== selected) details.open = false;
+    });
+  };
+  return <div className="catalogue-filter-bar border-b border-outline-variant/20 bg-surface-container-lowest px-4 py-3 sm:px-6">
+    <div className="flex flex-wrap items-center gap-2" onClickCapture={closeOtherQuickFilters}>
+      <details name="catalogue-quick-filters" className="catalogue-quick min-w-0 flex-1"><summary className="flex items-center gap-2"><span className="material-symbols-outlined text-lg">location_on</span><span className="truncate">{Object.values(locationLabels).filter(Boolean).join(' · ') || 'State, LGA, area or estate'}</span></summary><div className="catalogue-popover max-h-[65vh] overflow-y-auto">
+          <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Location</span><LocationCascadeFields key={locationVersion} initialIds={{ state: values.state || undefined, lga: values.lga || undefined, area: values.area || undefined, estate: values.estateName || undefined }} includeEstate={values.gatedEstate === 'true' || Boolean(initialQuery?.get('estateName'))} onChange={(selection, labels) => { setLocationSelection(selection); setLocationLabels(labels); setValues((current) => ({ ...current, state: selection.state?.id ?? '', lga: selection.lga?.id ?? '', area: selection.area?.id ?? '', estateName: selection.estate?.id ?? '' })); }} /><select aria-label="Gated estate filter" value={values.gatedEstate} onChange={(event) => { const next = event.target.value; const updated = { ...values, gatedEstate: next, ...(next === 'false' ? { estateName: '' } : {}) }; setValues(updated); if (next === 'false') { setLocationSelection((current) => { const selected = { ...current }; delete selected.estate; return selected; }); setLocationLabels((current) => { const selected = { ...current }; delete selected.estate; return selected; }); } }} className={fieldClass}><option value="">Any estate type</option><option value="true">Gated estate</option><option value="false">Not gated</option></select><p className="text-[11px] font-medium">Choose from current location suggestions. Changing a broader location clears more specific choices.</p></div>
+      <Button className="mt-3 w-full" onClick={(event) => { if (apply(values)) event.currentTarget.closest('details')?.removeAttribute('open'); }}>Search location</Button></div></details>
+      <select aria-label={entityLabel === 'projects' ? 'Unit property type' : 'Property type'} value={values.propertyType} onChange={(event) => { const next = { ...values, propertyType: event.target.value }; setValues(next); apply(next); }} className={`${selectClass} catalogue-desktop-control`} disabled={!dictionary}>
         <option value="">{entityLabel === 'projects' ? 'Any unit type' : 'Any property type'}</option>
         {values.propertyType && !dictionaryPropertyTypes.some((option) => option.value === values.propertyType) ? <option value={values.propertyType}>Unavailable option: {values.propertyType}</option> : null}
         {dictionaryPropertyTypes.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
-      {entityLabel === 'projects' ? <select aria-label="Project type" value={values.projectType} onChange={(event) => { const next = { ...values, projectType: event.target.value }; setValues(next); apply(next); }} className={selectClass} disabled={!dictionary}><option value="">All project types</option>{values.projectType && !dictionaryProjectTypes.some((option) => option.value === values.projectType) ? <option value={values.projectType}>Unavailable option: {values.projectType}</option> : null}{dictionaryProjectTypes.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : null}
-      <select aria-label="Sort properties" value={values.sort} onChange={(event) => { const next = { ...values, sort: event.target.value as NonNullable<PropertyFilters['sort']> }; setValues(next); apply(next); }} className={selectClass}>
-        {sorts.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select>
-      <button type="button" className={`${selectClass} inline-flex items-center gap-1`} onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen}>More Filters <span className="material-symbols-outlined text-base">tune</span></button>
-      <Button variant="secondary" onClick={clear}>Clear</Button>
+      {entityLabel === 'projects' ? <select aria-label="Project type" value={values.projectType} onChange={(event) => { const next = { ...values, projectType: event.target.value }; setValues(next); apply(next); }} className={`${selectClass} catalogue-desktop-control`} disabled={!dictionary}><option value="">All project types</option>{values.projectType && !dictionaryProjectTypes.some((option) => option.value === values.projectType) ? <option value={values.projectType}>Unavailable option: {values.projectType}</option> : null}{dictionaryProjectTypes.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : null}
+      <details name="catalogue-quick-filters" className="catalogue-quick catalogue-desktop-control"><summary>Price ▾</summary><div className="catalogue-popover space-y-3"><p className="font-bold">Price range (₦)</p><div className="grid grid-cols-2 gap-2"><input aria-label="Quick minimum price" type="number" min="0" placeholder="Minimum" value={values.minPrice} onChange={(e) => set('minPrice', e.target.value)} className={fieldClass}/><input aria-label="Quick maximum price" type="number" min="0" placeholder="Maximum" value={values.maxPrice} onChange={(e) => set('maxPrice', e.target.value)} className={fieldClass}/></div><Button onClick={(event) => { if (apply(values)) event.currentTarget.closest('details')?.removeAttribute('open'); }}>Apply price</Button></div></details>
+      <details name="catalogue-quick-filters" className="catalogue-quick catalogue-desktop-control"><summary>Beds &amp; Baths ▾</summary><div className="catalogue-popover space-y-3"><label className="block text-sm font-bold">Minimum bedrooms<input type="number" min="0" value={values.minBedrooms} onChange={(e) => set('minBedrooms', e.target.value)} className={fieldClass}/></label><label className="block text-sm font-bold">Minimum full bathrooms<input type="number" min="0" value={values.minFullBathrooms} onChange={(e) => set('minFullBathrooms', e.target.value)} className={fieldClass}/></label><Button onClick={(event) => { if (apply(values)) event.currentTarget.closest('details')?.removeAttribute('open'); }}>Apply rooms</Button></div></details>
+      <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-on-primary" onClick={openFilters} aria-expanded={moreOpen}>All Filters <span className="rounded-full bg-white/20 px-2">{activeCount}</span><span className="material-symbols-outlined text-base">tune</span></button>
+      {onSaveSearch ? <Button className="catalogue-desktop-control" variant="secondary" onClick={onSaveSearch}>Save Search</Button> : null}
+      <button type="button" className="catalogue-desktop-control text-xs font-bold underline" onClick={() => clear()}>Clear All</button>
     </div>
-    {moreOpen ? <div className="mt-3 max-h-[min(70vh,720px)] space-y-4 overflow-y-auto rounded-xl border border-outline-variant/20 bg-surface p-4 shadow-lg">
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Location & travel</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Location</span><LocationCascadeFields initialIds={{ state: initialQuery?.get('state') ?? undefined, lga: initialQuery?.get('lga') ?? undefined, area: initialQuery?.get('area') ?? undefined, estate: initialQuery?.get('estateName') ?? undefined }} includeEstate={values.gatedEstate === 'true' || Boolean(initialQuery?.get('estateName'))} onChange={(selection, labels) => { setLocationSelection(selection); setLocationLabels(labels); setValues((current) => ({ ...current, state: selection.state?.id ?? '', lga: selection.lga?.id ?? '', area: selection.area?.id ?? '', estateName: selection.estate?.id ?? '' })); }} /><select aria-label="Gated estate filter" value={values.gatedEstate} onChange={(event) => { const next = event.target.value; const updated = { ...values, gatedEstate: next, ...(next === 'false' ? { estateName: '' } : {}) }; setValues(updated); if (next === 'false') { setLocationSelection((current) => { const selected = { ...current }; delete selected.estate; return selected; }); setLocationLabels((current) => { const selected = { ...current }; delete selected.estate; return selected; }); } }} className={fieldClass}><option value="">Any estate type</option><option value="true">Gated estate</option><option value="false">Not gated</option></select><p className="text-[11px] font-medium">Choose from current location suggestions. Changing a broader location clears more specific choices.</p></div>
+    <FilterDrawer open={moreOpen} title={`Filters (${activeCount})`} onClose={closeFilters} onClear={() => clear(false)} footer={<div className="flex gap-2"><Button className="flex-1" onClick={() => { if (apply(values)) setMoreOpen(false); }}>Show {entityLabel}</Button>{onSaveSearch ? <Button variant="secondary" onClick={() => { if (apply(values)) { setMoreOpen(false); onSaveSearch(); } }}>Save Search</Button> : null}</div>}>
+      <details className="filter-section" open>
+        <summary>Keywords, reference &amp; travel</summary>
+        <div className="grid gap-3"><label className="text-sm font-bold">Keywords<input value={values.search} onChange={(e) => set('search', e.target.value)} placeholder="e.g. penthouse terrace" className={fieldClass}/></label><label className="text-sm font-bold">Listing reference<input value={values.exactReference} onChange={(e) => set('exactReference', e.target.value)} placeholder="Exact public listing reference" className={fieldClass}/></label></div>
+        <div className="grid gap-4">
           <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Nearby and commute</span><div className="grid grid-cols-2 gap-2"><input aria-label="Nearby latitude" type="number" step="any" min="-90" max="90" value={values.nearbyLat} onChange={(event) => set('nearbyLat', event.target.value)} className={fieldClass} placeholder="Latitude" /><input aria-label="Nearby longitude" type="number" step="any" min="-180" max="180" value={values.nearbyLng} onChange={(event) => set('nearbyLng', event.target.value)} className={fieldClass} placeholder="Longitude" /></div><input aria-label="Nearby radius kilometres" type="number" step="any" min="0.1" value={values.nearbyRadiusKm} onChange={(event) => set('nearbyRadiusKm', event.target.value)} className={fieldClass} placeholder="Nearby radius (km)" /><input aria-label="Commute origin longitude, latitude" value={values.commuteFrom} onChange={(event) => set('commuteFrom', event.target.value)} className={fieldClass} placeholder="Commute origin: longitude,latitude" /><select aria-label="Commute minutes" value={values.commuteMinutes} onChange={(event) => set('commuteMinutes', event.target.value)} className={fieldClass}>{[['', 'Any commute time'], ['15', 'Within 15 minutes'], ['30', 'Within 30 minutes'], ['45', 'Within 45 minutes'], ['60', 'Within 60 minutes']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>{invalidCommute ? <p role="alert" className="text-error">Enter valid commute coordinates and choose 15, 30, 45 or 60 minutes.</p> : null}{invalidNearby ? <p role="alert" className="text-error">Enter a valid latitude, longitude and positive radius together.</p> : null}<p className="text-[11px] font-medium">Nearby search is temporarily unavailable. Your chosen search details have been kept.</p></div>
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Property type</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Property type</summary>
+        <div className="grid gap-4">
           <select aria-label={entityLabel === 'projects' ? 'Unit property type' : 'Property type'} value={values.propertyType} onChange={(event) => { set('propertyType', event.target.value); }} className={selectClass} disabled={!dictionary}>
             <option value="">{entityLabel === 'projects' ? 'Any unit type' : 'Any property type'}</option>
             {values.propertyType && !dictionaryPropertyTypes.some((option) => option.value === values.propertyType) ? <option value={values.propertyType}>Unavailable option: {values.propertyType}</option> : null}
@@ -368,93 +391,96 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
           </select>
           {entityLabel === 'projects' ? <select aria-label="Project type" value={values.projectType} onChange={(event) => { set('projectType', event.target.value); }} className={selectClass} disabled={!dictionary}><option value="">All project types</option>{values.projectType && !dictionaryProjectTypes.some((option) => option.value === values.projectType) ? <option value={values.projectType}>Unavailable option: {values.projectType}</option> : null}{dictionaryProjectTypes.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : null}
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Price & payment terms</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <label className="space-y-1 text-xs font-bold text-secondary"><span>Min / Max Price (NGN basis)</span><div className="grid grid-cols-2 gap-2"><input type="number" min="0" value={values.minPrice} onChange={(event) => set('minPrice', event.target.value)} className={fieldClass} placeholder="Min ₦" /><input type="number" min="0" value={values.maxPrice} onChange={(event) => set('maxPrice', event.target.value)} className={fieldClass} placeholder="Max ₦" /></div><span className="block text-[11px] font-medium">Currency conversion is unavailable right now.</span></label>
+      </details>
+      <details className="filter-section" open>
+        <summary>Price & payment terms</summary>
+        <div className="grid gap-4">
+          <label className="space-y-1 text-xs font-bold text-secondary"><span>Min / Max Price (NGN basis)</span><div className="grid grid-cols-2 gap-2"><input type="number" min="0" value={values.minPrice} onChange={(event) => set('minPrice', event.target.value)} className={fieldClass} placeholder="Min ₦" /><input type="number" min="0" value={values.maxPrice} onChange={(event) => set('maxPrice', event.target.value)} className={fieldClass} placeholder="Max ₦" /></div><span className="block text-[11px] font-medium">Search prices are in Nigerian naira (₦).</span></label>
           <label className="space-y-1 text-xs font-bold text-secondary"><span>Price band</span><select value={values.priceBand} onChange={(event) => set('priceBand', event.target.value)} className={fieldClass}>{[['', 'Any price'], ['under_25m', 'Under ₦25M'], ['25m_50m', '₦25M–₦50M'], ['50m_100m', '₦50M–₦100M'], ['100m_250m', '₦100M–₦250M'], ['250m_500m', '₦250M–₦500M'], ['500m_1b', '₦500M–₦1B'], ['over_1b', 'Over ₦1B']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={values.includeUnpriced} onChange={(event) => set('includeUnpriced', event.target.checked)} />Include price on application</label>
           <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Price and payment</span>{([['reducedSinceListing', 'Price reduced'], ['negotiable', 'Negotiable']] as const).map(([key, label]) => <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={values[key]} onChange={(event) => set(key, event.target.checked)} />{label}</label>)}<select aria-label="Service charge" value={values.serviceCharge} onChange={(event) => set('serviceCharge', event.target.value)} className={fieldClass}>{[['', 'Any service charge'], ['none', 'No service charge'], ['up_to_500k', 'Up to ₦500k'], ['up_to_1m', 'Up to ₦1m'], ['up_to_2.5m', 'Up to ₦2.5m'], ['up_to_5m', 'Up to ₦5m']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>{values.paymentOptions.filter((item) => !paymentOptions.some((option) => option.value === item) || (isMortgageChoice(item) && !mortgageEnabled)).map((item) => <label key={`stale-payment-${item}`} className="flex items-center gap-2 text-amber-800"><input type="checkbox" checked onChange={() => set('paymentOptions', values.paymentOptions.filter((selected) => selected !== item))} />Unavailable payment filter: {item} (remove)</label>)}{paymentOptions.filter((option) => !isMortgageChoice(option.value) && !isMortgageChoice(option.label) || mortgageEnabled).map((option) => <label key={option.value} className="flex items-center gap-2"><input type="checkbox" checked={values.paymentOptions.includes(option.value)} onChange={(event) => set('paymentOptions', event.target.checked ? [...values.paymentOptions, option.value] : values.paymentOptions.filter((item) => item !== option.value))} />{option.label}</label>)}<label className="block">Instalment duration<select aria-label="Instalment duration" value={values.instalmentDuration} onChange={(event) => set('instalmentDuration', event.target.value)} className={fieldClass}>{[['', 'No duration preference'], ['any', 'Any instalment duration'], ['6+', '6 months or more'], ['12+', '12 months or more'], ['24+', '24 months or more'], ['36+', '36 months or more']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="block">Initial deposit cap<select aria-label="Initial deposit cap" value={values.initialDepositCap} onChange={(event) => set('initialDepositCap', event.target.value)} className={fieldClass}>{[['', 'No deposit preference'], ['any', 'Any deposit'], ['10', 'Up to 10%'], ['20', 'Up to 20%'], ['30', 'Up to 30%'], ['50', 'Up to 50%']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="flex items-center gap-2"><input type="checkbox" checked={values.escrowAvailable} onChange={(event) => set('escrowAvailable', event.target.checked)} />Escrow available</label></div>
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Rooms & sanitation</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Rooms & sanitation</summary>
+        <div className="grid gap-4">
           <label className="space-y-1 text-xs font-bold text-secondary"><span>Beds / Baths</span><div className="grid grid-cols-2 gap-2"><input type="number" min="0" value={values.bedrooms} onChange={(event) => set('bedrooms', event.target.value)} className={fieldClass} placeholder="Beds" /><input type="number" min="0" value={values.bathrooms} onChange={(event) => set('bathrooms', event.target.value)} className={fieldClass} placeholder="Baths" /></div></label>
           <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Detailed room counts</span><div className="grid grid-cols-2 gap-2"><input aria-label="Minimum bedrooms" type="number" min={0} step={1} value={values.minBedrooms} onChange={(event) => set('minBedrooms', event.target.value)} className={fieldClass} placeholder="Min beds" /><input aria-label="Maximum bedrooms" type="number" min={0} step={1} value={values.maxBedrooms} onChange={(event) => set('maxBedrooms', event.target.value)} className={fieldClass} placeholder="Max beds" /></div><label className="flex items-center gap-2"><input type="checkbox" aria-label="Six or more bedrooms" checked={values.exactBedrooms === '6+'} onChange={(event) => set('exactBedrooms', event.target.checked ? '6+' : '')} />Six or more bedrooms</label><div className="grid grid-cols-2 gap-2"><input aria-label="Minimum full bathrooms" type="number" min={0} step={1} value={values.minFullBathrooms} onChange={(event) => set('minFullBathrooms', event.target.value)} className={fieldClass} placeholder="Min full baths" /><input aria-label="Maximum full bathrooms" type="number" min={0} step={1} value={values.maxFullBathrooms} onChange={(event) => set('maxFullBathrooms', event.target.value)} className={fieldClass} placeholder="Max full baths" /></div><div className="grid grid-cols-2 gap-2"><input aria-label="Minimum powder rooms" type="number" min={0} step={1} value={values.minPowderRooms} onChange={(event) => set('minPowderRooms', event.target.value)} className={fieldClass} placeholder="Min powder rooms" /><input aria-label="Maximum powder rooms" type="number" min={0} step={1} value={values.maxPowderRooms} onChange={(event) => set('maxPowderRooms', event.target.value)} className={fieldClass} placeholder="Max powder rooms" /></div><input aria-label="Exact powder rooms" type="number" min={0} step={1} value={values.powderRooms} onChange={(event) => set('powderRooms', event.target.value)} className={fieldClass} placeholder="Exact powder rooms" /></div>
           <select aria-label="All bedrooms en suite" value={values.allBedroomsEnSuite} onChange={(event) => set('allBedroomsEnSuite', event.target.value)} className={fieldClass}>{[['', 'Any en-suite status'], ['true', 'All bedrooms en suite'], ['false', 'Not all bedrooms en suite']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           {renderDynamicControls('rooms')}
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Size & plot area</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Size & plot area</summary>
+        <div className="grid gap-4">
           <div className="space-y-2 text-xs font-bold text-secondary"><input aria-label="Exact internal floor area square metres" type="number" min={0} step="any" value={values.internalFloorArea} onChange={(event) => set('internalFloorArea', event.target.value)} className={fieldClass} placeholder="Exact internal floor area m²" /><div className="grid grid-cols-2 gap-2"><input aria-label="Minimum internal floor area square metres" type="number" min={0} step="any" value={values.minInternalFloorArea} onChange={(event) => set('minInternalFloorArea', event.target.value)} className={fieldClass} placeholder="Min internal m²" /><input aria-label="Maximum internal floor area square metres" type="number" min={0} step="any" value={values.maxInternalFloorArea} onChange={(event) => set('maxInternalFloorArea', event.target.value)} className={fieldClass} placeholder="Max internal m²" /></div><input aria-label="Exact unit footprint square metres" type="number" min={0} step="any" value={values.unitFootprint} onChange={(event) => set('unitFootprint', event.target.value)} className={fieldClass} placeholder="Exact unit footprint m²" /><div className="grid grid-cols-2 gap-2"><input aria-label="Minimum built-up area square metres" type="number" min={0} step="any" value={values.minBuiltUpArea} onChange={(event) => set('minBuiltUpArea', event.target.value)} className={fieldClass} placeholder="Min built-up m²" /><input aria-label="Maximum built-up area square metres" type="number" min={0} step="any" value={values.maxBuiltUpArea} onChange={(event) => set('maxBuiltUpArea', event.target.value)} className={fieldClass} placeholder="Max built-up m²" /></div><input aria-label="Exact plot area square metres" type="number" min={0} step="any" value={values.plotSize} onChange={(event) => set('plotSize', event.target.value)} className={fieldClass} placeholder="Exact plot m²" /><div className="grid grid-cols-2 gap-2"><input aria-label="Minimum plot area square metres" type="number" min={0} step="any" value={values.minPlotArea} onChange={(event) => set('minPlotArea', event.target.value)} className={fieldClass} placeholder="Min plot m²" /><input aria-label="Maximum plot area square metres" type="number" min={0} step="any" value={values.maxPlotArea} onChange={(event) => set('maxPlotArea', event.target.value)} className={fieldClass} placeholder="Max plot m²" /></div><select aria-label="Number of floors" value={values.numberOfFloors} onChange={(event) => set('numberOfFloors', event.target.value)} className={fieldClass}>{[['', 'Any number of floors'], ['2', '2 floors'], ['3', '3 floors'], ['4+', '4 or more floors']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
           {renderDynamicControls('size')}
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Build stage & delivery</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Build stage & delivery</summary>
+        <div className="grid gap-4">
           <fieldset className="space-y-1 text-xs font-bold text-secondary"><legend>Build stage</legend>{values.buildStage.filter((stage) => !buildStageOptions.some((option) => option.value === stage)).map((stage) => <p key={`stale:${stage}`} role="status" className="font-medium text-amber-800">Unavailable option: {stage}</p>)}{buildStageOptions.map((stage) => <label key={stage.value} className="flex items-center gap-2 font-medium"><input type="checkbox" checked={values.buildStage.includes(stage.value)} onChange={(event) => set('buildStage', event.target.checked ? [...values.buildStage, stage.value] : values.buildStage.filter((item) => item !== stage.value))} />{stage.label}</label>)}</fieldset>
           <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Handover window</span><div className="grid grid-cols-2 gap-2"><input aria-label="Handover from month" type="month" value={values.handoverFrom} onChange={(event) => set('handoverFrom', event.target.value)} className={fieldClass} /><input aria-label="Handover by month" type="month" value={values.handoverBy} onChange={(event) => set('handoverBy', event.target.value)} className={fieldClass} /></div></div>
           <label className="flex items-center gap-2"><input type="checkbox" checked={values.readyToMoveIn} onChange={(event) => set('readyToMoveIn', event.target.checked)} />Ready to move in</label>
           {renderDynamicControls('build')}
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Condition & services</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Condition & services</summary>
+        <div className="grid gap-4">
           <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Home and building</span><select aria-label="Furnishing" value={values.furnishing} onChange={(event) => set('furnishing', event.target.value)} className={fieldClass} disabled={!dictionary}><option value="">Any furnishing</option>{values.furnishing && !furnishingOptions.some((option) => option.value === values.furnishing) ? <option value={values.furnishing}>Unavailable option: {values.furnishing}</option> : null}{furnishingOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><select aria-label="Serviced status" value={values.servicedStatus} onChange={(event) => set('servicedStatus', event.target.value)} className={fieldClass} disabled={!dictionary}><option value="">Any servicing</option>{values.servicedStatus && !servicedOptions.some((option) => option.value === values.servicedStatus) ? <option value={values.servicedStatus}>Unavailable option: {values.servicedStatus}</option> : null}{servicedOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><input aria-label="Minimum parking spaces" type="number" min={0} step={1} value={values.parkingSpaces} onChange={(event) => set('parkingSpaces', event.target.value)} className={fieldClass} placeholder="Parking spaces" /></div>
           <label className="space-y-1 text-xs font-bold text-secondary">Occupancy<select aria-label="Occupancy" value={values.occupancy} onChange={(event) => set('occupancy', event.target.value)} className={fieldClass} disabled={!dictionary}><option value="">Any occupancy</option>{values.occupancy && !occupancyOptions.some((option) => option.value === values.occupancy) ? <option value={values.occupancy}>Unavailable option: {values.occupancy}</option> : null}{occupancyOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
           {renderDynamicControls('condition')}
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Features & amenities</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Features & amenities</summary>
+        <div className="grid gap-4">
           {renderDynamicControls('features')}
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Title & legal documents</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Title & legal documents</summary>
+        <div className="grid gap-4">
           <label className="flex items-center gap-2 text-xs font-bold text-secondary"><input type="checkbox" checked={values.platformVerifiedTitleOnly} onChange={(event) => set('platformVerifiedTitleOnly', event.target.checked)} />Platform-verified title</label>
           {renderDynamicControls('title')}
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Trust & verification</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Trust & verification</summary>
+        <div className="grid gap-4">
           <label className="flex items-center gap-2 text-xs font-bold text-secondary"><input type="checkbox" checked={values.platformVerifiedListingOnly} onChange={(event) => set('platformVerifiedListingOnly', event.target.checked)} />Platform-verified listing</label>
           {renderDynamicControls('trust')}
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Media quality & tours</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Media quality & tours</summary>
+        <div className="grid gap-4">
           <label className="flex items-center gap-2"><input type="checkbox" checked={values.withPhotosOnly} onChange={(event) => set('withPhotosOnly', event.target.checked)} />Photos only</label>
           <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Media</span><label className="flex items-center gap-2 text-xs font-bold text-secondary"><input type="checkbox" checked={values.has3dTour} onChange={(event) => set('has3dTour', event.target.checked)} />3D tour</label><label className="flex items-center gap-2 text-xs font-bold text-secondary"><input type="checkbox" checked={values.hasFloorPlan} onChange={(event) => set('hasFloorPlan', event.target.checked)} />Floor plan</label><label className="flex items-center gap-2 text-xs font-bold text-secondary"><input type="checkbox" checked={values.openHouse} onChange={(event) => set('openHouse', event.target.checked)} />Open house</label></div>
           <fieldset className="space-y-2 text-xs font-bold text-secondary"><legend>Tour and viewing options</legend>{['live', 'recorded'].map((kind) => { const selectedTours = values.videoTour ? values.videoTour.split(',').filter(Boolean) : []; return <label key={kind} className="flex items-center gap-2"><input type="checkbox" checked={selectedTours.includes(kind)} onChange={(event) => { const next = event.target.checked ? [...selectedTours, kind] : selectedTours.filter((item) => item !== kind); set('videoTour', ['live', 'recorded'].filter((item) => next.includes(item)).join(',')); }} />{kind === 'live' ? 'Live video tour' : 'Recorded video tour'}</label>; })}{values.videoTour.split(',').filter((item) => item && !['live', 'recorded'].includes(item)).map((item) => <p key={item} role="status" className="font-medium text-amber-800">Unavailable video-tour option: {item}</p>)}{([['hasDroneFlyThrough', 'Drone fly-through'], ['openHouseThisWeekend', 'Open house this weekend'], ['privateShowingsByAppointment', 'Private showings'], ['hasShowHome', 'Show home']] as const).map(([key, label]) => <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={values[key]} onChange={(event) => set(key, event.target.checked)} />{label}</label>)}</fieldset>
           {renderDynamicControls('media')}
         </div>
-      </section>
-      <section className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-        <h3 className="mb-4 text-sm font-black text-on-surface">Provenance & status</h3>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      </details>
+      <details className="filter-section">
+        <summary>Provenance & status</summary>
+        <div className="grid gap-4">
           <fieldset className="space-y-2 text-xs font-bold text-secondary"><legend>Availability</legend><select aria-label="Availability scope" value={values.status} onChange={(event) => set('status', event.target.value)} className={fieldClass}><option value="available">Available only</option><option value="all">Available and selected statuses</option><option value="under_offer">Under Offer only</option><option value="sold">Sold only</option></select><label className={`flex items-center gap-2 ${values.status === 'under_offer' || values.status === 'sold' ? 'opacity-60' : ''}`}><input type="checkbox" checked={values.includeUnderOffer} disabled={values.status === 'under_offer' || values.status === 'sold'} onChange={(event) => set('includeUnderOffer', event.target.checked)} />Include Under Offer</label><label className={`flex items-center gap-2 ${values.status === 'under_offer' || values.status === 'sold' ? 'opacity-60' : ''}`}><input type="checkbox" checked={values.includeSold} disabled={values.status === 'under_offer' || values.status === 'sold'} onChange={(event) => set('includeSold', event.target.checked)} />Include Sold</label><p className="text-[11px] font-medium">Under Offer and Sold listings are excluded unless selected here or as their own scope.</p></fieldset>
           <label className="space-y-1 text-xs font-bold text-secondary">Added to site<select aria-label="Published within" value={values.publishedWithin} onChange={(event) => set('publishedWithin', event.target.value)} className={fieldClass}>{[['', 'Any age'], ['24h', 'Last 24 hours'], ['3d', 'Last 3 days'], ['7d', 'Last 7 days'], ['14d', 'Last 14 days'], ['30d', 'Last 30 days']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <label className="flex items-center gap-2 text-xs font-bold text-secondary"><input type="checkbox" checked={values.distressSaleOnly} onChange={(event) => set('distressSaleOnly', event.target.checked)} />Independently reviewed distress sale</label>
           <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Reference and audience</span><input aria-label="Exact public reference" value={values.exactReference} onChange={(event) => set('exactReference', event.target.value)} className={fieldClass} placeholder="Exact public listing reference" /><select aria-label="Listed by" value={values.advertiserType} onChange={(event) => set('advertiserType', event.target.value)} className={fieldClass} disabled={!dictionary || !advertiserOptions.length}><option value="">Any advertiser</option>{values.advertiserType && !advertiserOptions.some((option) => option.value === values.advertiserType) ? <option value={values.advertiserType}>This option is no longer available</option> : null}{advertiserOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>{dictionary && !advertiserOptions.length ? <span role="status" className="block text-[11px] font-medium">Advertiser filters are not available right now.</span> : null}<label className={`flex items-center gap-2 ${!activeProfile ? 'opacity-60' : ''}`}><input type="checkbox" checked={values.fromAccountsIFollow} disabled={!activeProfile} onChange={(event) => set('fromAccountsIFollow', event.target.checked)} />From accounts I follow</label><span className="block text-[11px] font-medium">{activeProfile ? `Search follows for ${activeProfile.name}.` : 'Sign in and select an active profile to use this filter.'}</span></div>
           {renderDynamicControls('provenance')}
         </div>
-      </section>
+      </details>
       {dynamicError ? <p role="alert" className="text-xs text-error">{dynamicError}</p> : null}
       {dictionaryError ? <p role="status" className="text-xs text-amber-800">Additional property filters are unavailable right now. <button type="button" className="font-bold underline" onClick={refreshDictionary}>Try again</button></p> : null}
-      <div className="flex items-end gap-2"><Button onClick={() => { apply(values); if (!invalidCommute && !invalidNearby) setMoreOpen(false); }}>Apply Filters</Button><Button variant="secondary" onClick={() => setMoreOpen(false)}>Close</Button></div>
-    </div> : null}
+    </FilterDrawer>
   </div>;
 };
 
 export default PropertyFiltersPanel;
+
+export function CatalogueSort({ value, onChange }: { value: string; onChange: (value: NonNullable<PropertyFilters['sort']>) => void }) {
+  return <label className="flex items-center gap-2 text-sm font-semibold">Sort:<select aria-label="Sort results" value={value} onChange={(event) => onChange(event.target.value as NonNullable<PropertyFilters['sort']>)} className="min-h-11 max-w-48 rounded-lg border border-outline-variant/30 bg-surface-container-lowest px-3 py-2">{sorts.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>;
+}

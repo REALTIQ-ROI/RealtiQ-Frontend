@@ -1,6 +1,7 @@
 import type { AdminPolicyField, AdminPolicyKey } from './adminPolicyRegistry';
 import type { AdminPolicyJsonValue } from './adminPolicyService';
 import { validateFeeSchedule } from './feeScheduleCatalog';
+import { PARTNER_PAYMENT_TERMS, PARTNER_SERVICE_DEFINITIONS } from './partnerServiceTermsCatalog';
 
 export type PolicyDraftValue = unknown;
 export type PolicyDraftPath = Array<string | number>;
@@ -419,6 +420,39 @@ export const validatePolicyCrossFields = (key: AdminPolicyKey, value: Record<str
   }
   if (key === 'fee_schedule') {
     errors.push(...validateFeeSchedule(value));
+  }
+  if (key === 'partner_service_terms') {
+    const services = (value.services as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];
+    const expectedPairs = new Set(PARTNER_SERVICE_DEFINITIONS.map(({ kind, serviceKey }) => `${kind}:${serviceKey}`));
+    const configuredPairs = services.map((service) => `${String(service.kind)}:${String(service.serviceKey)}`);
+    if (services.length !== PARTNER_SERVICE_DEFINITIONS.length || new Set(configuredPairs).size !== PARTNER_SERVICE_DEFINITIONS.length
+      || configuredPairs.length !== expectedPairs.size || configuredPairs.some((pair) => !expectedPairs.has(pair))) {
+      errors.push('services: include each of the 29 supported partner services exactly once.');
+    }
+    if (new Set(configuredPairs).size !== configuredPairs.length) errors.push('services: a partner service cannot appear more than once.');
+    for (const service of services) {
+      const definition = PARTNER_SERVICE_DEFINITIONS.find((item) => item.kind === service.kind && item.serviceKey === service.serviceKey);
+      if (!definition) continue;
+      if (typeof service.label !== 'string' || !service.label.trim()) errors.push(`${definition.title}: enter the name customers will see.`);
+      const specialties = Array.isArray(service.specialties) ? service.specialties.filter((item): item is string => typeof item === 'string') : [];
+      if (!specialties.length || new Set(specialties).size !== specialties.length || specialties.some((item) => !definition.specialties.includes(item))) {
+        errors.push(`${definition.title}: choose at least one eligible specialty.`);
+      }
+      const paymentTerms = Array.isArray(service.paymentTerms) ? service.paymentTerms.filter((item): item is string => typeof item === 'string') : [];
+      if (!paymentTerms.length || new Set(paymentTerms).size !== paymentTerms.length || paymentTerms.some((item) => !PARTNER_PAYMENT_TERMS.some((term) => term.value === item))) {
+        errors.push(`${definition.title}: choose at least one payment option.`);
+      }
+      const includesDeposit = paymentTerms.includes('deposit_plus_balance');
+      if (includesDeposit) {
+        const deposit = service.depositPercent;
+        if (typeof deposit !== 'number' || !Number.isFinite(deposit) || deposit <= 0 || deposit >= 100
+          || Math.abs(deposit * 100 - Math.round(deposit * 100)) > 1e-8) {
+          errors.push(`${definition.title}: enter a deposit percentage greater than 0 and less than 100, with up to two decimal places.`);
+        }
+      } else if (service.depositPercent !== null) {
+        errors.push(`${definition.title}: remove the deposit percentage when deposit plus balance is not selected.`);
+      }
+    }
   }
   if (key === 'profile_billing_catalogue') {
     const plans = (value.plans as Array<Record<string, AdminPolicyJsonValue>> | undefined) ?? [];

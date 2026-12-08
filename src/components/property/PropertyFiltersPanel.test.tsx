@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CanonicalFieldDictionary } from '../../services/canonicalFieldService';
 import PropertyFiltersPanel from './PropertyFiltersPanel';
 
@@ -39,12 +39,65 @@ vi.mock('../../hooks/useCanonicalFieldDictionary', () => ({
 
 vi.mock('./LocationCascadeFields', () => ({ default: () => <div /> }));
 
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+});
+
 describe('PropertyFiltersPanel dictionary-backed vocabulary', () => {
+  it.each(['properties', 'projects'] as const)('keeps only one quick filter open for %s', (entityLabel) => {
+    render(<PropertyFiltersPanel entityLabel={entityLabel} onApply={vi.fn()} />);
+    const price = screen.getByText('Price ▾').closest('details')!;
+    const rooms = screen.getByText('Beds & Baths ▾').closest('details')!;
+    const location = screen.getByText('State, LGA, area or estate').closest('details')!;
+
+    fireEvent.click(screen.getByText('Price ▾'));
+    expect(price).toHaveAttribute('open');
+    fireEvent.click(screen.getByText('Beds & Baths ▾'));
+    expect(rooms).toHaveAttribute('open');
+    expect(price).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('State, LGA, area or estate'));
+    expect(location).toHaveAttribute('open');
+    expect(rooms).not.toHaveAttribute('open');
+  });
+
+  it('discards draft changes when the drawer is closed', () => {
+    const onApply = vi.fn();
+    render(<PropertyFiltersPanel onApply={onApply} />);
+    fireEvent.click(screen.getByRole('button', { name: /all filters/i }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Keywords' }), { target: { value: 'penthouse' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close filters' }));
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /all filters/i }));
+    expect(screen.getByRole('textbox', { name: 'Keywords' })).toHaveValue('');
+  });
+
+  it('stages Clear All until the user applies the drawer', () => {
+    const onApply = vi.fn();
+    render(<PropertyFiltersPanel initialFilters={{ search: 'Ikoyi' }} initialQuery={new URLSearchParams('search=Ikoyi')} onApply={onApply} />);
+    fireEvent.click(screen.getByRole('button', { name: /all filters/i }));
+    fireEvent.click(screen.getByRole('dialog').querySelector('header button')!);
+    expect(onApply).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Keywords' })).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Show properties' }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ search: undefined }), true);
+  });
+
+  it('sends the public reference under its canonical query key', () => {
+    const onApply = vi.fn();
+    render(<PropertyFiltersPanel onApply={onApply} />);
+    fireEvent.click(screen.getByRole('button', { name: /all filters/i }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Listing reference' }), { target: { value: 'RTQ-PROP-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show properties' }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ reference: 'RTQ-PROP-123' }), false);
+  });
+
   it('uses canonical availability and dictionary-backed advertiser values and excludes non-public availability', () => {
     const onApply = vi.fn();
     render(<PropertyFiltersPanel onApply={onApply} />);
-    fireEvent.click(screen.getByRole('button', { name: /more filters/i }));
+    fireEvent.click(screen.getByRole('button', { name: /all filters/i }));
 
+    fireEvent.click(screen.getByText('Provenance & status'));
     const availability = screen.getByRole('combobox', { name: 'Availability scope' });
     expect(Array.from((availability as HTMLSelectElement).options).map((option) => option.textContent)).toEqual([
       'Available only', 'Available and selected statuses', 'Under Offer only', 'Sold only',
@@ -60,22 +113,24 @@ describe('PropertyFiltersPanel dictionary-backed vocabulary', () => {
   it('submits the exact accepted dictionary values for selected filters', () => {
     const onApply = vi.fn();
     render(<PropertyFiltersPanel onApply={onApply} />);
-    fireEvent.click(screen.getByRole('button', { name: /more filters/i }));
+    fireEvent.click(screen.getByRole('button', { name: /all filters/i }));
+    fireEvent.click(screen.getByText('Provenance & status'));
     fireEvent.change(screen.getByRole('combobox', { name: 'Availability scope' }), { target: { value: 'under_offer' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Listed by' }), { target: { value: 'Agency' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply Filters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show properties' }));
 
-    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ status: 'under_offer', advertiserType: 'Agency' }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ status: 'under_offer', advertiserType: 'Agency' }), false);
   });
 
   it('renders grouped amenity filters from the dictionary and submits every selected feature', () => {
     const onApply = vi.fn();
     render(<PropertyFiltersPanel onApply={onApply} />);
-    fireEvent.click(screen.getByRole('button', { name: /more filters/i }));
+    fireEvent.click(screen.getByRole('button', { name: /all filters/i }));
+    fireEvent.click(screen.getByText('Features & amenities'));
     fireEvent.click(screen.getByRole('checkbox', { name: /Swimming Pool/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Passenger Elevator \/ Lift/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Apply Filters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show properties' }));
 
-    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ unitFeatures: ['pool', 'lift'] }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ unitFeatures: ['pool', 'lift'] }), false);
   });
 });

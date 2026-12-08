@@ -79,9 +79,9 @@ const AdminLogin = () => {
   };
 
   return (
-    <div className="flex min-h-screen overflow-hidden bg-surface text-on-surface">
+    <div className="auth-experience flex min-h-screen overflow-hidden bg-surface text-on-surface">
       {/* Left Panel */}
-      <div className="hidden lg:flex lg:w-3/5 relative bg-primary-container overflow-hidden">
+      <div className="auth-visual hidden lg:flex lg:w-3/5 relative bg-primary-container overflow-hidden">
         <img
           alt="Modern architectural facade"
           className="absolute inset-0 w-full h-full object-cover opacity-40 grayscale"
@@ -94,50 +94,32 @@ const AdminLogin = () => {
                 architecture
               </span>
             </div>
-            <span className="font-headline text-3xl font-extrabold tracking-tighter text-on-primary">RealtIQ</span>
+            <span className="font-headline text-3xl font-extrabold tracking-tighter text-on-primary">REALTIQ</span>
           </div>
 
           <div className="max-w-xl">
             <span className="font-label text-xs uppercase tracking-[0.2em] text-on-primary-container mb-4 block">
-              Architectural Intelligence
+              REALTIQ · STAFF ACCESS
             </span>
             <h1 className="font-headline text-6xl font-bold text-on-primary leading-[1.1] mb-8 tracking-tight">
-              Precision in every <br />Square foot.
+              Manage property operations <br />with clarity.
             </h1>
             <p className="text-on-primary-container text-lg font-body leading-relaxed max-w-md">
-              Access the most powerful administration suite for high-end luxury real estate portfolios. Curated, managed,
-              and optimized.
+              Review listings, verification and partner activity through the REALTIQ administration console.
             </p>
           </div>
 
-          <div className="flex gap-8 items-center text-on-primary-container font-label text-sm">
-            <div className="flex flex-col gap-1">
-              <span className="text-on-primary font-bold">2.4k+</span>
-              <span>Active Properties</span>
-            </div>
-            <div className="w-px h-8 bg-on-primary-container/20" />
-            <div className="flex flex-col gap-1">
-              <span className="text-on-primary font-bold">98%</span>
-              <span>Admin Efficiency</span>
-            </div>
-          </div>
+          <p className="border-t border-white/25 pt-5 text-sm font-medium text-white/75">Authorized staff access</p>
         </div>
 
-        <div className="absolute bottom-0 right-0 p-8">
-          <div className="backdrop-blur-xl bg-white/5 p-4 rounded-xl border border-white/10">
-            <p className="text-on-primary-container text-xs italic">
-              &ldquo;Design is not just what it looks like and feels like. Design is how it works.&rdquo;
-            </p>
-          </div>
-        </div>
       </div>
 
       {/* Right Panel – Login Form */}
-      <main className="w-full lg:w-2/5 flex items-center justify-center p-8 bg-surface">
+      <main className="auth-form-panel w-full lg:w-2/5 flex items-center justify-center p-8 bg-surface">
         <div className="w-full max-w-md space-y-12">
           <div className="space-y-4">
             <div className="lg:hidden flex items-center gap-2 mb-8">
-              <span className="font-headline text-3xl font-extrabold tracking-tighter text-primary">RealtIQ</span>
+              <span className="font-headline text-3xl font-extrabold tracking-tighter text-primary">REALTIQ</span>
             </div>
             <h2 className="font-headline text-4xl font-bold tracking-tight text-on-surface">Login to Admin Console</h2>
             <p className="text-secondary font-body">Welcome back. Enter your credentials to manage the portfolio.</p>
@@ -232,7 +214,7 @@ const AdminLogin = () => {
             </div>
 
             {error && <p className="text-error text-sm">{error}</p>}
-            {invitationNotice ? <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{invitationNotice}</p> : null}
+            {invitationNotice ? <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-on-surface">{invitationNotice}</p> : null}
 
             <button
               className="w-full bg-primary text-on-primary font-headline font-bold py-5 rounded-xl hover:bg-primary/90 transition-all active:scale-[0.98] flex items-center justify-center gap-3 group"

@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 
 import { lazy, Suspense, type ReactNode } from 'react';
 import ScrollToTop from './ScrollToTop';
@@ -124,7 +124,6 @@ import DataRetentionSuggestions from '../pages/dashboard/Admin/DataRetentionSugg
 import EscrowList from '../pages/dashboard/Escrow/EscrowList';
 import EscrowDetails from '../pages/dashboard/Escrow/EscrowDetails';
 import CreateEscrow from '../pages/dashboard/Escrow/CreateEscrow';
-import PublicInspectorDirectory from '../pages/proxyNetwork/PublicInspectorDirectory';
 import PublicInspectorProfile from '../pages/proxyNetwork/PublicInspectorProfile';
 import InspectorRegistration from '../pages/proxyNetwork/InspectorRegistration';
 import InspectorOnboarding from '../pages/proxyNetwork/InspectorOnboarding';
@@ -161,6 +160,13 @@ const DeveloperProfileRoute = () => {
   return activeProfile?.kind === 'developer' ? <Outlet /> : <Navigate to="/dashboard" replace />;
 };
 
+const LegacyInspectorDirectoryRedirect = () => {
+  const location = useLocation();
+  const query = new URLSearchParams(location.search);
+  query.set('kind', 'inspection_partner');
+  return <Navigate to={{ pathname: '/partners', search: query.toString() }} replace />;
+};
+
 const AppRoutes = () => {
   return (
     <BrowserRouter>
@@ -178,7 +184,7 @@ const AppRoutes = () => {
         <Route path="/partners/:profileId" element={<PublicProfile />} />
         <Route path="/profiles/:profileId" element={<PublicProfile />} />
         <Route path="/community" element={<Community />} />
-        <Route path="/proxy-inspectors" element={<PublicInspectorDirectory />} />
+        <Route path="/proxy-inspectors" element={<LegacyInspectorDirectoryRedirect />} />
         <Route path="/proxy-inspectors/register" element={<InspectorRegistration />} />
         <Route path="/proxy-inspectors/:profileId" element={<PublicInspectorProfile />} />
 

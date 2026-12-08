@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
 import LoginSecondFactorForm from '../../../components/auth/LoginSecondFactorForm';
 import EmailVerificationResend from '../../../components/auth/EmailVerificationResend';
+import Footer from '../../../components/layout/Footer';
 import { normalizeVerificationEmail } from '../../../lib/emailVerification';
 import { isEmailUnverifiedLoginError } from '../../../services/authService';
 
@@ -62,15 +63,15 @@ const OwnerLogin = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ fontFamily: 'Inter, sans-serif', backgroundColor: '#f7f9fb' }}>
+    <div className="auth-experience min-h-screen flex flex-col">
       <header className="fixed top-0 w-full z-50 bg-white/80 backdrop-blur-xl">
-        <div className="flex justify-between items-center px-8 py-6 max-w-screen-2xl mx-auto">
+        <div className="auth-header-inner flex justify-between items-center px-8 py-6 max-w-screen-2xl mx-auto">
           <Link
             to="/"
             className="text-2xl font-black tracking-tighter text-slate-900"
             style={{ fontFamily: 'Manrope, sans-serif' }}
           >
-            RealtIQ
+            REALTIQ
           </Link>
           <Link
             to="/properties"
@@ -82,8 +83,8 @@ const OwnerLogin = () => {
       </header>
 
       <main className="flex-grow flex items-center justify-center pt-20 px-6">
-        <div className="w-full max-w-6xl grid grid-cols-1 md:grid-cols-12 gap-0 overflow-hidden rounded-xl bg-white">
-          <div className="hidden md:flex md:col-span-7 relative h-[700px] overflow-hidden">
+        <div className="auth-split-card w-full max-w-6xl grid grid-cols-1 md:grid-cols-12 gap-0 overflow-hidden bg-white">
+          <div className="auth-visual hidden md:flex md:col-span-7 relative min-h-[640px] overflow-hidden">
             <img
               className="absolute inset-0 w-full h-full object-cover"
               src="https://lh3.googleusercontent.com/aida-public/AB6AXuAuVWl4OXCKE9Q3cqPVSkHtNi_09DTHTtXG9KICEbNdRwgmmmDnKujsFTTgNrVd582CejeUacDf1Xd5QafxiD8LFRXPzJAqLbnwu_JkRYp4BpWFNqM7Go5DYQq3hG341mLWatHDbJOwFF2ypboWXcIZW5l2OZgtdng9R-Ttz-OTDyK2oKkfAlEzZGh4QtH6LLCnPeHIrq4OObSne-kSAYA4Q-E6stk6aBH5FyX8VZ0_BqoVV08S-pDC2Y9B-irv-wyxgKezlJtpwA"
@@ -95,13 +96,13 @@ const OwnerLogin = () => {
             >
               <div className="max-w-md">
                 <span className="text-white/80 text-xs uppercase tracking-widest mb-4 block">
-                  Architectural Curation
+                  REALTIQ · SELLER PORTAL
                 </span>
                 <h2
                   className="text-white text-4xl font-extrabold tracking-tight leading-none mb-6"
                   style={{ fontFamily: 'Manrope, sans-serif' }}
                 >
-                  Experience real estate as an art form.
+                  Your property, thoughtfully managed.
                 </h2>
                 <div className="h-1 w-12 bg-white/40 mb-6" />
                 <p className="text-white/70 text-sm leading-relaxed">
@@ -111,13 +112,13 @@ const OwnerLogin = () => {
             </div>
           </div>
 
-          <div className="md:col-span-5 p-8 md:p-16 flex flex-col justify-center bg-white">
+          <div className="auth-form-panel md:col-span-5 p-8 md:p-12 flex flex-col justify-center bg-white">
             <div className="mb-8">
               <h1
                 className="text-primary text-3xl font-extrabold tracking-tighter mb-2"
                 style={{ fontFamily: 'Manrope, sans-serif' }}
               >
-                Welcome Back
+                Welcome back
               </h1>
               <p className="text-secondary text-sm">Please enter your details to access your Seller Portal.</p>
             </div>
@@ -223,25 +224,7 @@ const OwnerLogin = () => {
         </div>
       </main>
 
-      <footer className="w-full mt-auto bg-slate-900">
-        <div className="w-full px-8 py-12 flex flex-col md:flex-row justify-between items-center gap-6 max-w-screen-2xl mx-auto">
-          <div
-            className="text-xl font-bold text-white tracking-tighter"
-            style={{ fontFamily: 'Manrope, sans-serif' }}
-          >
-            RealtIQ
-          </div>
-          <div className="flex flex-wrap justify-center gap-8">
-            <a className="text-slate-400 hover:text-white transition-colors text-sm tracking-wide" href="#">
-              Privacy Policy
-            </a>
-            <a className="text-slate-400 hover:text-white transition-colors text-sm tracking-wide" href="#">
-              Terms of Service
-            </a>
-          </div>
-          <p className="text-slate-500 text-xs tracking-wide">&copy; 2024 RealtIQ Architectural Curation.</p>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 };

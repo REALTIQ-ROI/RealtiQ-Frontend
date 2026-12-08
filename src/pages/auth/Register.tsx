@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import Footer from '../../components/layout/Footer';
 import { toast } from 'sonner';
 import { useAuth } from '../../contexts/AuthContext';
 import type { UserRole } from '../../types';
@@ -93,27 +94,26 @@ const Register = ({ purchaseMode = false }: RegisterProps) => {
   };
 
   return (
-    <div className="bg-surface text-on-surface min-h-screen overflow-x-hidden" style={{ fontFamily: 'Inter, sans-serif' }}>
+    <div className="auth-experience bg-surface text-on-surface min-h-screen overflow-x-hidden">
       {/* Fixed Header */}
       <header className="fixed top-0 w-full z-50 flex justify-between items-center px-8 py-6 max-w-screen-2xl mx-auto">
         <div
           className="text-2xl font-black tracking-tighter text-slate-900"
           style={{ fontFamily: 'Manrope, sans-serif' }}
         >
-          RealtIQ
+          REALTIQ
         </div>
         <Link
           to="/properties"
-          className="text-sm font-semibold text-secondary hover:text-primary transition-colors flex items-center gap-2"
+          className="text-sm font-semibold text-secondary hover:text-primary transition-colors"
         >
           Back to Explore
-          <span className="material-symbols-outlined text-sm">arrow_forward</span>
         </Link>
       </header>
 
-      <main className="min-h-screen flex flex-col md:flex-row">
+      <main className="auth-registration-layout">
         {/* Left Column */}
-        <div className="hidden md:flex md:w-1/2 lg:w-3/5 bg-primary-container relative overflow-hidden items-center justify-center p-20">
+        <div className="auth-visual auth-visual--registration bg-primary-container relative overflow-hidden">
           <div className="absolute inset-0 opacity-40">
             <img
               alt="Minimalist modern villa architecture"
@@ -123,39 +123,31 @@ const Register = ({ purchaseMode = false }: RegisterProps) => {
           </div>
           <div className="relative z-10 max-w-lg">
             <span className="inline-block px-4 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[10px] uppercase tracking-widest font-bold mb-6">
-              Curated Selection
+              REALTIQ · NIGERIA
             </span>
             <h1
               className="font-extrabold text-white leading-[1.1] tracking-tighter mb-8 text-5xl lg:text-7xl"
               style={{ fontFamily: 'Manrope, sans-serif' }}
             >
-              The Archive of <br />
-              Fine Living.
+              A clearer way to <br />
+              find property.
             </h1>
             <p className="text-on-primary-container text-lg max-w-md font-light leading-relaxed mb-12">
-              Join an exclusive circle of architectural enthusiasts and investors. Access curated collections that
-              redefine the modern dwelling.
+              Create an account to save discoveries, compare options and move forward at your own pace.
             </p>
-            <div className="flex items-center gap-4 text-white">
-              <div className="flex -space-x-3">
-                <div className="w-10 h-10 rounded-full border-2 border-primary-container bg-surface-container-highest" />
-                <div className="w-10 h-10 rounded-full border-2 border-primary-container bg-surface-container-high" />
-                <div className="w-10 h-10 rounded-full border-2 border-primary-container bg-surface-container-low" />
-              </div>
-              <span className="text-sm font-medium opacity-80">Joined by 4,200+ curators</span>
-            </div>
+            <p className="border-t border-white/30 pt-5 text-sm font-medium text-white/80">Property discovery across Nigeria</p>
           </div>
           <div className="absolute bottom-0 right-0 w-64 h-64 bg-white/5 blur-3xl rounded-full translate-x-1/2 translate-y-1/2" />
         </div>
 
         {/* Right Column */}
-        <div className="flex-1 flex flex-col justify-center items-center px-6 py-16 bg-surface">
+        <div className="auth-registration-form bg-surface">
           <div className="w-full max-w-md">
             <div
               className="md:hidden text-2xl font-black tracking-tighter text-slate-900 mb-12 text-center"
               style={{ fontFamily: 'Manrope, sans-serif' }}
             >
-              RealtIQ
+              REALTIQ
             </div>
 
             <div className="mb-8 text-center md:text-left">
@@ -165,7 +157,7 @@ const Register = ({ purchaseMode = false }: RegisterProps) => {
               >
                 Create Account
               </h2>
-              <p className="text-secondary font-medium">{!purchaseMode && marketRedirect ? 'Create your account to continue to Property Market Analysis payment.' : 'Elevate your property search in seconds.'}</p>
+              <p className="text-secondary font-medium">{!purchaseMode && marketRedirect ? 'Create your account to continue to Property Market Analysis payment.' : 'Choose how you’ll use REALTIQ, then create your account.'}</p>
             </div>
 
             {/* Role Selection */}
@@ -193,11 +185,14 @@ const Register = ({ purchaseMode = false }: RegisterProps) => {
               <section className="mb-7 rounded-xl border border-outline-variant/20 bg-white p-4">
                 <label className="block space-y-2 text-[11px] font-bold uppercase tracking-widest text-secondary" htmlFor="buyer-profile-structure">
                   Buyer profile type
-                  <select id="buyer-profile-structure" className="w-full rounded-lg border border-outline-variant/20 bg-surface-container-low px-4 py-3 text-sm font-normal normal-case tracking-normal text-on-surface" value={buyerStructure} onChange={(event) => setBuyerStructure(event.target.value as typeof buyerStructure)}>
-                    <option value="individual">Individual</option>
-                    <option value="company">Company</option>
-                    <option value="cooperative">Cooperative</option>
-                  </select>
+                  <span className="relative block">
+                    <select id="buyer-profile-structure" className="auth-profile-select w-full rounded-lg bg-surface-container-low px-4 py-4 pr-12 text-sm font-medium normal-case tracking-normal text-on-surface" value={buyerStructure} onChange={(event) => setBuyerStructure(event.target.value as typeof buyerStructure)}>
+                      <option value="individual">Individual</option>
+                      <option value="company">Company</option>
+                      <option value="cooperative">Cooperative</option>
+                    </select>
+                    <span aria-hidden="true" className="material-symbols-outlined pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xl text-secondary">expand_more</span>
+                  </span>
                 </label>
                 {buyerStructure !== 'individual' ? (
                   <>
@@ -289,7 +284,7 @@ const Register = ({ purchaseMode = false }: RegisterProps) => {
                 type="submit"
                 disabled={isLoading}
               >
-                {isLoading ? 'Creating Account...' : !purchaseMode && marketRedirect ? 'Create Account & Continue' : 'Start Curating'}
+                {isLoading ? 'Creating Account...' : !purchaseMode && marketRedirect ? 'Create Account & Continue' : 'Create Account'}
                 <span className="material-symbols-outlined group-hover:translate-x-1 transition-transform">
                   chevron_right
                 </span>
@@ -310,11 +305,7 @@ const Register = ({ purchaseMode = false }: RegisterProps) => {
         </div>
       </main>
 
-      <div className="fixed bottom-6 w-full flex justify-center gap-8 md:justify-end md:pr-12 text-[10px] uppercase tracking-tighter text-outline pointer-events-none">
-        <span className="pointer-events-auto cursor-pointer hover:text-primary transition-colors">Support</span>
-        <span className="pointer-events-auto cursor-pointer hover:text-primary transition-colors">Privacy</span>
-        <span className="pointer-events-auto cursor-pointer hover:text-primary transition-colors">Security</span>
-      </div>
+      <Footer />
     </div>
   );
 };

@@ -36,8 +36,8 @@ describe('LoginToPurchase', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('heading', { name: 'Welcome Back' })).toBeInTheDocument();
-    expect(screen.getByText('Experience real estate as an art form.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+    expect(screen.getByText('Find your next property with confidence.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Buyer' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Landlord' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Create one' })).toHaveAttribute(

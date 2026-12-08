@@ -5,6 +5,7 @@ import AdminPolicyValueEditor from '../../../components/admin/AdminPolicyValueEd
 import FeeScheduleEditor from '../../../components/admin/FeeScheduleEditor';
 import NigeriaGazetteerCandidateSetup from '../../../components/admin/NigeriaGazetteerCandidateSetup';
 import TitleVerificationStateBandsEditor from '../../../components/admin/TitleVerificationStateBandsEditor';
+import PartnerServiceTermsEditor from '../../../components/admin/PartnerServiceTermsEditor';
 import AdminLayout from '../../../components/layout/AdminLayout';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
 import Button from '../../../components/ui/Button';
@@ -44,6 +45,7 @@ import {
   policyMoneyValuesForDisplay,
 } from '../../../services/adminPolicyForm';
 import { createFeeScheduleDraft, serializeFeeScheduleDraft } from '../../../services/feeScheduleCatalog';
+import { createBlankPartnerServiceTermsValue, PARTNER_SERVICE_DEFINITIONS } from '../../../services/partnerServiceTermsCatalog';
 import { adminGazetteerService, type GazetteerStatesResponse } from '../../../services/adminGazetteerService';
 import { hasCompleteApprovedGazetteerStateList, validateTitleVerificationStateBands, type ApprovedGazetteerStateList } from '../../../services/titleVerificationStateBands';
 
@@ -211,9 +213,11 @@ const effectiveRetentionPeriodsReady = (periods: EffectiveRetentionPeriod[] | un
   });
 
 const createPolicyEditorDraft = (policyKey: AdminPolicyKey, fields: ReturnType<typeof getAdminPolicyMetadata>['fields'], policy?: AdminPolicySnapshot): EditorDraft => {
-  const value = policyKey === 'fee_schedule'
+  const value: Record<string, unknown> = policyKey === 'fee_schedule'
     ? createFeeScheduleDraft(policy?.value ?? null)
-    : createPolicyDraft(fields, policy?.value ?? null);
+    : policyKey === 'partner_service_terms' && policy?.value == null
+      ? createBlankPartnerServiceTermsValue()
+      : createPolicyDraft(fields, policy?.value ?? null);
   if (policyKey === 'retention') {
     const policyValue = isObject(policy?.value) ? policy.value : {};
     const modes: Record<string, RetentionPeriodMode> = {};
@@ -664,6 +668,19 @@ const PolicyEditor = ({
       if (!policyUsesCurrentGazetteer) { setFormError('This saved setting uses an earlier location dataset. Review the current dataset and rebuild all 37 state rows before submitting.'); return; }
       if (!stateBandReviewed) { setFormError('Review all 37 state values before continuing to authenticator confirmation.'); return; }
     }
+    if (policyKey === 'partner_service_terms') {
+      const services = Array.isArray(draft.value.services) ? draft.value.services.filter(isObject) : [];
+      const incomplete = PARTNER_SERVICE_DEFINITIONS.filter((definition) => {
+        const row = services.find((item) => item.kind === definition.kind && item.serviceKey === definition.serviceKey);
+        return !row || typeof row.label !== 'string' || !row.label.trim()
+          || !Array.isArray(row.specialties) || row.specialties.length === 0
+          || !Array.isArray(row.paymentTerms) || row.paymentTerms.length === 0;
+      });
+      if (incomplete.length) {
+        setFormError(`Complete all ${PARTNER_SERVICE_DEFINITIONS.length} services. Each one needs a customer-facing name, at least one eligible specialty and at least one payment option. Check the service list above for unfinished entries.`);
+        return;
+      }
+    }
     if (policyKey === 'verification_case_review') {
       if (verificationRecipientDirectoryStatus !== 'ready') {
         setFormError(verificationRecipientDirectoryStatus === 'restricted'
@@ -737,6 +754,22 @@ const PolicyEditor = ({
   const titleStateRows = Array.isArray(draft.value.states) ? draft.value.states.filter(isObject) : [];
   const titleDraftReady = policyKey !== 'title_verification_state_bands' || Boolean(gazetteerReady && gazetteerStates
     && titleStateRows.length === 37 && draft.value.gazetteerRevision === String(gazetteerStates.revision));
+  const canLoadCurrentValues = canManage && policy.value !== null && !currentHasSecret && schemaAvailable
+    && (policyKey !== 'title_verification_state_bands' || (policyUsesCurrentGazetteer && titleDraftReady));
+  const loadCurrentValues = () => {
+    if (!policy || policy.value === null) return;
+    if (dirty && !window.confirm('Discard your unsaved changes and load the current saved settings?')) return;
+    const next = createPolicyEditorDraft(policyKey, metadata.fields, policy);
+    baseline.current = draftSignature(next);
+    keepFormEmptyAfterSubmit.current = false;
+    setDraft(next);
+    setFormError(null);
+    setDirty(false);
+    setStateBandReviewed(false);
+    onDirtyChange(false);
+    document.getElementById('policy-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    onRetry(policyKey);
+  };
   return <section className="policy-detail" aria-labelledby={`${policyKey}-heading`}>
     <header className="policy-detail-hero">
       <div>
@@ -760,8 +793,11 @@ const PolicyEditor = ({
     {panel.policyError ? <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{panel.policyError}</div> : null}
     <div className="policy-detail-grid">
       <div id="policy-current" className="policy-detail-card policy-detail-current space-y-3">
-        <h3 className="font-bold">Current settings</h3>
+        <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold">Current settings</h3>
+          {canLoadCurrentValues ? <Button type="button" variant="secondary" onClick={loadCurrentValues}>Edit current values</Button> : null}
+        </div>
         <p className="text-sm">Status: <strong>{policyStateLabel(policy.state)}</strong></p>
+        <p className="text-xs text-secondary">Current version: {policy.revision}</p>
         {policy.approvedAt ? <p className="text-sm">Approved/effective: {safeDate(policy.approvedAt)}</p> : null}
         {policyKey === 'retention' ? <section className="space-y-3 rounded-lg border border-outline-variant/15 bg-surface-container-low p-4" aria-label="Retention periods in use">
           <div><h3 className="font-bold">Retention periods in use</h3><p className="mt-1 text-xs text-secondary">These are the current values. Each value and its website default are shown.</p></div>
@@ -797,8 +833,8 @@ const PolicyEditor = ({
           <h3 className="font-bold">Edit setting values</h3>
           <p className="mt-1 text-sm text-secondary">Make a change below. Confirm it with your authenticator app before saving.</p>
         </div>
-        {metadata.note ? <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{metadata.note}</p> : null}
-        {policyKey === 'title_verification_state_bands' ? <section className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" aria-label="Approved location state choices">
+        {metadata.note && policyKey !== 'title_verification_state_bands' ? <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{metadata.note}</p> : null}
+        {policyKey === 'title_verification_state_bands' ? <section className="space-y-2 rounded-xl border border-outline-variant/20 bg-surface-container-low p-4 text-sm" aria-label="Approved location state choices">
           <h4 className="font-bold">State choices for this setting</h4>
           {gazetteerStatesLoading ? <LoadingState label="Loading approved state choices…" /> : null}
           {gazetteerStatesError ? <p role="alert">The approved state choices could not be loaded. Refresh the page or review the Nigeria location dataset.</p> : null}
@@ -849,14 +885,20 @@ const PolicyEditor = ({
         {policyKey === 'title_verification_state_bands' && gazetteerReady && !titleDraftReady ? <p role="status">Preparing the 37 state rows from the approved list…</p> : null}
         {policyKey === 'fee_schedule'
           ? <FeeScheduleEditor value={draft.value} onChange={(next) => updateValue(['entries'], next.entries)} disabled={protectedBusy || !schemaAvailable} />
+          : policyKey === 'partner_service_terms'
+            ? <><div className="max-w-3xl rounded-xl border border-outline-variant/20 bg-white p-4 sm:p-5">
+              <AdminPolicyValueEditor fields={policyEditorFields.filter((field) => field.key !== 'services')} value={draft.value} onChange={updateValue} disabled={protectedBusy || !schemaAvailable} />
+            </div><PartnerServiceTermsEditor value={draft.value} disabled={protectedBusy || !schemaAvailable} onChange={updateValue} /></>
           : policyKey === 'title_verification_state_bands' && gazetteerReady && gazetteerStates && titleDraftReady && policyUsesCurrentGazetteer
-            ? <TitleVerificationStateBandsEditor
+            ? <><div className="max-w-xl rounded-xl border border-outline-variant/20 bg-white p-4 sm:p-5">
+              <AdminPolicyValueEditor fields={policyEditorFields.filter((field) => field.key === 'effectiveFrom')} value={draft.value} onChange={updateValue} disabled={protectedBusy || !schemaAvailable} />
+            </div><TitleVerificationStateBandsEditor
               states={gazetteerStates.states}
               rows={titleStateRows}
               policyOptions={gazetteerStates.policyOptions}
               disabled={protectedBusy || !schemaAvailable}
               onChange={(index, key, value) => updateValue(['states', index, key], value)}
-            />
+            /></>
             : policyKey === 'title_verification_state_bands' ? null : <AdminPolicyValueEditor
             fields={policyEditorFields}
             value={draft.value}
@@ -876,7 +918,7 @@ const PolicyEditor = ({
             ] : undefined}
           />}
         {policyKey === 'title_verification_state_bands' && gazetteerReady && titleDraftReady && policyUsesCurrentGazetteer ? <section className="rounded-lg border border-outline-variant/20 p-3" aria-label="Review state pricing">
-          <p className="text-sm font-semibold">Review the 37 state rows above against approved Finance and Legal decisions before continuing.</p>
+          <p className="text-sm font-semibold">Review all 37 states before submitting this change.</p>
           <p className="mt-1 text-xs text-secondary">Location dataset revision: {gazetteerStates?.revision}. State IDs are attached from this approved list and cannot be edited.</p>
           <label className="mt-3 flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={stateBandReviewed} onChange={(event) => setStateBandReviewed(event.target.checked)} /><span>I reviewed all 37 state values and confirm they reflect the approved decisions.</span></label>
         </section> : null}
@@ -1046,11 +1088,19 @@ const AdminPolicies = () => {
         && (adminAccess.isExecutive || adminAccess.effectiveDepartments.includes('finance'))
         && hasAdminCapability(adminAccess, 'policies.manage'));
     }
+    if (key === 'partner_service_terms') {
+      return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly
+        && (adminAccess.isExecutive || adminAccess.effectiveDepartments.includes('third_party_network'))
+        && hasAdminCapability(adminAccess, 'policies.manage'));
+    }
     if (key !== 'map_display_provider') return true;
     return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly &&
       adminAccess.effectiveDepartments?.includes('technical') &&
       hasAdminCapability(adminAccess, 'policies.manage'));
   };
+
+  const canApprovePolicy = (key: AdminPolicyKey) => canApprovePolicies
+    && !(key === 'partner_service_terms' && adminAccess?.isInternalAudit);
 
   useEffect(() => {
     const loadingKeys = loadingMoreRef.current;
@@ -1164,7 +1214,7 @@ const AdminPolicies = () => {
   };
 
   const beginDecision = async (key: AdminPolicyKey, revision: AdminPolicyRevision, decision: 'approved' | 'rejected') => {
-    if (!canApprovePolicies || !accessiblePolicyKeys.includes(key)) return;
+    if (!canApprovePolicy(key) || !accessiblePolicyKeys.includes(key)) return;
     if (!currentIdentityId || revision.preparedBy === currentIdentityId) return;
     const path = `/api/admin/policies/${key}/revisions/${encodeURIComponent(revision.id)}/${decision}`;
     actionRef.current = { key, kind: decision };
@@ -1257,7 +1307,7 @@ const AdminPolicies = () => {
           draftResetVersion={draftResetVersion}
           currentIdentityId={currentIdentityId}
           canManage={canManagePolicy(selectedKey)}
-          canApprove={canApprovePolicies}
+          canApprove={selectedKey ? canApprovePolicy(selectedKey) : false}
           mapConfig={mapConfig}
           mapConfigStatus={mapConfigState.status}
           onRetryMapConfig={() => void refreshMapConfig()}

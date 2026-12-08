@@ -70,4 +70,19 @@ describe('PublicInspectorProfilePage', () => {
     expect(container).not.toHaveTextContent('PRIVATE-NATIONAL-ID');
     expect(container).not.toHaveTextContent('/api/private/secret-document');
   });
+
+  it('uses the public booking reference to start an inspection for a buyer', () => {
+    mocks.useAuth.mockReturnValue({ user: { role: 'buyer' } });
+    mocks.useProxyResource.mockReturnValue({
+      data: { id: 'profile-1', bookingUserId: 'account-1', name: 'Ada Inspector', professionalType: 'property_inspector', availabilityStatus: 'available' },
+      loading: false, error: null, reload: vi.fn(),
+    });
+    render(
+      <MemoryRouter initialEntries={['/proxy-inspectors/profile-1?propertyId=property-1']}>
+        <Routes><Route path="/proxy-inspectors/:profileId" element={<PublicInspectorProfilePage />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('heading', { name: 'Ada Inspector' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Request inspection/ })).toHaveAttribute('href', '/buyer/proxy-inspections/new?inspectorId=account-1&propertyId=property-1');
+  });
 });

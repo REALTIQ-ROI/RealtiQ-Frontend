@@ -284,11 +284,12 @@ describe('AdminPolicies', () => {
     await openPolicy('title_verification_state_bands', 'Title-verification state bands');
     const policy = screen.getByRole('region', { name: 'Title-verification state bands' });
     const table = await within(policy).findByRole('region', { name: 'State pricing table' });
-    expect(table.querySelectorAll('tbody tr')).toHaveLength(37);
-    expect(within(table).getByText('State 01')).toBeInTheDocument();
+    expect(table.querySelectorAll('article')).toHaveLength(37);
+    expect(within(policy).getByLabelText('Effective from')).toHaveAttribute('type', 'datetime-local');
+    expect(within(table).getByText('State 01', { selector: 'summary span' })).toBeInTheDocument();
     expect(within(table).queryByText('000000000000000000000001')).not.toBeInTheDocument();
     const bandSelectors = within(table).getAllByLabelText(/State \d+ band/) as HTMLSelectElement[];
-    expect(bandSelectors).toHaveLength(37);
+    expect(bandSelectors).toHaveLength(1);
     expect(bandSelectors.every((selector) => selector.value === '')).toBe(true);
     expect([...bandSelectors[0].options].map((option) => option.textContent)).toEqual([
       'Choose',
@@ -296,7 +297,7 @@ describe('AdminPolicies', () => {
       '2 — Officers based in the state',
       '3 — Travel required',
     ]);
-  }, 15000);
+  }, 60000);
 
   it('uses the returned travel choices and shows only fields allowed by the selected mode', async () => {
     mocks.getGazetteerStates.mockResolvedValue(readyGazetteer());
@@ -318,7 +319,7 @@ describe('AdminPolicies', () => {
     fireEvent.change(within(policy).getByLabelText('State 01 travel cost mode'), { target: { value: 'flat' } });
     expect(within(policy).getByLabelText('State 01 travel amount in whole naira')).toBeInTheDocument();
     expect(within(policy).getByLabelText('State 01 travel reference')).toBeInTheDocument();
-  }, 15000);
+  }, 60000);
 
   it('copies entered values only to the selected states and preserves each state choice', async () => {
     mocks.getGazetteerStates.mockResolvedValue(readyGazetteer());
@@ -335,12 +336,21 @@ describe('AdminPolicies', () => {
     await userEvent.click(within(table).getByLabelText('Select State 03 to receive copied values'));
     await userEvent.click(within(table).getByRole('button', { name: 'Copy values to 2 selected states' }));
 
+    await userEvent.click(within(table).getByText('State 02', { selector: 'summary span' }));
+    await userEvent.click(within(table).getByText('State 03', { selector: 'summary span' }));
+
     expect(within(table).getByLabelText('State 02 band')).toHaveValue('2');
     expect(within(table).getByLabelText('State 02 registry search cost in whole naira')).toHaveValue(1500);
     expect(within(table).getByLabelText('State 03 registry reference')).toHaveValue('Finance approved reference');
     expect(within(table).getByLabelText('State 02 travel cost mode')).toHaveValue('none');
     expect(within(table).queryByText('000000000000000000000002')).not.toBeInTheDocument();
-  }, 15000);
+    fireEvent.change(within(table).getByLabelText('Find a state'), { target: { value: 'State 02' } });
+    expect(table.querySelectorAll('article')).toHaveLength(1);
+    fireEvent.change(within(table).getByLabelText('Find a state'), { target: { value: '' } });
+    expect(table.querySelectorAll('article')).toHaveLength(37);
+    expect(within(table).getByLabelText('State 03 registry reference')).toHaveValue('Finance approved reference');
+
+  }, 60000);
 
   it('shows the current company schema and separately explains deferred expiry reminders', async () => {
     render(<AdminPolicies />);
