@@ -10,6 +10,14 @@ vi.mock('../../hooks/useBoundStepUp', () => ({ useBoundStepUp: () => ({ challeng
 vi.mock('../../components/layout/BuyerPortalLayout', () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('../../components/layout/LandlordPortalLayout', () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('../../components/layout/AdminLayout', () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+vi.mock('../../components/document/RichDocumentEditor', () => ({
+  default: ({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) => {
+    let text = '';
+    try { text = JSON.parse(value).content?.[0]?.content?.[0]?.text ?? ''; } catch { text = value; }
+    return <textarea aria-label={label} value={text} onChange={event => onChange(JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: event.target.value }] }] }))} />;
+  },
+  RichDocumentView: ({ body }: { body: string }) => <div>{body}</div>,
+}));
 vi.mock('../../services/documentManagerService', () => ({ documentManagerService: {
   listDocuments: vi.fn(), listTemplates: vi.fn(), getDocument: vi.fn(), getHistory: vi.fn(),
   getReadiness: vi.fn(),
@@ -34,12 +42,22 @@ describe('Document Manager', () => {
   it('creates a draft from accessible form fields and does not mark it issued', async () => {
     render(<DocumentManager />);
     await screen.findByText(/No documents are available/);
+    expect(screen.queryByLabelText('Document title')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }));
+    expect(screen.getByRole('dialog', { name: 'Create document draft' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Document title'), { target: { value: 'Offer letter' } });
     fireEvent.change(screen.getByLabelText('Document type'), { target: { value: 'offer' } });
-    fireEvent.change(screen.getByLabelText('Document body'), { target: { value: 'Draft terms' } });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Document body' }), 'Draft terms');
+    await userEvent.click(screen.getByRole('button', { name: 'Close Create document draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }));
+    expect(screen.getByLabelText('Document title')).toHaveValue('Offer letter');
     await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
-    await waitFor(() => expect(documentManagerService.createDocument).toHaveBeenCalledWith({ title: 'Offer letter', documentType: 'offer', body: 'Draft terms', requiresWetInk: false }));
-    expect(await screen.findByText(/Draft · Version 0/)).toBeInTheDocument();
+    await waitFor(() => expect(documentManagerService.createDocument).toHaveBeenCalledWith(expect.objectContaining({ title: 'Offer letter', documentType: 'offer', bodyFormat: 'rich_text_v2', requiresWetInk: false })));
+    expect(JSON.parse(vi.mocked(documentManagerService.createDocument).mock.calls[0][0].body ?? '').content[0].content[0].text).toBe('Draft terms');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create document draft' })).not.toBeInTheDocument());
+    expect(await screen.findByText(/Draft · Document update 0/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }));
+    expect(screen.getByLabelText('Document title')).toHaveValue('');
     expect(screen.queryByText(/sealed PDF/i)).not.toBeInTheDocument();
   });
 
@@ -51,30 +69,49 @@ describe('Document Manager', () => {
 
     render(<DocumentManager />);
     await userEvent.click(await screen.findByRole('button', { name: /Signed offer/ }));
-    await screen.findByText(/Issued · Version 2/);
+    await screen.findByText(/Issued · Document update 2/);
     await userEvent.click(screen.getByRole('button', { name: 'Create amendment draft' }));
+    expect(screen.getByRole('dialog', { name: 'Create document draft' })).toBeInTheDocument();
     expect(screen.getByText(/This draft will be linked as an amendment/i)).toBeInTheDocument();
-    expect(screen.getByLabelText('Document body')).toHaveValue('Original offer terms');
+    expect(screen.getByRole('textbox', { name: 'Document body' })).toHaveTextContent('Original offer terms');
     await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
 
-    await waitFor(() => expect(documentManagerService.createDocument).toHaveBeenCalledWith({
-      title: 'Amendment: Signed offer',
-      documentType: 'offer',
-      body: 'Original offer terms',
-      previousDocumentId: 'document-private-id',
-      requiresWetInk: false,
-    }));
+    await waitFor(() => expect(documentManagerService.createDocument).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Amendment: Signed offer', documentType: 'offer', bodyFormat: 'rich_text_v2', previousDocumentId: 'document-private-id', requiresWetInk: false,
+    })));
   });
 
   it('renders placeholders as ordinary inputs when creating from a template', async () => {
     vi.mocked(documentManagerService.listTemplates).mockResolvedValue({ items: [{ id: 'template-1', issuerProfileId: 'profile-1', title: 'Letter', documentType: 'letter', body: 'Dear {{recipientName}}, amount {{amount}}', requiresWetInk: false, state: 'active', version: 1, createdAt: '', updatedAt: '' }], nextCursor: null });
     render(<DocumentManager />);
+    await screen.findByText(/No documents are available/);
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }));
     await screen.findByRole('option', { name: 'Letter · letter' });
     await userEvent.selectOptions(screen.getByLabelText('Start from an active template'), 'template-1');
     await userEvent.type(screen.getByLabelText('Recipient Name'), 'Ada');
     await userEvent.type(screen.getByLabelText('Amount'), '500');
     await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
     await waitFor(() => expect(documentManagerService.createDocument).toHaveBeenCalledWith({ templateId: 'template-1', mergeValues: { recipientName: 'Ada', amount: '500' }, requiresWetInk: false }));
+  });
+
+  it('opens template creation from the Templates view and preserves unsaved content on close', async () => {
+    render(<DocumentManager />);
+    await screen.findByText(/No documents are available/);
+    await userEvent.click(screen.getByRole('tab', { name: 'Templates' }));
+    expect(screen.queryByRole('textbox', { name: 'Template body' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Create template' }));
+    expect(screen.getByRole('dialog', { name: 'Create template' })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Title'), 'Test template');
+    await userEvent.type(screen.getByLabelText('Document type'), 'test_notice');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Template body' }), 'Example body');
+    await userEvent.click(screen.getByRole('button', { name: 'Close Create template' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create template' }));
+    expect(screen.getByRole('textbox', { name: 'Template body' })).toHaveTextContent('Example body');
+    await userEvent.click(screen.getByRole('button', { name: 'Save template' }));
+    await waitFor(() => expect(documentManagerService.createTemplate).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Test template', documentType: 'test_notice', bodyFormat: 'rich_text_v2', requiresWetInk: false,
+    })));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create template' })).not.toBeInTheDocument());
   });
 
   it('clears document selection when the active profile changes', async () => {
@@ -84,7 +121,7 @@ describe('Document Manager', () => {
     vi.mocked(documentManagerService.getHistory).mockResolvedValue({ events: [], views: [], nextCursor: null });
     const view = render(<DocumentManager />);
     await userEvent.click(await screen.findByRole('button', { name: /Private record/ }));
-    await screen.findByText(/Draft · Version 0/);
+    await screen.findByText(/Draft · Document update 0/);
     vi.mocked(useAuth).mockReturnValue({ user: { _id: 'user-1', name: 'Buyer', email: 'buyer@example.com', role: 'buyer' }, activeProfile: { ...profile, id: 'profile-2', name: 'Second profile' }, profiles: [profile], adminAccess: null } as ReturnType<typeof useAuth>);
     vi.mocked(documentManagerService.listDocuments).mockResolvedValue({ items: [], nextCursor: null });
     view.rerender(<DocumentManager />);
@@ -100,7 +137,7 @@ describe('Document Manager', () => {
     vi.mocked(documentManagerService.getDocument).mockResolvedValue(issued);
     render(<DocumentManager />);
     await userEvent.click(await screen.findByRole('button', { name: /Issued offer/ }));
-    await screen.findByText(/Issued · Version 1/);
+    await screen.findByText(/Issued · Document update 1/);
     expect(documentManagerService.getHistory).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'View sealed PDF' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Issue sealed document/ })).not.toBeInTheDocument();
@@ -114,7 +151,7 @@ describe('Document Manager', () => {
     vi.mocked(documentManagerService.getDocument).mockResolvedValue(issued);
     render(<DocumentManager />);
     await userEvent.click(await screen.findByRole('button', { name: /Acknowledgment sample/ }));
-    expect(await screen.findByText(/Your response: Acknowledged/)).toBeInTheDocument();
+    expect(await screen.findByText(/Your response: Receipt confirmed/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Acknowledge receipt' })).not.toBeInTheDocument();
     expect(screen.getByText(/Acknowledgment is not a typed signature/)).toBeInTheDocument();
   });

@@ -8,6 +8,7 @@ export interface DocumentTemplateDto {
   title: string;
   documentType: string;
   body: string;
+  bodyFormat?: 'plain_text' | 'rich_text_v1' | 'rich_text_v2';
   requiresWetInk: boolean;
   state: 'active' | 'archived' | string;
   version: number;
@@ -26,6 +27,7 @@ export interface ManagedDocumentDto {
   previousDocumentId?: string | null;
   title: string;
   documentType: string;
+  bodyFormat?: 'plain_text' | 'rich_text_v1' | 'rich_text_v2';
   requiresWetInk: boolean;
   state: ManagedDocumentState | string;
   version: number;
@@ -107,11 +109,11 @@ export const documentManagerService = {
     const { data } = await api.get<{ templates: DocumentTemplateDto[]; nextCursor: string | null }>('/document-manager/templates', { ...noStore, params });
     return { items: data.templates, nextCursor: data.nextCursor ?? null };
   },
-  async createTemplate(body: { title: string; documentType: string; body: string; requiresWetInk?: boolean }): Promise<DocumentTemplateDto> {
+  async createTemplate(body: { title: string; documentType: string; body: string; bodyFormat?: 'plain_text' | 'rich_text_v1' | 'rich_text_v2'; requiresWetInk?: boolean }): Promise<DocumentTemplateDto> {
     const { data } = await api.post<{ template: DocumentTemplateDto }>('/document-manager/templates', body);
     return data.template;
   },
-  async updateTemplate(id: string, body: { expectedVersion: number; title?: string; documentType?: string; body?: string; requiresWetInk?: boolean; state?: 'archived' }): Promise<DocumentTemplateDto> {
+  async updateTemplate(id: string, body: { expectedVersion: number; title?: string; documentType?: string; body?: string; bodyFormat?: 'plain_text' | 'rich_text_v1' | 'rich_text_v2'; requiresWetInk?: boolean; state?: 'archived' }): Promise<DocumentTemplateDto> {
     const { data } = await api.patch<{ template: DocumentTemplateDto }>(`/document-manager/templates/${encodeURIComponent(id)}`, body);
     return data.template;
   },
@@ -123,11 +125,11 @@ export const documentManagerService = {
     const { data } = await api.get<{ document: ManagedDocumentDto }>(`/document-manager/documents/${encodeURIComponent(id)}`, noStore);
     return data.document;
   },
-  async createDocument(body: { templateId?: string; title?: string; documentType?: string; body?: string; recipientProfileIds?: string[]; mergeValues?: Record<string, string>; requiresWetInk?: boolean; previousDocumentId?: string }): Promise<ManagedDocumentDto> {
+  async createDocument(body: { templateId?: string; title?: string; documentType?: string; body?: string; bodyFormat?: 'plain_text' | 'rich_text_v1' | 'rich_text_v2'; recipientProfileIds?: string[]; mergeValues?: Record<string, string>; requiresWetInk?: boolean; previousDocumentId?: string }): Promise<ManagedDocumentDto> {
     const { data } = await api.post<{ document: ManagedDocumentDto }>('/document-manager/documents', body);
     return data.document;
   },
-  async updateDocument(id: string, body: { expectedVersion: number; title?: string; documentType?: string; body?: string; recipientProfileIds?: string[]; requiresWetInk?: boolean }): Promise<ManagedDocumentDto> {
+  async updateDocument(id: string, body: { expectedVersion: number; title?: string; documentType?: string; body?: string; bodyFormat?: 'plain_text' | 'rich_text_v1' | 'rich_text_v2'; recipientProfileIds?: string[]; requiresWetInk?: boolean }): Promise<ManagedDocumentDto> {
     const { data } = await api.patch<{ document: ManagedDocumentDto }>(`/document-manager/documents/${encodeURIComponent(id)}`, body);
     return data.document;
   },

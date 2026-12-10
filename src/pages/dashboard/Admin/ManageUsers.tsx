@@ -81,7 +81,7 @@ const ManageUsers = () => {
       return;
     }
     if (nextPhone !== (editingUser.phone ?? '') && nextPhone && !phoneRegex.test(nextPhone)) {
-      setEditError('Enter a phone number in E.164 format, such as +2348012345678.');
+      setEditError('Start with + and the country code, then enter the number without spaces (for example, +2348012345678).');
       return;
     }
     if ((editingUser.phone ?? '') && !nextPhone) {

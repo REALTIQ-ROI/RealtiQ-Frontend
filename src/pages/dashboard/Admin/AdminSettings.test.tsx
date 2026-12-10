@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminSettings from './AdminSettings';
 
@@ -13,78 +13,42 @@ vi.mock('../../../components/layout/AdminLayout', () => ({ default: ({ children 
 vi.mock('../../../components/profile/AccountSecuritySettings', () => ({ default: () => <section><div id="authenticator-enrollment">Authenticator controls</div></section> }));
 vi.mock('../../../components/virtualTour/AdminVirtualTourSettings', () => ({ default: () => <section>Tour controls</section> }));
 
-let offsets: Record<string, number>;
-let notifyResize: () => void;
-const scrollTo = (position: number) => {
-  vi.stubGlobal('scrollY', position);
-  fireEvent.scroll(window);
-  act(() => vi.advanceTimersByTime(20));
-};
-const expectCurrent = (name: string) => {
-  expect(screen.getByRole('link', { name: new RegExp('^' + name) })).toHaveAttribute('aria-current', 'location');
-  expect(document.querySelectorAll('[aria-current="location"]')).toHaveLength(1);
-};
-
-describe('Admin settings section navigation', () => {
+describe('Admin settings', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
     access.tours = true;
-    offsets = { 'settings-account': 200, 'settings-security': 700, 'authenticator-enrollment': 1500, 'settings-tours': 2200 };
-    vi.stubGlobal('scrollY', 0);
-    vi.stubGlobal('innerHeight', 800);
-    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(2600);
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return { top: (offsets[this.id] ?? 0) - window.scrollY } as DOMRect;
-    });
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => window.setTimeout(() => callback(0), 16));
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => window.clearTimeout(id));
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: () => void) { notifyResize = callback; }
-      observe() {}
-      disconnect() {}
-    });
+    window.history.replaceState(null, '', '/dashboard/admin/settings');
+    HTMLElement.prototype.scrollIntoView = vi.fn();
   });
-
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    vi.useRealTimers();
   });
 
-  it('tracks scrolling in both directions and distinguishes the nested authenticator section', () => {
+  it('opens account controls in a dismissible dialog', () => {
     render(<AdminSettings />);
-    expectCurrent('Account overview');
-    scrollTo(650);
-    expectCurrent('Identity & security');
-    scrollTo(1400);
-    expectCurrent('Authenticator');
-    scrollTo(900);
-    expectCurrent('Identity & security');
-    scrollTo(0);
-    expectCurrent('Account overview');
+    expect(screen.getByText('Admin User')).toBeInTheDocument();
+    expect(screen.queryByText('Authenticator controls')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage security' }));
+    expect(screen.getByRole('dialog', { name: 'Account and security' })).toBeInTheDocument();
+    expect(screen.getByText('Authenticator controls')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('highlights a short final section when the page reaches the bottom', () => {
-    render(<AdminSettings />);
-    scrollTo(1800);
-    expectCurrent('Virtual tours');
-  });
-
-  it('recalculates when asynchronous content changes section positions', () => {
-    render(<AdminSettings />);
-    scrollTo(1400);
-    expectCurrent('Authenticator');
-    offsets['authenticator-enrollment'] = 1800;
-    act(() => { notifyResize(); vi.advanceTimersByTime(20); });
-    expectCurrent('Identity & security');
-  });
-
-  it('uses the last available section when virtual-tour access is absent', () => {
+  it('shows virtual tour controls only to staff with access', () => {
+    const view = render(<AdminSettings />);
+    fireEvent.click(screen.getByRole('button', { name: 'Manage tours' }));
+    expect(screen.getByText('Tour controls')).toBeInTheDocument();
+    view.unmount();
     access.tours = false;
     render(<AdminSettings />);
-    expect(screen.queryByRole('link', { name: /Virtual tours/ })).not.toBeInTheDocument();
-    scrollTo(1800);
-    expectCurrent('Authenticator');
+    expect(screen.queryByRole('button', { name: 'Manage tours' })).not.toBeInTheDocument();
+  });
+
+  it('opens the authenticator from its existing settings link', () => {
+    window.history.replaceState(null, '', '/dashboard/admin/settings#authenticator-enrollment');
+    render(<AdminSettings />);
+    expect(screen.getByRole('dialog', { name: 'Account and security' })).toBeInTheDocument();
+    expect(screen.getByText('Authenticator controls')).toBeInTheDocument();
   });
 });

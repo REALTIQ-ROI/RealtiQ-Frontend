@@ -49,6 +49,7 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
   const [signatorySuccess, setSignatorySuccess] = useState<string | null>(null);
   const [twoStepEnabled, setTwoStepEnabled] = useState<boolean | null>(null);
   const [twoStepPassword, setTwoStepPassword] = useState('');
+  const [showTwoStepPassword, setShowTwoStepPassword] = useState(false);
   const [twoStepCode, setTwoStepCode] = useState('');
   const [twoStepEnrollment, setTwoStepEnrollment] = useState<Awaited<ReturnType<typeof authService.enrollTwoStep>> | null>(null);
   const [twoStepBusy, setTwoStepBusy] = useState(false);
@@ -123,7 +124,7 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
       return;
     }
     if (nextPhone !== (user.phone ?? '') && nextPhone && !e164Phone.test(nextPhone)) {
-      setIdentityError('Enter a phone number in E.164 format, such as +2348012345678.');
+      setIdentityError('Start with + and your country code, then enter the number without spaces (for example, +2348012345678).');
       return;
     }
     if ((user.phone ?? '') && !nextPhone) {
@@ -384,7 +385,7 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
             <input id="account-security-phone" className="w-full rounded-lg border border-outline-variant/20 px-4 py-3 text-sm font-normal text-on-surface" value={phone} onChange={(event) => setPhone(event.target.value)} type="tel" autoComplete="tel" placeholder="+2348012345678" />
           </label>
         </div>
-        <p className="text-xs text-secondary">The documented account update accepts a 1–120 character name and an E.164 phone number. Changing either revokes current sessions and identity-bound verification approvals.</p>
+        <p className="text-xs text-secondary">Enter your phone number with its country code, starting with + and without spaces. Changing your name or phone number signs you out and may require you to confirm your details again.</p>
         {identityError ? <p role="alert" className="text-sm text-error">{identityError}</p> : null}
         <Button type="submit" disabled={savingIdentity || Boolean(stepUp.challenge)} loading={savingIdentity} loadingLabel="Preparing secure update…">Save account details</Button>
       </form>
@@ -393,7 +394,7 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
         {accountLoading ? <p role="status" className="text-sm text-secondary">Loading account verification status…</p> : user.phoneVerified === false ? <section className="rounded-lg bg-surface-container-low p-4" aria-labelledby="phone-verification-heading">
           <h4 id="phone-verification-heading" className="font-bold">Phone verification</h4>
           <p className="mt-1 text-sm text-secondary">SMS is sent to the phone number saved on this account. Phone verification does not replace identity or organization verification.</p>
-          {!user.phone ? <p className="mt-3 text-sm text-amber-800">Add an E.164 phone number and sign in again before requesting a verification code.</p> : null}
+          {!user.phone ? <p className="mt-3 text-sm text-amber-800">Add your phone number with its country code (for example, +2348012345678), save it, then sign in again to request a verification code.</p> : null}
           {phoneChallenge ? <div className="mt-3 rounded-md bg-white p-3 text-sm">
             <p><strong>Status:</strong> {phoneVerificationLabel(phoneChallenge.state)}</p>
             <p><strong>Expires:</strong> {new Date(phoneChallenge.expiresAt).toLocaleString()}</p>
@@ -456,8 +457,16 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
         <p className="mt-2 text-sm text-secondary">Issuer: <strong className="text-on-surface">REALTIQ</strong> · Account label: <strong className="text-on-surface">{twoStepAccountEmail}</strong></p>
         <p className="mt-1 text-xs text-secondary">Authenticator apps save this label when you scan the QR code.</p>
         {twoStepError ? <p role="alert" className="mt-2 text-sm text-error">{twoStepError}</p> : null}
-        {twoStepEnabled === false && !twoStepEnrollment ? <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => void beginTwoStepEnrollment(event)}>
-          <label htmlFor="two-step-password" className="min-w-56 flex-1 space-y-1 text-xs font-bold">Current password<input id="two-step-password" type="password" autoComplete="current-password" value={twoStepPassword} onChange={(event) => setTwoStepPassword(event.target.value)} className="w-full rounded-lg border border-outline-variant/20 bg-white px-3 py-2 text-sm font-normal" /></label>
+        {twoStepEnabled === false && !twoStepEnrollment ? <form className="mt-4 space-y-3" onSubmit={(event) => void beginTwoStepEnrollment(event)}>
+          <div className="max-w-md">
+            <label htmlFor="two-step-password" className="mb-1.5 block text-sm font-bold text-on-surface">Current password</label>
+            <div className="relative">
+              <input id="two-step-password" type={showTwoStepPassword ? 'text' : 'password'} autoComplete="current-password" value={twoStepPassword} onChange={(event) => setTwoStepPassword(event.target.value)} placeholder="Enter your current password" className="block min-h-11 w-full rounded-lg border border-outline-variant/40 bg-white px-4 py-2.5 pr-12 text-sm text-on-surface shadow-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
+              <button type="button" onClick={() => setShowTwoStepPassword((visible) => !visible)} aria-label={showTwoStepPassword ? 'Hide password' : 'Show password'} aria-pressed={showTwoStepPassword} className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-secondary hover:text-primary focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary">
+                <span className="material-symbols-outlined text-xl" aria-hidden="true">{showTwoStepPassword ? 'visibility_off' : 'visibility'}</span>
+              </button>
+            </div>
+          </div>
           <Button type="submit" disabled={twoStepBusy || !twoStepPassword} loading={twoStepBusy} loadingLabel="Preparing…">Set up authenticator</Button>
         </form> : null}
         {twoStepEnrollment ? <div className="mt-3 rounded-lg bg-surface-container-low p-4">

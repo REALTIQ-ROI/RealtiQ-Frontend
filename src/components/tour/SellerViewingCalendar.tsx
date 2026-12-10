@@ -56,6 +56,7 @@ const SellerViewingCalendar = () => {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [conflict, setConflict] = useState(false);
   const loadGeneration = useRef(0);
   const canAssign = Array.isArray(activeProfile?.permissions) && activeProfile.permissions.includes('viewing.manage');
@@ -110,22 +111,29 @@ const SellerViewingCalendar = () => {
     return () => { current = false; };
   }, [projectId, scopeKind]);
 
-  const load = useCallback(async () => {
-    if (!scope || !profileId) { setLoading(false); return; }
+  const load = useCallback(async ({ preserveDraft = false }: { preserveDraft?: boolean } = {}) => {
+    if (!scope || !profileId) { setLoading(false); return false; }
     const generation = ++loadGeneration.current;
-    setLoading(true); setError(null); setConflict(false);
+    setLoading(true); setError(null); setLoadError(false); setConflict(false);
     try {
       const response = await tourService.getCalendar(scope);
-      if (generation !== loadGeneration.current || activeProfile?.id !== profileId) return;
+      if (generation !== loadGeneration.current || activeProfile?.id !== profileId) return false;
       setCalendar(response.calendar);
       setLiveVideoReadiness(response.liveVideoReadiness ?? null);
       setInheritedCalendar(response.inheritedCalendar);
       setInheritedFrom(response.inheritedFrom);
-      const effective = response.calendar ?? response.inheritedCalendar;
-      setSlots((effective?.slots ?? []).map((slot) => ({ slotId: slot.slotId, startsAt: toLocalDateTime(slot.startsAt), endsAt: toLocalDateTime(slot.endsAt), ...(slot.assignedToIdentityId ? { assignedToIdentityId: slot.assignedToIdentityId } : {}) })));
-      setLiveGuidedEnabled(effective?.liveGuidedEnabled ?? false);
+      if (!preserveDraft) {
+        const effective = response.calendar ?? response.inheritedCalendar;
+        setSlots((effective?.slots ?? []).map((slot) => ({ slotId: slot.slotId, startsAt: toLocalDateTime(slot.startsAt), endsAt: toLocalDateTime(slot.endsAt), ...(slot.assignedToIdentityId ? { assignedToIdentityId: slot.assignedToIdentityId } : {}) })));
+        setLiveGuidedEnabled(effective?.liveGuidedEnabled ?? false);
+      }
+      return true;
     } catch (raw) {
-      if (generation === loadGeneration.current && activeProfile?.id === profileId) setError(raw instanceof Error ? raw.message : 'Viewing availability could not be loaded.');
+      if (generation === loadGeneration.current && activeProfile?.id === profileId) {
+        setError(raw instanceof Error ? raw.message : 'Viewing availability could not be loaded.');
+        setLoadError(!preserveDraft);
+      }
+      return false;
     } finally { if (generation === loadGeneration.current) setLoading(false); }
   }, [activeProfile?.id, profileId, scope]);
 
@@ -147,24 +155,54 @@ const SellerViewingCalendar = () => {
       liveGuidedEnabled,
       slots: slots.map((slot) => ({ ...(slot.slotId ? { slotId: slot.slotId } : {}), startsAt: toIso(slot.startsAt), endsAt: toIso(slot.endsAt), assignedToIdentityId: slot.assignedToIdentityId ?? null })),
     };
-    setSaving(true); setError(null);
-    try { await tourService.saveCalendar(body); toast.success('Viewing calendar saved.'); await load(); }
+    setSaving(true); setError(null); setLoadError(false);
+    try {
+      const saved = await tourService.saveCalendar(body);
+      if (saved.calendar) {
+        setCalendar(saved.calendar);
+        setInheritedCalendar(null);
+        setInheritedFrom(null);
+        setSlots(saved.calendar.slots.map((slot) => ({ slotId: slot.slotId, startsAt: toLocalDateTime(slot.startsAt), endsAt: toLocalDateTime(slot.endsAt), ...(slot.assignedToIdentityId ? { assignedToIdentityId: slot.assignedToIdentityId } : {}) })));
+        setLiveGuidedEnabled(saved.calendar.liveGuidedEnabled);
+      }
+      setConflict(false);
+      toast.success('Viewing calendar saved.');
+      if (!await load({ preserveDraft: true })) setError('Your viewing calendar was saved, but its latest status could not be refreshed. The saved values are still shown here.');
+    }
     catch (raw) {
-      if (raw instanceof ApiRequestError && raw.code === 'CONFLICT_VIEWING_ASSIGNMENT_REVOKED') { await Promise.all([loadAssignees(), load()]); setConflict(true); setError('A team member is no longer eligible for this assignment. The team list and calendar were refreshed; choose an eligible member or clear the assignment before saving.'); }
-      else if (raw instanceof ApiRequestError && raw.status === 409) { await load(); setConflict(true); setError('The calendar changed or a slot is booked. The latest calendar has been loaded. Review it before saving again.'); }
-      else setError(raw instanceof Error ? raw.message : 'Viewing calendar could not be saved.');
+      if (raw instanceof ApiRequestError && raw.code === 'CONFLICT_VIEWING_ASSIGNMENT_REVOKED') {
+        const [, calendarLoaded] = await Promise.all([loadAssignees(), load({ preserveDraft: true })]);
+        setConflict(true);
+        setError(calendarLoaded
+          ? 'A team member is no longer eligible. Your entries are still here; choose an eligible member or clear the assignment, then save again.'
+          : 'A team member is no longer eligible. Your entries are still here, but the latest saved calendar could not be loaded. Check it before saving again.');
+      }
+      else if (raw instanceof ApiRequestError && raw.status === 409) {
+        const calendarLoaded = await load({ preserveDraft: true });
+        setConflict(true);
+        setError(calendarLoaded
+          ? 'The calendar changed or a time is booked. Your entries are still here. Review them against the latest saved calendar, make any needed changes, then save again.'
+          : 'The calendar changed or a time is booked. Your entries are still here, but the latest saved calendar could not be loaded. Check it before saving again.');
+      }
+      else { setLoadError(false); setError(`Your entries are still in the form. ${raw instanceof Error ? raw.message : 'Viewing availability could not be saved.'}`); }
     } finally { setSaving(false); }
   };
 
   const removeOverride = async () => {
     if (!calendar || !scope || scopeKind === 'profile' || loading || saving) return;
-    setSaving(true); setError(null);
+    setSaving(true); setError(null); setLoadError(false);
     try {
       await tourService.removeCalendarOverride({ scopeKind, resourceId, ...(scopeKind === 'unit_type' ? { projectId } : {}), expectedVersion: calendar.version });
       toast.success('The override was removed. Inherited availability is restored.'); await load();
     } catch (raw) {
-      if (raw instanceof ApiRequestError && raw.status === 409) { await load(); setConflict(true); setError('This override changed or has a booked slot. Review the latest calendar before trying again.'); }
-      else setError(raw instanceof Error ? raw.message : 'The override could not be removed.');
+      if (raw instanceof ApiRequestError && raw.status === 409) {
+        const calendarLoaded = await load({ preserveDraft: true });
+        setConflict(true);
+        setError(calendarLoaded
+          ? 'This override changed or has a booked time. Your entries are still here. Review them against the latest saved calendar before trying again.'
+          : 'This override changed or has a booked time. Your entries are still here, but the latest saved calendar could not be loaded. Check it before trying again.');
+      }
+      else { setLoadError(false); setError(`Your entries are still in the form. ${raw instanceof Error ? raw.message : 'The override could not be removed.'}`); }
     } finally { setSaving(false); }
   };
 
@@ -180,15 +218,15 @@ const SellerViewingCalendar = () => {
     </div>
     {optionsLoading ? <p role="status" className="text-sm text-secondary">Loading project and property choices…</p> : null}
     {!scope && !optionsLoading && scopeKind !== 'profile' ? <p role="status" className="rounded bg-surface-container-low p-3 text-sm">Choose the resource for this override. No resource IDs are entered manually.</p> : null}
-    {scope ? loading ? <LoadingState label="Loading current and inherited viewing slots…" /> : error && !conflict ? <ErrorState message={error} onRetry={() => void load()} /> : <>
-      {error ? <p role="alert" className="rounded bg-amber-50 p-3 text-sm text-amber-950">{error}</p> : null}
+    {scope ? loading ? <LoadingState label="Loading current and inherited viewing slots…" /> : loadError && !conflict ? <ErrorState message={error ?? 'Viewing availability could not be loaded.'} onRetry={() => void load()} /> : <>
+      {error ? <ErrorState message={error} /> : null}
       {liveVideoReadiness ? <p role="status" className={`rounded p-3 text-sm ${liveVideoReadiness.state === 'ready' ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-950'}`}>{liveVideoStatusLabel(liveVideoReadiness.state)}</p> : null}
       <p role="status" className="text-sm text-secondary">{calendar ? `Viewing times are set for ${scopeLabel(scopeKind)}.` : inheritedCalendar ? `No separate viewing times are set for this ${scopeKind.replaceAll('_', ' ')}. The current times come from ${scopeLabel(inheritedFrom)}. Saving creates viewing times for this selection.` : 'No viewing times have been set for this selection yet.'}</p>
       <label className="flex items-start gap-2 rounded-lg bg-surface-container-low p-3 text-sm"><input type="checkbox" checked={liveGuidedEnabled} onChange={(event) => setLiveGuidedEnabled(event.target.checked)} /><span><strong>Offer live guided video tours</strong><span className="mt-1 block text-xs text-secondary">This saves your choice. Live video booking may still be unavailable; you can continue offering in-person viewings.</span></span></label>
       <div className="space-y-3">{slots.map((slot, index) => { const currentAssignmentAvailable = assignees.some((person) => person.identityId === slot.assignedToIdentityId); return <div key={slot.slotId ?? `new-${index}`} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_1fr_1fr_auto]"><label className="text-xs font-semibold">Starts at<input aria-label={`Viewing slot ${index + 1} start`} type="datetime-local" value={slot.startsAt} onChange={(event) => setSlots((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, startsAt: event.target.value } : item))} className="mt-1 block w-full rounded border px-2 py-2" /></label><label className="text-xs font-semibold">Ends at<input aria-label={`Viewing slot ${index + 1} end`} type="datetime-local" value={slot.endsAt} onChange={(event) => setSlots((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, endsAt: event.target.value } : item))} className="mt-1 block w-full rounded border px-2 py-2" /></label><label className="text-xs font-semibold">Assigned team member<select aria-label={`Viewing slot ${index + 1} team member`} className="mt-1 block w-full rounded border px-2 py-2" value={currentAssignmentAvailable ? slot.assignedToIdentityId ?? '' : slot.assignedToIdentityId ? '__unavailable__' : ''} disabled={!canAssign || assigneeLoading} onChange={(event) => setSlots((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, assignedToIdentityId: event.target.value || null } : item))}><option value="">Unassigned</option>{slot.assignedToIdentityId && !currentAssignmentAvailable ? <option value="__unavailable__" disabled>Previously assigned member unavailable</option> : null}{assignees.map((person) => <option key={person.identityId} value={person.identityId}>{person.displayName} · {person.role.replaceAll('_', ' ')}</option>)}</select></label><Button type="button" variant="secondary" disabled={saving} onClick={() => setSlots((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove</Button></div>; })}</div>
       {assigneeLoading ? <p role="status" className="text-xs text-secondary">Loading eligible team members…</p> : null}{assigneeError ? <p role="alert" className="text-xs text-error">Team-member choices are unavailable: {assigneeError}</p> : null}
-      <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={loading || slots.length >= 100 || saving} onClick={() => setSlots((current) => [...current, { startsAt: '', endsAt: '' }])}>Add a time slot</Button><Button type="button" disabled={loading || saving || !profileId || Boolean(conflict)} onClick={() => void save()}>{saving ? 'Saving…' : 'Save calendar'}</Button>{calendar && scopeKind !== 'profile' ? <Button type="button" variant="secondary" disabled={loading || saving} onClick={() => void removeOverride()}>Remove override</Button> : null}</div>
-      {conflict ? <Button type="button" variant="secondary" onClick={() => void load()}>Refresh current calendar</Button> : null}
+      <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={loading || slots.length >= 100 || saving} onClick={() => setSlots((current) => [...current, { startsAt: '', endsAt: '' }])}>Add a time slot</Button><Button type="button" disabled={loading || saving || !profileId} onClick={() => void save()}>{saving ? 'Saving…' : 'Save calendar'}</Button>{calendar && scopeKind !== 'profile' ? <Button type="button" variant="secondary" disabled={loading || saving} onClick={() => void removeOverride()}>Remove override</Button> : null}</div>
+      {conflict ? <Button type="button" variant="secondary" disabled={loading || saving} onClick={() => void load({ preserveDraft: true })}>Check latest saved calendar</Button> : null}
     </> : null}
   </Card>;
 };

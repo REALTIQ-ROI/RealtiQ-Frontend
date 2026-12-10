@@ -8,7 +8,7 @@ export const formatNaira = (value?: number) =>
 export const formatUsd = (value?: number) =>
   new Intl.NumberFormat('en-NG', {
     style: 'currency',
-    currency: 'NGN',
+    currency: 'USD',
     maximumFractionDigits: 0,
   }).format(Number.isFinite(value) ? Number(value) : 0);
 

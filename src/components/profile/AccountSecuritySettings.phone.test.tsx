@@ -5,7 +5,7 @@ import type { User } from '../../types';
 
 const mocks = vi.hoisted(() => ({
   auth: { activeProfile: null, isLoading: false, refreshUser: vi.fn(), refreshProfiles: vi.fn(), updateUser: vi.fn(), logout: vi.fn() },
-  service: { getTwoStep: vi.fn(), sessions: vi.fn(), startPhoneVerification: vi.fn(), verifyPhone: vi.fn(), phoneVerification: vi.fn() },
+  service: { getTwoStep: vi.fn(), enrollTwoStep: vi.fn(), sessions: vi.fn(), startPhoneVerification: vi.fn(), verifyPhone: vi.fn(), phoneVerification: vi.fn() },
 }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../../hooks/useBoundStepUp', () => ({ useBoundStepUp: () => ({ challenge: null, busy: false, error: null }) }));
@@ -34,6 +34,21 @@ describe('account phone verification visibility', () => {
     expect(screen.queryByRole('heading', { name: 'Phone verification' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send verification code' })).not.toBeInTheDocument();
     expect(mocks.service.startPhoneVerification).not.toHaveBeenCalled();
+  });
+
+  it('keeps the current password visible and lets the user show or hide it without submitting', async () => {
+    mocks.service.getTwoStep.mockResolvedValue({ enabled: false });
+    render(<AccountSecuritySettings user={account('owner', true)} />);
+    const password = await screen.findByLabelText('Current password');
+    expect(password).toBeVisible();
+    expect(password).toHaveAttribute('type', 'password');
+    fireEvent.change(password, { target: { value: 'example-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(password).toHaveAttribute('type', 'text');
+    expect(password).toHaveValue('example-password');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(password).toHaveAttribute('type', 'password');
+    expect(mocks.service.enrollTwoStep).not.toHaveBeenCalled();
   });
 
   it.each(['buyer', 'owner'] as const)('shows the existing flow only for an explicitly unverified %s', async (role) => {

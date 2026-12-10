@@ -167,6 +167,10 @@ const LandlordTitleVerifications = () => {
 
   const uploadTitleDocument = async () => {
     setRiskFlags([]);
+    if (user?.phoneVerified !== true) {
+      toast.error('Confirm your account phone number in Settings before uploading a title document.');
+      return;
+    }
     if (!selectedPropertyPublicReference) {
       toast.error('Select a property with a RealtIQ public reference before uploading.');
       return;
@@ -306,6 +310,7 @@ const LandlordTitleVerifications = () => {
 
         <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
           <section className="rounded-xl bg-white p-6 shadow-sm">
+            {user?.phoneVerified === true ? <>
             <h2 className="text-xl font-bold">Upload Title Document</h2>
             <section className="mt-5 rounded-xl border border-outline-variant/20 bg-surface-container-low p-4" aria-label="Title verification fee order">
               <h3 className="font-bold">Title verification fee</h3>
@@ -418,6 +423,14 @@ const LandlordTitleVerifications = () => {
               </div>
             ) : null}
             {submissionError ? <p role="alert" className="mt-3 text-sm text-red-700">{submissionError}</p> : null}
+            </> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-5" role="status">
+              <h2 className="text-lg font-bold text-amber-950">Phone verification needed</h2>
+              <p className="mt-2 text-sm text-amber-900">Confirm your account phone number before uploading a title document or submitting one for legal review.</p>
+              {user?.phoneVerified === false ? <Link className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:opacity-90" to="/dashboard/landlord/settings">Go to account settings</Link> : <>
+                <p className="mt-2 text-sm text-amber-900">We can’t confirm your phone status right now. Check your account settings and refresh this page.</p>
+                <Link className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:opacity-90" to="/dashboard/landlord/settings">Check account settings</Link>
+              </>}
+            </div>}
           </section>
 
           <aside className="rounded-xl bg-surface-container-low p-6">

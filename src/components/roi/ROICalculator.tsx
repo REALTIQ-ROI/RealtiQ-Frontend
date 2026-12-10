@@ -6,6 +6,7 @@ import { roiErrorMessage, roiFieldErrors } from './roiAssumptions';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
 import Input from '../ui/Input';
+import ModalPortal from '../ui/ModalPortal';
 import BenchmarkCard from './BenchmarkCard';
 import ROIAssumptionsDisplay from './ROIAssumptionsDisplay';
 import ROIResultsCard from './ROIResultsCard';
@@ -66,14 +67,32 @@ const fieldLabels: Record<keyof ROICalculationInputs, string> = {
   targetUsd: 'Target USD',
 };
 
+const overridePlaceholders: Partial<Record<keyof ROICalculationInputs, string>> = {
+  inflation: 'Use saved inflation',
+  mmf: 'Use saved fund yield',
+  mpr: 'Use saved policy rate',
+  usdNgn: 'Use current exchange rate',
+  entryUsdNgn: 'Use current exchange rate',
+  usInflation: 'Use saved U.S. inflation',
+  usTreasury: 'Use saved Treasury yield',
+  alpha: 'Use default Alpha',
+  beta: 'Use default Beta',
+};
+
 const buildInputs = (property?: Property | null): ROICalculationInputs => ({
   ...defaultInputs,
   cost: property?.price ?? defaultInputs.cost,
 });
 
+const buildCoreInputText = (property?: Property | null) => ({
+  cost: property?.price == null ? '' : String(property.price),
+  targetUsd: '',
+});
+
 const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
   const [assumptions, setAssumptions] = useState<ROIAssumptions | null>(null);
   const [inputs, setInputs] = useState<ROICalculationInputs>(() => buildInputs(property));
+  const [coreInputText, setCoreInputText] = useState(() => buildCoreInputText(property));
   const [results, setResults] = useState<ROICalculationResults | null>(null);
   const [benchmark, setBenchmark] = useState<MarketBenchmark | null>(null);
   const [errors, setErrors] = useState<ROIFormErrors>({});
@@ -81,8 +100,23 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
   const [calculating, setCalculating] = useState(false);
   const [loadingBenchmark, setLoadingBenchmark] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [assumptionOverridesOpen, setAssumptionOverridesOpen] = useState(false);
   const [requestError, setRequestError] = useState<unknown>(null);
   const targetEdited = useRef(false);
+
+  useEffect(() => {
+    if (!assumptionOverridesOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAssumptionOverridesOpen(false);
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [assumptionOverridesOpen]);
 
   useEffect(() => {
     let active = true;
@@ -96,6 +130,7 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
         if (!targetEdited.current && property?.price && rate != null && Number.isFinite(rate) && rate > 0) {
           const targetUsd = Math.round(property.price / rate);
           setInputs((current) => ({ ...current, targetUsd }));
+          setCoreInputText((current) => ({ ...current, targetUsd: String(targetUsd) }));
         }
       } catch (error) {
         if (!active) return;
@@ -115,6 +150,9 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
 
   const updateNumber = (field: keyof ROICalculationInputs, value: string) => {
     if (field === 'targetUsd') targetEdited.current = true;
+    if (field === 'cost' || field === 'targetUsd') {
+      setCoreInputText((current) => ({ ...current, [field]: value }));
+    }
     setInputs((current) => ({ ...current, [field]: value.trim() === '' && !['cost', 'targetUsd'].includes(field) ? undefined : Number(value) }));
     setErrors((current) => ({ ...current, [field]: undefined }));
     setResults(null);
@@ -241,30 +279,14 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
             <section>
               <h2 className="text-xl font-bold mb-4">Core Inputs</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Input id="cost" label="Property Cost" type="number" min="0" step="any" value={inputs.cost} error={errors.cost} onChange={(event) => updateNumber('cost', event.target.value)} />
-                <Input id="targetUsd" label="Target USD" type="number" min="0" step="any" value={inputs.targetUsd} error={errors.targetUsd} onChange={(event) => updateNumber('targetUsd', event.target.value)} />
+                <Input id="cost" label="Property Cost" type="number" min="0" step="any" placeholder="Enter property cost" value={coreInputText.cost} error={errors.cost} onChange={(event) => updateNumber('cost', event.target.value)} />
+                <Input id="targetUsd" label="Target USD" type="number" min="0" step="any" placeholder="Enter target in USD" value={coreInputText.targetUsd} error={errors.targetUsd} onChange={(event) => updateNumber('targetUsd', event.target.value)} />
                 <Input id="startDate" label="Start Month" type="month" value={inputs.startDate} error={errors.startDate} onChange={(event) => updateDate('startDate', event.target.value)} />
                 <Input id="endDate" label="End Month" type="month" value={inputs.endDate} error={errors.endDate} onChange={(event) => updateDate('endDate', event.target.value)} />
               </div>
-            </section>
-
-            <section>
-              <h2 className="text-xl font-bold mb-4">Assumption Overrides</h2>
-              <p className="text-sm text-secondary mb-4">Leave overrides blank to use saved assumptions or available market observations. Entry USD/NGN defaults to the resolved current rate. Alpha and Beta are model parameters.</p>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {numericFields.filter((field) => !['cost', 'targetUsd'].includes(field)).map((field) => (
-                  <Input
-                    key={field}
-                    id={field}
-                    label={fieldLabels[field]}
-                    type="number"
-                    step="any"
-                    min={['usdNgn', 'entryUsdNgn'].includes(field) ? 0 : undefined}
-                    value={inputs[field] ?? ''}
-                    error={errors[field]}
-                    onChange={(event) => updateNumber(field, event.target.value)}
-                  />
-                ))}
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant p-4">
+                <p className="text-sm text-secondary">The calculator uses the saved market assumptions unless you choose temporary values for this calculation.</p>
+                <Button type="button" variant="secondary" onClick={() => setAssumptionOverridesOpen(true)}>Override assumptions</Button>
               </div>
             </section>
 
@@ -289,6 +311,39 @@ const ROICalculator = ({ property, onScenarioSaved }: ROICalculatorProps) => {
           <BenchmarkCard benchmark={benchmark} propertyPrice={property?.price ?? inputs.cost} loading={loadingBenchmark} />
         </div>
       </div>
+
+      {assumptionOverridesOpen ? <ModalPortal>
+        <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/50 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAssumptionOverridesOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="roi-assumption-overrides-title" aria-describedby="roi-assumption-overrides-description" className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-surface p-5 shadow-2xl sm:p-7">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="roi-assumption-overrides-title" className="text-xl font-bold">Override assumptions</h2>
+                <p id="roi-assumption-overrides-description" className="mt-2 text-sm text-secondary">Leave a value blank to use the saved assumption or available market observation. Entry USD/NGN defaults to the resolved current rate. Alpha and Beta are model parameters.</p>
+              </div>
+              <Button type="button" variant="ghost" onClick={() => setAssumptionOverridesOpen(false)} aria-label="Close assumption overrides">Close</Button>
+            </div>
+            <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {numericFields.filter((field) => !['cost', 'targetUsd'].includes(field)).map((field) => (
+                <Input
+                  key={field}
+                  id={field}
+                  label={fieldLabels[field]}
+                  placeholder={overridePlaceholders[field]}
+                  type="number"
+                  step="any"
+                  min={['usdNgn', 'entryUsdNgn'].includes(field) ? 0 : undefined}
+                  value={inputs[field] ?? ''}
+                  error={errors[field]}
+                  onChange={(event) => updateNumber(field, event.target.value)}
+                />
+              ))}
+            </div>
+            <div className="mt-6 flex justify-end">
+              <Button type="button" onClick={() => setAssumptionOverridesOpen(false)}>Done</Button>
+            </div>
+          </section>
+        </div>
+      </ModalPortal> : null}
     </div>
   );
 };
