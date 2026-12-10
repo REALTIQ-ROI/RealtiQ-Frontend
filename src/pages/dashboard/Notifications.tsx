@@ -4,16 +4,31 @@ import { toast } from 'sonner';
 import PortalShell from '../../components/phase2/PortalShell';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRealtime } from '../../contexts/RealtimeContext';
-import { notificationService } from '../../services/notificationService';
-import type { NotificationCategory, NotificationPreferenceValues, PreferenceKey, RealtiqNotification } from '../../types';
+import { notificationService, type NotificationDelivery } from '../../services/notificationService';
+import type { NotificationCategory, NotificationPreferencePatch, NotificationPreferenceValues, PreferenceKey, RealtiqNotification } from '../../types';
+import { notificationDeliveryLabel } from '../../utils/notificationDelivery';
 import { isDisplayableNotification, safeNotificationRoute } from '../../utils/notificationVisibility';
 
 const editable: Array<{ key: PreferenceKey; label: string; description: string; icon: string }> = [
   { key: 'messages', label: 'Messages', description: 'New conversations, replies and status changes', icon: 'forum' },
+  { key: 'inquiries', label: 'Inquiries', description: 'Updates about property inquiries', icon: 'contact_support' },
+  { key: 'viewings', label: 'Viewings', description: 'Viewing requests and appointments', icon: 'calendar_month' },
+  { key: 'offers', label: 'Offers', description: 'Offers and sale discussions', icon: 'handshake' },
   { key: 'savedSearches', label: 'Saved searches', description: 'New listings matching your saved criteria', icon: 'manage_search' },
   { key: 'listingChanges', label: 'Listing changes', description: 'Price, availability and property updates', icon: 'home_work' },
-  { key: 'inquiries', label: 'Inquiries', description: 'Updates about property inquiries', icon: 'contact_support' },
+  { key: 'escrow', label: 'Escrow', description: 'Updates about held funds', icon: 'account_balance' },
+  { key: 'documents', label: 'Documents', description: 'Document requests and responses', icon: 'description' },
+  { key: 'jobs', label: 'Partner jobs', description: 'Service job activity', icon: 'work' },
+  { key: 'mandates', label: 'Mandates', description: 'Mandate activity', icon: 'assignment' },
+  { key: 'promotions', label: 'Promotions', description: 'Promotion updates', icon: 'campaign' },
+  { key: 'posts', label: 'Posts', description: 'Community post updates', icon: 'article' },
+  { key: 'followedUpdates', label: 'Followed updates', description: 'Updates from profiles you follow', icon: 'notifications_active' },
+  { key: 'follows', label: 'Follows', description: 'Follow activity', icon: 'person_add' },
+  { key: 'newFollowers', label: 'New followers', description: 'People following your profile', icon: 'group_add' },
+  { key: 'postInteractions', label: 'Post interactions', description: 'Responses to your posts', icon: 'forum' },
+  { key: 'reportOutcomes', label: 'Report outcomes', description: 'Updates about reports you submitted', icon: 'fact_check' },
   { key: 'marketplace', label: 'Marketplace', description: 'Important marketplace activity', icon: 'storefront' },
+  { key: 'comparisonUpdates', label: 'Compare updates', description: 'Updates about listings you compare', icon: 'compare_arrows' },
 ];
 const preferenceChannels = [
   { key: 'inApp', label: 'In app' },
@@ -38,6 +53,7 @@ const NotificationsContent = () => {
   const refreshNotifications = realtime.refreshNotifications;
   const navigate = useNavigate();
   const [prefs, setPrefs] = useState<NotificationPreferenceValues | null>(null);
+  const [savedPrefs, setSavedPrefs] = useState<NotificationPreferenceValues | null>(null);
   const [mandatory, setMandatory] = useState<string[]>([]);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [category, setCategory] = useState<NotificationCategory | 'all'>('all');
@@ -45,12 +61,18 @@ const NotificationsContent = () => {
   const [preferencesLoading, setPreferencesLoading] = useState(true);
   const [markingAll, setMarkingAll] = useState(false);
   const [error, setError] = useState('');
+  const [deliveryFor, setDeliveryFor] = useState<string | null>(null);
+  const [deliveries, setDeliveries] = useState<NotificationDelivery[] | null>(null);
+  const [deliveryLoading, setDeliveryLoading] = useState(false);
+  const [deliveryError, setDeliveryError] = useState('');
+  const deliveryRequestRef = useRef(0);
   const loadPreferences = useCallback(async () => {
     setPreferencesLoading(true);
     setError('');
     try {
       const data = await notificationService.getPreferences();
       setPrefs(data.preferences.categories);
+      setSavedPrefs(data.preferences.categories);
       setMandatory(data.mandatoryCategories);
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : 'Unable to load notification preferences.');
@@ -79,6 +101,43 @@ const NotificationsContent = () => {
     try { await notificationService.readAll(); await realtime.refreshNotifications(); toast.success('All notifications marked as read.'); }
     catch (nextError) { setError(nextError instanceof Error ? nextError.message : 'Unable to mark notifications as read.'); }
     finally { setMarkingAll(false); }
+  };
+  const savePreferences = async () => {
+    if (!prefs || !savedPrefs || saving) return;
+    const changes: NotificationPreferencePatch = {};
+    for (const { key } of editable) {
+      const current = prefs[key];
+      const saved = savedPrefs[key];
+      if (!current || !saved) continue;
+      for (const { key: channel } of preferenceChannels) {
+        if (typeof current[channel] === 'boolean' && current[channel] !== saved[channel]) {
+          changes[key] ??= {};
+          changes[key]![channel] = current[channel];
+        }
+      }
+    }
+    if (!Object.keys(changes).length) { toast.info('No preference changes to save.'); return; }
+    setSaving(true);
+    setError('');
+    try {
+      const data = await notificationService.updatePreferences(changes);
+      setPrefs(data.preferences.categories);
+      setSavedPrefs(data.preferences.categories);
+      setMandatory(data.mandatoryCategories);
+      toast.success('Preferences saved.');
+    } catch (nextError) { setError(nextError instanceof Error ? nextError.message : 'Unable to save notification preferences.'); }
+    finally { setSaving(false); }
+  };
+  const loadDeliveries = async (id: string, force = false) => {
+    const request = ++deliveryRequestRef.current;
+    if (deliveryFor === id && !force) { setDeliveryFor(null); setDeliveries(null); return; }
+    setDeliveryFor(id);
+    setDeliveries(null);
+    setDeliveryError('');
+    setDeliveryLoading(true);
+    try { const result = await notificationService.deliveries(id); if (request === deliveryRequestRef.current) setDeliveries(result); }
+    catch (raw) { if (request === deliveryRequestRef.current) setDeliveryError(raw instanceof Error ? raw.message : 'Unable to load delivery status.'); }
+    finally { if (request === deliveryRequestRef.current) setDeliveryLoading(false); }
   };
   const openNotification = async (item: RealtiqNotification) => {
     const route = safeNotificationRoute(item);
@@ -109,6 +168,10 @@ const NotificationsContent = () => {
               return <article key={item.id} className={`group relative overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${item.readAt ? 'border-slate-200' : 'border-emerald-200'}`}>
                 {!item.readAt && <span className='absolute left-0 top-0 h-full w-1 bg-emerald-600' />}
                 <div className='flex gap-4'><span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${meta.tone}`}><span className='material-symbols-outlined' aria-hidden='true'>{meta.icon}</span></span><button className='min-w-0 flex-1 text-left' onClick={() => void openNotification(item)}><span className='flex flex-wrap items-center gap-2'><span className='font-extrabold text-slate-950'>{item.title}</span>{!item.readAt && <span className='rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-emerald-700'>New</span>}</span><span className='mt-1 block text-sm leading-6 text-slate-600'>{item.body}</span><span className='mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400'><span className='font-semibold text-slate-500'>{meta.label}</span><span>·</span><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>{route && <><span>·</span><span className='font-bold text-primary'>View details</span></>}</span></button><button className='grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-400 opacity-100 transition hover:bg-slate-100 hover:text-red-700 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100' aria-label={`Archive ${item.title}`} onClick={() => void notificationService.archive(item.id).then(realtime.refreshNotifications).catch((nextError: Error) => setError(nextError.message))}><span className='material-symbols-outlined text-xl'>archive</span></button></div>
+                <button type='button' className='mt-3 text-xs font-semibold text-primary underline' aria-expanded={deliveryFor === item.id} onClick={() => void loadDeliveries(item.id)}>{deliveryFor === item.id ? 'Hide delivery status' : 'Check delivery status'}</button>
+                {deliveryFor === item.id ? <div className='mt-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700'>
+                  {deliveryLoading ? <p role='status'>Checking delivery…</p> : deliveryError ? <p role='alert'>{deliveryError} <button type='button' className='font-semibold underline' onClick={() => void loadDeliveries(item.id, true)}>Try again</button></p> : deliveries?.length ? <ul className='space-y-2'>{deliveries.map((delivery) => <li key={delivery.id}><strong className='capitalize'>{delivery.channel === 'inApp' ? 'In app' : delivery.channel}:</strong> {notificationDeliveryLabel(delivery)}{delivery.receiptAt ? ` · ${new Date(delivery.receiptAt).toLocaleString()}` : ''}</li>)}</ul> : <p>No delivery updates are available yet.</p>}
+                </div> : null}
               </article>;
             })}
           </div>
@@ -117,8 +180,8 @@ const NotificationsContent = () => {
 
         <aside className='h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-6'>
           <div className='mb-5'><span className='grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-slate-700'><span className='material-symbols-outlined'>tune</span></span><h2 className='mt-3 text-xl font-black text-slate-950'>Delivery preferences</h2><p className='mt-1 text-sm leading-6 text-slate-500'>Choose where optional updates reach you.</p></div>
-          {prefs ? <form onSubmit={(event) => { event.preventDefault(); setSaving(true); void notificationService.updatePreferences(prefs).then((data) => { setPrefs(data.preferences.categories); setMandatory(data.mandatoryCategories); toast.success('Preferences saved.'); }, (nextError: Error) => setError(nextError.message)).finally(() => setSaving(false)); }}>
-            <div className='divide-y divide-slate-100'>{editable.map(({ key, label, description, icon }) => <fieldset key={key} className='py-4 first:pt-0'><legend className='flex items-center gap-2 font-bold text-slate-800'><span className='material-symbols-outlined text-lg text-slate-500'>{icon}</span>{label}</legend><p className='mb-3 mt-1 text-xs leading-5 text-slate-500'>{description}</p><div className='flex flex-wrap gap-x-4 gap-y-2'>{preferenceChannels.map(({ key: channel, label: channelLabel }) => <label key={channel} className='flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-600'><input className='h-4 w-4 accent-emerald-700' aria-label={`${label} ${channelLabel}`} type='checkbox' checked={Boolean(prefs[key][channel])} onChange={(event) => setPrefs({ ...prefs, [key]: { ...prefs[key], [channel]: event.target.checked } })} />{channelLabel}</label>)}</div></fieldset>)}</div>
+          {prefs ? <form onSubmit={(event) => { event.preventDefault(); void savePreferences(); }}>
+            <div className='max-h-[55vh] divide-y divide-slate-100 overflow-y-auto pr-1'>{editable.filter(({ key }) => Boolean(prefs[key]) && !mandatory.includes(key)).map(({ key, label, description, icon }) => <details key={key} className='py-3 first:pt-0'><summary className='flex cursor-pointer items-center gap-2 font-bold text-slate-800'><span className='material-symbols-outlined text-lg text-slate-500'>{icon}</span>{label}</summary><p className='mb-3 mt-1 text-xs leading-5 text-slate-500'>{description}</p><fieldset><legend className='sr-only'>{label} delivery methods</legend><div className='flex flex-wrap gap-x-4 gap-y-2'>{preferenceChannels.map(({ key: channel, label: channelLabel }) => <label key={channel} className='flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-600'><input className='h-4 w-4 accent-primary' aria-label={`${label} ${channelLabel}`} type='checkbox' checked={Boolean(prefs[key]?.[channel])} onChange={(event) => setPrefs({ ...prefs, [key]: { ...prefs[key]!, [channel]: event.target.checked } })} />{channelLabel}</label>)}</div></fieldset></details>)}</div>
             <button className='mt-2 h-11 w-full rounded-xl bg-primary font-bold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50' disabled={saving}>{saving ? 'Saving…' : 'Save preferences'}</button>
           </form> : preferencesLoading ? <div role='status' className='space-y-3' aria-label='Loading notification preferences'>{[1,2,3].map((item) => <div key={item} className='h-20 animate-pulse rounded-xl bg-slate-100' />)}</div> : <div role='alert' className='rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800'>Preferences could not be loaded. <button type='button' className='ml-1 font-bold underline' onClick={() => void loadPreferences()}>Retry</button></div>}
           <div className='mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3'><div className='flex gap-2'><span className='material-symbols-outlined text-lg text-amber-700'>verified_user</span><div><p className='text-sm font-bold text-amber-900'>Delivery settings</p><p className='mt-1 text-xs leading-5 text-amber-800'>Security, payment and legal notices cannot be disabled. SMS, WhatsApp, push and email updates are sent only when the service is available and your contact details are current.</p>{mandatory.length > 0 && <p className='mt-1 text-[11px] font-semibold uppercase tracking-wide text-amber-700'>{mandatory.join(' · ')}</p>}</div></div></div>

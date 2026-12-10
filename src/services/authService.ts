@@ -1,4 +1,4 @@
-import api, { ApiRequestError, type AuthlessRequestConfig } from '../lib/axios';
+import api, { ApiRequestError, type AccountRequestConfig, type AuthlessRequestConfig } from '../lib/axios';
 import type { User, LoginPayload, RegisterPayload } from '../types';
 import { parseAdminAccessProjection, type AdminAccessProjection } from './adminAccessService';
 
@@ -111,12 +111,18 @@ export interface TwoStepEnrollment {
 
 export interface PhoneVerificationStatus {
   id: string;
-  state: string;
+  state: 'queued' | 'sending' | 'sent' | 'retry' | 'activation_pending' | 'outcome_unknown' | 'failed' | 'expired' | 'revoked' | 'locked' | 'verified';
+  channel: 'sms' | 'whatsapp';
+  receiptStatus: 'sent' | 'delivered' | 'failed' | null;
+  receiptAt: string | null;
   expiresAt: string;
   sentAt?: string | null;
   verifiedAt?: string | null;
   errorCode?: string | null;
 }
+
+export interface WhatsAppConsent { enabled: boolean; updatedAt: string | null }
+const accountRequest = { skipProfile: true, headers: { 'Cache-Control': 'no-store' } } as AccountRequestConfig;
 
 export interface PhoneVerificationEvent {
   id: string;
@@ -207,32 +213,49 @@ export const authService = {
     return data;
   },
 
-  async startPhoneVerification(idempotencyKey: string): Promise<PhoneVerificationStatus> {
-    const { data } = await api.post<PhoneVerificationStatus>('/auth/phone-verification', {}, {
+  async getWhatsAppConsent(): Promise<WhatsAppConsent> {
+    const { data } = await api.get<WhatsAppConsent>('/auth/whatsapp-consent', accountRequest);
+    return data;
+  },
+
+  async setWhatsAppConsent(enabled: boolean): Promise<WhatsAppConsent> {
+    const { data } = await api.patch<WhatsAppConsent>('/auth/whatsapp-consent', { enabled }, { skipProfile: true } as AccountRequestConfig);
+    return data;
+  },
+
+  async startPhoneVerification(idempotencyKey: string, channel: 'sms' | 'whatsapp' = 'sms'): Promise<PhoneVerificationStatus> {
+    const { data } = await api.post<PhoneVerificationStatus>('/auth/phone-verification', { channel }, {
+      skipProfile: true,
       headers: { 'Idempotency-Key': idempotencyKey },
-    });
+    } as AccountRequestConfig);
+    return data;
+  },
+
+  async smsPhoneFallback(id: string): Promise<PhoneVerificationStatus> {
+    const { data } = await api.post<PhoneVerificationStatus>(`/auth/phone-verification/${encodeURIComponent(id)}/sms-fallback`, {}, { skipProfile: true } as AccountRequestConfig);
     return data;
   },
 
   async phoneVerificationHistory(limit = 25, before?: string): Promise<{ events: PhoneVerificationEvent[]; nextCursor: string | null }> {
     const { data } = await api.get<{ events: PhoneVerificationEvent[]; nextCursor: string | null }>('/auth/phone-verification/history', {
+      ...accountRequest,
       params: { limit, ...(before ? { before } : {}) },
     });
     return data;
   },
 
   async phoneVerification(id: string): Promise<PhoneVerificationStatus> {
-    const { data } = await api.get<PhoneVerificationStatus>(`/auth/phone-verification/${encodeURIComponent(id)}`);
+    const { data } = await api.get<PhoneVerificationStatus>(`/auth/phone-verification/${encodeURIComponent(id)}`, accountRequest);
     return data;
   },
 
   async verifyPhone(id: string, code: string): Promise<PhoneVerificationStatus> {
-    const { data } = await api.post<PhoneVerificationStatus>(`/auth/phone-verification/${encodeURIComponent(id)}/verify`, { code });
+    const { data } = await api.post<PhoneVerificationStatus>(`/auth/phone-verification/${encodeURIComponent(id)}/verify`, { code }, { skipProfile: true } as AccountRequestConfig);
     return data;
   },
 
   async cancelPhoneVerification(id: string): Promise<PhoneVerificationStatus> {
-    const { data } = await api.delete<PhoneVerificationStatus>(`/auth/phone-verification/${encodeURIComponent(id)}`);
+    const { data } = await api.delete<PhoneVerificationStatus>(`/auth/phone-verification/${encodeURIComponent(id)}`, { skipProfile: true } as AccountRequestConfig);
     return data;
   },
 

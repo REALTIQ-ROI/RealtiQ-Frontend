@@ -2,6 +2,7 @@ import axios, { type AxiosError, type AxiosRequestConfig } from 'axios';
 import { removeSupportReference, userFacingMessage } from './userFacingMessage';
 
 export type AuthlessRequestConfig = AxiosRequestConfig & { skipAuth: true };
+export type AccountRequestConfig = AxiosRequestConfig & { skipProfile: true };
 
 export interface ApiFieldError {
   path?: string;
@@ -237,7 +238,9 @@ api.interceptors.request.use((config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
   const profileId = localStorage.getItem('activeProfileId');
-  if (token && profileId && !config.headers['X-Profile-ID']) {
+  if ((config as typeof config & { skipProfile?: boolean }).skipProfile) {
+    delete config.headers['X-Profile-ID'];
+  } else if (token && profileId && !config.headers['X-Profile-ID']) {
     config.headers['X-Profile-ID'] = profileId;
   }
   return config;

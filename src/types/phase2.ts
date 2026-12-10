@@ -161,12 +161,15 @@ export interface RealtiqNotification {
   createdAt: string;
 }
 export type PreferenceKey =
-  "messages" | "savedSearches" | "listingChanges" | "inquiries" | "marketplace";
+  "messages" | "inquiries" | "viewings" | "offers" | "savedSearches" | "listingChanges" |
+  "escrow" | "documents" | "jobs" | "mandates" | "promotions" | "posts" |
+  "followedUpdates" | "follows" | "newFollowers" | "postInteractions" |
+  "reportOutcomes" | "marketplace" | "comparisonUpdates";
 export type NotificationChannel = 'inApp' | 'email' | 'sms' | 'whatsapp' | 'push';
-export type NotificationPreferenceValues = Record<
+export type NotificationPreferenceValues = Partial<Record<
   PreferenceKey,
   { inApp: boolean; email: boolean; sms?: boolean; whatsapp?: boolean; push?: boolean }
->;
+>>;
 export type NotificationPreferencePatch = Partial<Record<PreferenceKey, Partial<Record<NotificationChannel, boolean>>>>;
 export interface NotificationPreferences {
   profileId: string;

@@ -3,17 +3,29 @@ import api from '../lib/axios';
 import { authService } from './authService';
 
 vi.mock('../lib/axios', () => ({
-  default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
+  default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
 describe('authService account security endpoints', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('starts phone verification with an empty JSON body and the documented idempotency header', async () => {
-    const status = { id: 'challenge-1', state: 'pending', expiresAt: '2026-10-25T12:05:00.000Z' };
+  it('starts one chosen phone channel with its idempotency key and account scope', async () => {
+    const status = { id: 'challenge-1', state: 'queued', channel: 'whatsapp', expiresAt: '2026-12-10T12:05:00.000Z' };
     vi.mocked(api.post).mockResolvedValueOnce({ data: status } as never);
-    await expect(authService.startPhoneVerification('operation-123')).resolves.toEqual(status);
-    expect(api.post).toHaveBeenCalledWith('/auth/phone-verification', {}, { headers: { 'Idempotency-Key': 'operation-123' } });
+    await expect(authService.startPhoneVerification('operation-123', 'whatsapp')).resolves.toEqual(status);
+    expect(api.post).toHaveBeenCalledWith('/auth/phone-verification', { channel: 'whatsapp' }, { skipProfile: true, headers: { 'Idempotency-Key': 'operation-123' } });
+  });
+
+  it('uses account-scoped consent and switches the existing challenge to SMS', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { enabled: false, updatedAt: null } } as never);
+    vi.mocked(api.patch).mockResolvedValueOnce({ data: { enabled: true, updatedAt: 'now' } } as never);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { id: 'challenge-1', channel: 'sms' } } as never);
+    await expect(authService.getWhatsAppConsent()).resolves.toMatchObject({ enabled: false });
+    await expect(authService.setWhatsAppConsent(true)).resolves.toMatchObject({ enabled: true });
+    await authService.smsPhoneFallback('challenge/1');
+    expect(api.get).toHaveBeenCalledWith('/auth/whatsapp-consent', { skipProfile: true, headers: { 'Cache-Control': 'no-store' } });
+    expect(api.patch).toHaveBeenCalledWith('/auth/whatsapp-consent', { enabled: true }, { skipProfile: true });
+    expect(api.post).toHaveBeenCalledWith('/auth/phone-verification/challenge%2F1/sms-fallback', {}, { skipProfile: true });
   });
 
   it('uses only the documented phone code body and supports status refresh and cancellation', async () => {
@@ -24,9 +36,9 @@ describe('authService account security endpoints', () => {
     await authService.phoneVerification('challenge/1');
     await authService.verifyPhone('challenge/1', '123456');
     await authService.cancelPhoneVerification('challenge/1');
-    expect(api.get).toHaveBeenCalledWith('/auth/phone-verification/challenge%2F1');
-    expect(api.post).toHaveBeenCalledWith('/auth/phone-verification/challenge%2F1/verify', { code: '123456' });
-    expect(api.delete).toHaveBeenCalledWith('/auth/phone-verification/challenge%2F1');
+    expect(api.get).toHaveBeenCalledWith('/auth/phone-verification/challenge%2F1', { skipProfile: true, headers: { 'Cache-Control': 'no-store' } });
+    expect(api.post).toHaveBeenCalledWith('/auth/phone-verification/challenge%2F1/verify', { code: '123456' }, { skipProfile: true });
+    expect(api.delete).toHaveBeenCalledWith('/auth/phone-verification/challenge%2F1', { skipProfile: true });
   });
 
   it('submits the documented login challenge and code without logging or changing them', async () => {
@@ -122,7 +134,7 @@ describe('authService account security endpoints', () => {
     const response = { events: [{ id: 'event-1', challengeId: 'challenge-1', action: 'sent', attempt: 1, at: '2026-10-25T12:00:00.000Z' }], nextCursor: null };
     vi.mocked(api.get).mockResolvedValueOnce({ data: response } as never);
     await expect(authService.phoneVerificationHistory(25)).resolves.toEqual(response);
-    expect(api.get).toHaveBeenCalledWith('/auth/phone-verification/history', { params: { limit: 25 } });
+    expect(api.get).toHaveBeenCalledWith('/auth/phone-verification/history', { skipProfile: true, headers: { 'Cache-Control': 'no-store' }, params: { limit: 25 } });
   });
 
   it('revokes other sessions through the mounted session endpoint', async () => {

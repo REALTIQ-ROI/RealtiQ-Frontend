@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AxiosAdapter, AxiosError } from 'axios';
-import api, { ApiRequestError, normalizeApiError, retryAfterDelayMs, unexpectedStepUpRequiredMessage, type AuthlessRequestConfig } from './axios';
+import api, { ApiRequestError, normalizeApiError, retryAfterDelayMs, unexpectedStepUpRequiredMessage, type AccountRequestConfig, type AuthlessRequestConfig } from './axios';
 
 const responseError = (
   status: number,
@@ -29,6 +29,17 @@ describe('API profile context', () => {
     });
     const { data } = await api.get('/profiles/current', { adapter });
     expect(data).toEqual({ authorization: 'Bearer test-access-token', profileId: 'profile-2' });
+  });
+
+  it('keeps bearer auth but omits the selected profile for account-scoped contact requests', async () => {
+    localStorage.setItem('token', 'test-access-token');
+    localStorage.setItem('activeProfileId', 'profile-2');
+    const adapter: AxiosAdapter = async (config) => ({
+      data: { authorization: config.headers.Authorization, profileId: config.headers['X-Profile-ID'] },
+      status: 200, statusText: 'OK', headers: {}, config,
+    });
+    const { data } = await api.get('/auth/whatsapp-consent', { skipProfile: true, adapter } as AccountRequestConfig);
+    expect(data).toEqual({ authorization: 'Bearer test-access-token', profileId: undefined });
   });
 
   it('does not infer step-up from POST, PATCH, or DELETE methods', async () => {

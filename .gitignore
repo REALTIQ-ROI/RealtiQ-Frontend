@@ -26,3 +26,4 @@ dist-ssr
 # Keep README files in the repository; ignore other Markdown files.
 *.md
 !/README.md
+!/docs/FRONTEND_META_WHATSAPP_TERMII_HANDOFF.md

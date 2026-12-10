@@ -80,6 +80,14 @@ describe("Phase 2 contract services", () => {
     expect(mocked.get).toHaveBeenCalledWith('/notifications', { params: { page: 2, limit: 20, category: 'messages', read: false } });
     expect(mocked.patch).toHaveBeenCalledWith('/notifications/preferences', { messages: { inApp: true, email: false } });
   });
+  it('reads private notification preferences and delivery outcomes through the selected-profile client', async () => {
+    mocked.get.mockResolvedValueOnce({ data: { preferences: { profileId: 'p1', categories: {} }, mandatoryCategories: [] } });
+    mocked.get.mockResolvedValueOnce({ data: { deliveries: [{ id: 'delivery-1', channel: 'whatsapp', state: 'sent', receiptStatus: 'delivered' }] } });
+    await notificationService.getPreferences();
+    await expect(notificationService.deliveries('notice/1')).resolves.toHaveLength(1);
+    expect(mocked.get).toHaveBeenCalledWith('/notifications/preferences', { headers: { 'Cache-Control': 'no-store' } });
+    expect(mocked.get).toHaveBeenCalledWith('/notifications/notice%2F1/deliveries', { headers: { 'Cache-Control': 'no-store' } });
+  });
   it('creates profile-scoped access or deletion requests using the exact bound body and challenge header', async () => {
     const payload = { requestType: 'access' as const, scopes: ['profile_data' as const, 'documents' as const], operationKey: 'privacy-operation-123', expectedProfileVersion: 4 };
     mocked.post.mockResolvedValueOnce({ data: { request: { id: 'request-1', profileId: 'p1', requestType: 'access', state: 'submitted', version: 1, submittedAt: 'now', reviewedAt: null, completedAt: null, resultCodes: [], scopes: payload.scopes } } });
@@ -91,14 +99,14 @@ describe("Phase 2 contract services", () => {
     const blob = new Blob(['authorized'], { type: 'application/pdf' });
     mocked.get.mockResolvedValueOnce({ data: blob });
     expect(await messageService.previewAttachment('conversation/1', 'message/2', 0)).toBe(blob);
-    expect(mocked.get).toHaveBeenCalledWith('/messages/conversations/conversation%2F1/messages/message%2F2/attachments/0', { responseType: 'blob' });
+    expect(mocked.get).toHaveBeenCalledWith('/messages/conversations/conversation%2F1/messages/message%2F2/attachments/0', { responseType: 'blob', headers: { 'Cache-Control': 'no-store' } });
   });
   it('uses documented staff moderation filters and decision fields', async () => {
     mocked.get.mockResolvedValueOnce({ data: { reports: [], pagination: { page: 2, limit: 50, total: 60, pages: 2 } } });
     mocked.patch.mockResolvedValueOnce({ data: { report: { _id: 'report-1', status: 'actioned' } } });
     await messageService.moderationQueue({ page: 2, limit: 50, status: 'open', reason: 'fraud' });
     await messageService.moderate('report-1', 'hide_message', 'Evidence reviewed');
-    expect(mocked.get).toHaveBeenCalledWith('/messages/moderation/reports', { params: { page: 2, limit: 50, status: 'open', reason: 'fraud' } });
+    expect(mocked.get).toHaveBeenCalledWith('/messages/moderation/reports', { params: { page: 2, limit: 50, status: 'open', reason: 'fraud' }, headers: { 'Cache-Control': 'no-store' } });
     expect(mocked.patch).toHaveBeenCalledWith('/messages/moderation/reports/report-1', { action: 'hide_message', reason: 'Evidence reviewed' });
   });
 });
