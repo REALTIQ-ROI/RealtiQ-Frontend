@@ -1,5 +1,6 @@
 import api from '../lib/axios';
 import { adminPolicyKeys, type AdminPolicyKey } from './adminPolicyRegistry';
+import { createDataProtectionDiagnostic, runDataProtectionRequest, type DataProtectionDiagnosticContext } from '../utils/dataProtectionDiagnostics';
 
 // Policy cards are loaded independently. Bound stalled reads so a single
 // unresponsive policy route cannot leave its card spinning indefinitely.
@@ -77,19 +78,27 @@ export interface PrepareAdminPolicyRevisionInput {
 }
 
 export const adminPolicyService = {
-  async getPolicy(key: AdminPolicyKey): Promise<{ policy: AdminPolicySnapshot }> {
-    const { data } = await api.get<{ policy: AdminPolicySnapshot }>(`/admin/policies/${key}`, { timeout: POLICY_READ_TIMEOUT_MS });
+  async getPolicy(key: AdminPolicyKey, context?: DataProtectionDiagnosticContext): Promise<{ policy: AdminPolicySnapshot }> {
+    const response = key === 'data_protection_review'
+      ? await runDataProtectionRequest(createDataProtectionDiagnostic('policy.read', 'GET', '/api/admin/policies/data_protection_review', { ...context, policyKey: key }), () => api.get<{ policy: AdminPolicySnapshot }>(`/admin/policies/${key}`, { timeout: POLICY_READ_TIMEOUT_MS }))
+      : await api.get<{ policy: AdminPolicySnapshot }>(`/admin/policies/${key}`, { timeout: POLICY_READ_TIMEOUT_MS });
+    const { data } = response;
     return data;
   },
 
   async getHistory(
     key: AdminPolicyKey,
     options: { limit?: number; before?: string } = {},
+    context?: DataProtectionDiagnosticContext,
   ): Promise<{ revisions: AdminPolicyRevision[]; nextCursor: string | null }> {
-    const { data } = await api.get<{ revisions: AdminPolicyRevision[]; nextCursor: string | null }>(
-      `/admin/policies/${key}/history`,
-      { params: { limit: options.limit ?? 25, ...(options.before ? { before: options.before } : {}) } },
-    );
+    const limit = options.limit ?? 25;
+    const request = () => api.get<{ revisions: AdminPolicyRevision[]; nextCursor: string | null }>(`/admin/policies/${key}/history`, {
+      params: { limit, ...(options.before ? { before: options.before } : {}) },
+    });
+    const response = key === 'data_protection_review'
+      ? await runDataProtectionRequest(createDataProtectionDiagnostic('policy.history', 'GET', '/api/admin/policies/data_protection_review/history', { ...context, policyKey: key, limit, cursorPresent: Boolean(options.before) }), request)
+      : await request();
+    const { data } = response;
     return data;
   },
 
@@ -97,13 +106,15 @@ export const adminPolicyService = {
     key: AdminPolicyKey,
     input: PrepareAdminPolicyRevisionInput,
     challengeId: string,
+    context?: DataProtectionDiagnosticContext,
   ): Promise<AdminPolicyRevision> {
     if (!challengeId.trim()) throw new Error('A step-up challenge is required to prepare a policy revision.');
-    const { data } = await api.post<{ revision: AdminPolicyRevision }>(
-      `/admin/policies/${key}/revisions`,
-      input,
-      { headers: { 'X-Step-Up-Challenge': challengeId } },
-    );
+    const path = `/admin/policies/${key}/revisions`;
+    const request = () => api.post<{ revision: AdminPolicyRevision }>(path, input, { headers: { 'X-Step-Up-Challenge': challengeId } });
+    const response = key === 'data_protection_review'
+      ? await runDataProtectionRequest(createDataProtectionDiagnostic('policy.update', 'POST', '/api/admin/policies/data_protection_review/revisions', { ...context, policyKey: key, expectedRevision: input.expectedRevision, stepUpState: 'completed' }, Boolean(challengeId)), request)
+      : await request();
+    const { data } = response;
     return data.revision;
   },
 

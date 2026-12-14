@@ -3,6 +3,7 @@ import AdminLayout from '../../../components/layout/AdminLayout';
 import { useAuth } from '../../../contexts/AuthContext';
 import { messageService } from '../../../services/messageService';
 import type { ConversationReport, ModerationAction, Pagination, ReportReason } from '../../../types';
+import { promptText } from '../../../utils/appDialog';
 const actions: ModerationAction[] = ['dismiss','warn','hide_message','restore_message','block_conversation','close_conversation','reopen_conversation'];
 function MessageModerationContent() {
   const [reports, setReports] = useState<ConversationReport[]>([]);
@@ -32,9 +33,8 @@ function MessageModerationContent() {
   useEffect(() => { void load(); }, [load]);
   const act = async (report: ConversationReport, action: ModerationAction) => {
     if (pendingReport) return;
-    const explanation = window.prompt(`Reason for ${action.replaceAll('_', ' ')}`);
-    if (!explanation?.trim()) return;
-    if (!window.confirm('Apply this moderation action?')) return;
+    const explanation = await promptText({ title: `Apply ${action.replaceAll('_', ' ')}?`, label: 'Reason for this decision', confirmButtonText: 'Apply decision', required: true });
+    if (!explanation) return;
     setPendingReport(report._id);
     setError('');
     try {

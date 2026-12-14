@@ -60,7 +60,7 @@ export const parseAdminAccessProjection = (value: unknown): AdminAccessProjectio
   return access as unknown as AdminAccessProjection;
 };
 
-const readOnlyCapabilities = new Set(['dashboard.read', 'audit.read', 'policies.read', 'locations.read', 'listing_freshness.read', 'notification_delivery.read']);
+const readOnlyCapabilities = new Set(['dashboard.read', 'audit.read', 'policies.read', 'locations.read', 'listing_freshness.read', 'notification_delivery.read', 'privacy.read']);
 
 export const isAdminAccessReadOnly = (access: AdminAccessProjection | null | undefined): boolean =>
   Boolean(access && (access.readOnly || access.isInternalAudit ||

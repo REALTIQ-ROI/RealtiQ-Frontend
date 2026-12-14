@@ -130,6 +130,12 @@ const definitions = {
     label: 'Verification case review', category: 'Verification, trust, and credentials', department: 'trust_safety',
     fields: [n('reviewDeadlineMinutes', 'Review deadline (minutes)', 1, 525600), n('escalationDelayMinutes', 'Escalation delay (minutes)', 1, 525600), arr('seniorRecipientIds', 'Senior Trust & Safety recipients', e('_item', 'Admin account', []), 1, 50, { unique: true, help: 'Choose active administrators assigned to both Trust & Safety and Executive. Eligibility is checked again before saving.' })],
   },
+  data_protection_review: {
+    label: 'Privacy request review', category: 'Identity and profiles', department: 'compliance_data_protection',
+    fields: [n('reviewDeadlineMinutes', 'Review deadline (minutes)', 1, 525600), n('escalationDelayMinutes', 'Escalation delay (minutes)', 1, 525600), arr('seniorRecipientIds', 'Senior Data Protection recipients', e('_item', 'Staff member', []), 1, 50, { unique: true, help: 'Choose active Compliance & Data Protection administrators from the staff directory.' })],
+    note: 'These times control review reminders. They do not change how long information is kept or grant permission to delete it.',
+    unconfiguredNote: 'Requests can still be submitted and reviewed. Review dates and escalation reminders are unavailable until this setting is approved.',
+  },
   partner_credential_requirements: {
     label: 'Partner credential requirements', category: 'Verification, trust, and credentials', department: 'compliance_data_protection',
     fields: [s('legalPolicyReference', 'Legal policy reference', { minLength: 1, maxLength: 300 }), s('approvedUntil', 'Approved until', { format: 'date-time', inputType: 'date', help: 'Choose the final approval date. The selected date is submitted at 00:00 UTC.' }), objectArray('requirements', 'Credential requirements', [

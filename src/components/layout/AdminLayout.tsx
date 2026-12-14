@@ -20,7 +20,7 @@ const navLinks = [
   { to: '/dashboard/admin/manage-owners', label: 'Manage Owners', icon: 'person_pin', capability: 'accounts.read' },
   { to: '/dashboard/admin/manage-users', label: 'Manage Users', icon: 'group', capability: 'accounts.read' },
   { to: '/dashboard/admin/kyc', label: 'KYC Review', icon: 'verified_user', capability: 'verification.read' },
-  { to: '/dashboard/admin/data-protection-execution', label: 'Privacy Execution', icon: 'privacy_tip', capability: 'privacy.read' },
+  { to: '/admin/data-protection-requests', label: 'Privacy Requests', icon: 'privacy_tip', capability: 'privacy.read' },
   { to: '/admin/data-retention-suggestions', label: 'Data Retention Reviews', icon: 'manage_history', capability: 'privacy.read' },
   { to: '/dashboard/admin/legal-holds', label: 'Legal Holds', icon: 'gavel', capability: 'legal_holds.read' },
   { to: '/dashboard/admin/staff-access-changes', label: 'Staff Access', icon: 'admin_panel_settings', capability: 'staff.access.manage' },
@@ -79,7 +79,9 @@ const AdminLayout = ({ children }: AdminLayoutProps) => {
         </div>
 
         <nav className="flex-1 space-y-1">
-          {navLinks.filter((link) => link.to === '/dashboard/admin/staff-access-changes'
+          {navLinks.filter((link) => link.to === '/admin/data-protection-requests' && !adminAccess?.effectiveDepartments.includes('compliance_data_protection')
+            ? false
+            : link.to === '/dashboard/admin/staff-access-changes'
             ? canManageAdminStaff(adminAccess)
             : Array.isArray(link.capability)
               ? hasAnyAdminCapability(adminAccess, link.capability)

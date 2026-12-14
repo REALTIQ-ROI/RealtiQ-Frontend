@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBoundStepUp } from '../../hooks/useBoundStepUp';
 import { organizationManagementService, type OrganizationAuthorityHistoryPage, type OrganizationInvitation, type OrganizationMandate, type OrganizationMandateAction, type OrganizationMember, type OrganizationRole, type OrganizationRoleDefinition, type OrganizationSeatPurchase, type OrganizationSeatPurchaseAuditPage, type OrganizationSeats, type OrganizationSeatPlans, type OrganizationSignatory } from '../../services/organizationManagementService';
 import { formatMoneyMinor } from '../../utils/moneyMinor';
+import { confirmAction } from '../../utils/appDialog';
 import SeatRenewalPreferences from '../../components/billing/SeatRenewalPreferences';
 
 type MutationResult = { member?: OrganizationMember; invitation?: OrganizationInvitation; role?: OrganizationRoleDefinition; mandate?: OrganizationMandate; purchase?: OrganizationSeatPurchase };
@@ -201,7 +202,7 @@ const OrganizationManagement = () => {
 
   const beginRemove = async (member: OrganizationMember) => {
     if (member.ownerSeat || !canManage || stepUp.busy || stepUp.challenge) return;
-    if (!window.confirm('Remove this member from the organisation? Their current seat and permissions will be checked first.')) return;
+    if (!await confirmAction('Their current seat and permissions will be checked first.', 'Remove member', 'Remove this member?')) return;
     const body = { expectedVersion: member.version };
     await stepUp.begin({ method: 'POST', path: `/api/profiles/current/members/${encodeURIComponent(member.id)}/remove`, body, label: 'Remove this organisation member', execute: (challengeId) => organizationManagementService.removeMember(member.id, body.expectedVersion, challengeId) });
   };
@@ -278,7 +279,7 @@ const OrganizationManagement = () => {
 
   const beginCancelSeatPurchase = async (purchase: OrganizationSeatPurchase) => {
     if (!canManage || stepUp.busy || stepUp.challenge) return;
-    if (!window.confirm('Cancel this seat purchase? It may no longer be cancellable. Cancellation does not mean you will receive a refund.')) return;
+    if (!await confirmAction('It may no longer be cancellable. Cancellation does not mean you will receive a refund.', 'Cancel purchase', 'Cancel this seat purchase?')) return;
     await stepUp.begin({ method: 'POST', path: `/api/profiles/current/seat-purchases/${encodeURIComponent(purchase.id)}/cancel`, body: {}, label: 'Cancel a team seat purchase', execute: (challengeId) => organizationManagementService.cancelSeatPurchase(purchase.id, challengeId) });
   };
 

@@ -20,6 +20,7 @@ vi.mock('../../services/propertyService', () => ({ propertyService: {
   detachPropertyFromProject: mocks.detachPropertyFromProject,
 } }));
 vi.mock('../../services/stepUpService', () => ({ stepUpService: { start: mocks.startStepUp, verify: mocks.verifyStepUp } }));
+vi.mock('../../utils/appDialog', () => ({ confirmAction: vi.fn().mockResolvedValue(true) }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ activeProfile: { id: 'owner-profile' }, token: 'session-token' }) }));
 
 const currentProperty = {

@@ -19,11 +19,12 @@ const ProfileSettings = () => {
   const { user, refreshUser } = useAuth();
   const location = useLocation();
   const { loading, error, execute } = useAsync(refreshUser, Boolean(user?._id));
-  const [dialog, setDialog] = useState<DialogName | null>(location.hash === '#authenticator-enrollment' ? 'security' : null);
+  const [dialog, setDialog] = useState<DialogName | null>(location.hash === '#authenticator-enrollment' ? 'security' : location.hash === '#privacy' ? 'privacy' : null);
   const account = user;
 
   useEffect(() => {
     if (location.hash === '#authenticator-enrollment') setDialog('security');
+    if (location.hash === '#privacy') setDialog('privacy');
   }, [location.hash]);
   useEffect(() => {
     if (dialog !== 'security' || location.hash !== '#authenticator-enrollment') return;

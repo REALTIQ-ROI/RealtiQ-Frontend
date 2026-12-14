@@ -30,6 +30,8 @@ describe('notification visibility', () => {
   });
   it('accepts only local structured navigation and constrained public references', () => {
     expect(safeNotificationRoute({ ...notification('conversation.created', 'messages'), navigation: { route: '/messages/conversation-1' } })).toBe('/messages/conversation-1');
+    expect(safeNotificationRoute({ ...notification('privacy.request.submitted', 'legal'), navigation: { route: '/admin/data-protection-requests' } })).toBe('/admin/data-protection-requests');
+    expect(safeNotificationRoute({ ...notification('privacy.request.completed', 'legal'), navigation: { route: '/settings/privacy' } })).toBe('/settings/privacy');
     expect(safeNotificationRoute({ ...notification('listing.published', 'listing_changes'), navigation: { route: '//attacker.invalid' } })).toBeNull();
     expect(safeNotificationRoute({ ...notification('listing.published', 'listing_changes'), navigation: { route: '/messages/\u0001conversation' } })).toBeNull();
     expect(safeNotificationRoute({ ...notification('listing.published', 'listing_changes'), navigation: { publicReference: 'RTQ-PROP-ABC123' } })).toBe('/properties/RTQ-PROP-ABC123');

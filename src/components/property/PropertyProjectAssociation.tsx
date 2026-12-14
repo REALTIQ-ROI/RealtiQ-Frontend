@@ -5,6 +5,7 @@ import { projectService } from '../../services/projectService';
 import { propertyService } from '../../services/propertyService';
 import type { ProjectCard, ProjectUnit, Property } from '../../types';
 import { propertyRouteReference } from '../../types';
+import { confirmAction } from '../../utils/appDialog';
 
 type AssociationResult = Awaited<ReturnType<typeof propertyService.attachPropertyToProject>>;
 type UnitField = keyof ProjectUnit;
@@ -83,7 +84,7 @@ const PropertyProjectAssociation = ({ property, onChanged }: PropertyProjectAsso
       setError('Sold or history-protected properties cannot be reassigned.');
       return;
     }
-    if (selectedProjectId !== currentProjectId && !window.confirm('Changing this project association will unpublish the listing, clear its project-scoped unit type, and require publication readiness review again. Continue?')) return;
+    if (selectedProjectId !== currentProjectId && !await confirmAction('Changing this project association will unpublish the listing, clear its project-scoped unit type, and require publication readiness review again.', 'Change project', 'Change this listing’s project?')) return;
 
     const body = {
       projectId: selectedProjectId,
@@ -110,7 +111,7 @@ const PropertyProjectAssociation = ({ property, onChanged }: PropertyProjectAsso
       setError('Sold or history-protected properties cannot be detached.');
       return;
     }
-    if (!window.confirm('Detach this property from its project? Changing this project link may clear its unit type details and unpublish the listing.')) return;
+    if (!await confirmAction('Changing this project link may clear its unit type details and unpublish the listing.', 'Detach property', 'Detach this property from its project?')) return;
     const body = typeof property.version === 'number' ? { expectedVersion: property.version } : {};
     setError('');
     setNotice('');

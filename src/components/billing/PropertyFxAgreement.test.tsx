@@ -7,6 +7,7 @@ import { fxAgreementService, type FxAgreement } from '../../services/fxAgreement
 const auth = vi.hoisted(() => ({ role: 'buyer', profileId: 'buyer-profile' }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: auth.role }, activeProfile: { id: auth.profileId } }) }));
 vi.mock('../../services/fxAgreementService', () => ({ fxAgreementService: { list: vi.fn(), propose: vi.fn(), confirm: vi.fn() } }));
+vi.mock('../../utils/appDialog', () => ({ confirmAction: vi.fn().mockResolvedValue(true) }));
 
 const agreement = (status: string): FxAgreement => ({ id: 'agreement-1', propertyId: 'property-1', buyerProfileId: 'buyer-profile', sellerProfileId: 'seller-profile', listedCurrency: 'USD', listedAmountMinor: 10000, payableCurrency: 'NGN', payableAmountMinor: 16000000, rateNgnPerUsd: 1600, status, version: 1, buyerConfirmedAt: '2026-11-10T10:00:00.000Z', sellerConfirmedAt: null, consumedAt: null, expiresAt: '2099-01-01T00:00:00.000Z' });
 

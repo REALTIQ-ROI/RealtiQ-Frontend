@@ -3,6 +3,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { fxAgreementService, type FxAgreement } from '../../services/fxAgreementService';
 import { formatMoneyMinor } from '../../utils/moneyMinor';
 import { apiErrorMessage } from '../../utils/apiErrorMessage';
+import { confirmAction } from '../../utils/appDialog';
 
 const isCurrentConfirmed = (agreement: FxAgreement) =>
   agreement.status === 'confirmed' && !agreement.consumedAt && Date.parse(agreement.expiresAt) > Date.now();
@@ -62,7 +63,7 @@ const PropertyFxAgreement = ({ propertyId, installment, onSelect }: FxPanelProps
     if (installment && (!installment.scheduleItemId || !Number.isSafeInteger(installment.listedAmountMinor) || installment.listedAmountMinor <= 0)) {
       setError('The current US dollar instalment amount or payment due date is unavailable. Refresh the plan.'); return;
     }
-    if (busy || !window.confirm('Propose this NGN amount to the seller? The seller must confirm it before payment.')) return;
+    if (busy || !await confirmAction('The seller must confirm this amount before payment.', 'Propose amount', 'Propose this NGN amount?')) return;
     operationKey.current ??= `fx_${crypto.randomUUID()}`;
     setBusy(true); setError(''); setNotice('');
     try {
@@ -77,7 +78,7 @@ const PropertyFxAgreement = ({ propertyId, installment, onSelect }: FxPanelProps
   };
 
   const confirm = async (agreement: FxAgreement) => {
-    if (busy || !window.confirm(`Confirm this NGN amount for the USD listing: ${formatMoneyMinor(agreement.payableAmountMinor, 'NGN')}?`)) return;
+    if (busy || !await confirmAction(`Confirm ${formatMoneyMinor(agreement.payableAmountMinor, 'NGN')} for this USD listing.`, 'Confirm amount', 'Confirm the agreed amount?')) return;
     setBusy(true); setError(''); setNotice('');
     try {
       const result = await fxAgreementService.confirm(agreement.id, agreement.version);

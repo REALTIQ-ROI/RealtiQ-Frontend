@@ -1,7 +1,8 @@
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 
 import { lazy, Suspense, type ReactNode } from 'react';
 import ScrollToTop from './ScrollToTop';
+import DataProtectionRequests from '../components/profile/DataProtectionRequests';
 import Home from '../pages/public/Home';
 import AboutAndContact from '../pages/public/AboutAndContact';
 import About from '../pages/public/About';
@@ -155,6 +156,13 @@ const AuditReader = lazy(() => import('../pages/secure/AuditReader'));
 const adminPage = (capability: string | readonly string[], page: ReactNode, allowReadOnly = false) =>
   <AdminCapabilityRoute capability={capability} allowReadOnly={allowReadOnly}>{page}</AdminCapabilityRoute>;
 
+const PrivacySettingsRedirect = () => {
+  const { user } = useAuth();
+  if (user?.role === 'buyer') return <Navigate to="/dashboard/buyer/profile-settings#privacy" replace />;
+  if (user?.role === 'owner') return <Navigate to="/dashboard/landlord/settings#privacy" replace />;
+  return <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-8"><Link to="/dashboard" className="text-sm font-semibold text-primary underline">Back to dashboard</Link><DataProtectionRequests /></main>;
+};
+
 const DeveloperProfileRoute = () => {
   const { activeProfile } = useAuth();
   return activeProfile?.kind === 'developer' ? <Outlet /> : <Navigate to="/dashboard" replace />;
@@ -240,6 +248,7 @@ const AppRoutes = () => {
         <Route path="/analytics/property-market/access" element={<Navigate to="/properties" replace />} />
 
         <Route element={<ProtectedRoute />}>
+          <Route path="/settings/privacy" element={<PrivacySettingsRedirect />} />
           <Route path="/dashboard/verification" element={<LandlordVerification />} />
           <Route path='/messages' element={<Messages />} />
           <Route path='/messages/:conversationId' element={<Messages />} />
@@ -386,6 +395,8 @@ const AppRoutes = () => {
             <Route path='/dashboard/admin/landlord-details/:id' element={adminPage('accounts.read', <LandlordDetails />)} />
             <Route path="/dashboard/admin/kyc" element={adminPage('verification.read', <KycManagement />)} />
             <Route path="/dashboard/admin/data-protection-execution" element={adminPage('privacy.read', <AdminDataProtectionExecution />)} />
+            <Route path="/admin/data-protection-requests" element={adminPage('privacy.read', <AdminDataProtectionExecution />, true)} />
+            <Route path="/admin/data-protection-requests/:id" element={adminPage('privacy.read', <AdminDataProtectionExecution />, true)} />
             <Route path="/dashboard/admin/data-retention-suggestions" element={adminPage('privacy.read', <DataRetentionSuggestions />, true)} />
             <Route path="/dashboard/admin/data-retention-suggestions/:id" element={adminPage('privacy.read', <DataRetentionSuggestions />, true)} />
             {/* Notification links use the shorter /admin URL; keep it protected by the same access boundary. */}

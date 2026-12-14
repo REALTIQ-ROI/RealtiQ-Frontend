@@ -11,6 +11,7 @@ import { hasAdminCapability } from '../../../services/adminAccessService';
 import { cartService } from '../../../services/cartService';
 import type { CartCheckoutDetail } from '../../../types';
 import { cartItemTypeLabel, checkoutStatusClasses, checkoutStatusLabel, formatNgn } from '../../../utils/cartFormatters';
+import { confirmAction } from '../../../utils/appDialog';
 
 const canRetry = (detail: Awaited<ReturnType<typeof cartService.adminGetCartCheckout>> | null) => {
   const checkout = detail?.checkout;
@@ -30,7 +31,7 @@ const AdminCartCheckoutDetail = () => {
 
   const beginRetry = async () => {
     if (!canManageFinance || !data || !canRetry(data) || retrying || retryStepUp.busy || retryStepUp.challenge) return;
-    if (!window.confirm('Retry services that did not start for this paid checkout? This will not charge the buyer again.')) return;
+    if (!await confirmAction('This will retry services that did not start. The buyer will not be charged again.', 'Retry services', 'Retry checkout services?')) return;
     const body = {};
     setRetryMessage('');
     await retryStepUp.begin({

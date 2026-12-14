@@ -10,6 +10,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useAsync } from '../../../hooks/useAsync';
 import SellerPayoutAccountSettings from '../../../components/escrow/SellerPayoutAccountSettings';
 import DataProtectionRequests from '../../../components/profile/DataProtectionRequests';
+import { verificationCaseService, type VerificationCase } from '../../../services/verificationCaseService';
 
 type SettingsDialogName = 'security' | 'privacy' | 'payout';
 
@@ -19,17 +20,60 @@ const formatDate = (date?: string) =>
 const formatLabel = (value?: string) =>
   value ? value.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) : 'None';
 
+const verificationCopy = (ownerVerified: boolean, latestCase: VerificationCase | null, legacySubmitted: boolean, loading: boolean, unavailable: boolean) => {
+  if (ownerVerified) return { label: 'Owner verified', message: 'Your verification is approved.' };
+  if (unavailable) return { label: 'Verification status unavailable', message: 'Open verification to see its current status.' };
+  if (loading) return { label: 'Checking verification status', message: 'Checking whether a verification request has been submitted.' };
+  if (latestCase?.state === 'under_review') return { label: 'Verification in review', message: 'Your submitted verification request is being reviewed.' };
+  if (latestCase?.state === 'submitted') return { label: 'Verification sent', message: 'Your verification request has been sent for review.' };
+  if (latestCase?.state === 'approved') return { label: 'Verification approved', message: 'Your request was approved. Refresh your account status if property uploads are still unavailable.' };
+  if (latestCase?.state === 'rejected') return { label: 'Changes requested', message: 'Review the feedback and update your verification details.' };
+  if (latestCase?.state === 'withdrawn' || latestCase?.state === 'expired') return { label: 'Verification needs updating', message: 'Open verification to review your previous request and submit updated details.' };
+  if (latestCase) return { label: 'Verification status available', message: 'Open verification to see the latest update on your request.' };
+  if (!latestCase && legacySubmitted) return { label: 'Earlier identity record', message: 'An earlier identity submission is recorded on your account. Open verification to check its current status.' };
+  return { label: 'Verification not submitted', message: 'No verification request has been submitted for this profile. Open verification to get started.' };
+};
+
 const LandlordSettings = () => {
-  const { user, refreshUser } = useAuth();
+  const { user, activeProfile, refreshUser } = useAuth();
   const location = useLocation();
   const { loading, error, execute } = useAsync(refreshUser, Boolean(user?._id));
   const [activeDialog, setActiveDialog] = useState<SettingsDialogName | null>(
-    location.hash === '#authenticator-enrollment' ? 'security' : null,
+    location.hash === '#authenticator-enrollment' ? 'security' : location.hash === '#privacy' ? 'privacy' : null,
   );
   const account = user;
+  const [caseResult, setCaseResult] = useState<{ profileId: string; cases: VerificationCase[] } | null>(null);
+  const [casesLoading, setCasesLoading] = useState(false);
+  const [casesUnavailable, setCasesUnavailable] = useState(false);
+  const selectedProfileId = activeProfile?.id;
+  const currentCases = caseResult && caseResult.profileId === selectedProfileId ? caseResult.cases : null;
+  const verification = verificationCopy(
+    account?.ownerVerified === true,
+    currentCases?.[0] ?? null,
+    Boolean(account?.kyc?.submittedAt && account.kyc.status === 'pending'),
+    Boolean(selectedProfileId && (casesLoading || !currentCases) && !casesUnavailable),
+    !selectedProfileId || casesUnavailable,
+  );
+
+  useEffect(() => {
+    if (!selectedProfileId) return;
+    let active = true;
+    setCaseResult(null);
+    setCasesUnavailable(false);
+    setCasesLoading(true);
+    void verificationCaseService.listHolderCases({ limit: 25 }).then((page) => {
+      if (active) setCaseResult({ profileId: selectedProfileId, cases: page.cases.filter((item) => item.profileId === selectedProfileId) });
+    }).catch(() => {
+      if (active) setCasesUnavailable(true);
+    }).finally(() => {
+      if (active) setCasesLoading(false);
+    });
+    return () => { active = false; };
+  }, [selectedProfileId]);
 
   useEffect(() => {
     if (location.hash === '#authenticator-enrollment') setActiveDialog('security');
+    if (location.hash === '#privacy') setActiveDialog('privacy');
   }, [location.hash]);
 
   useEffect(() => {
@@ -62,20 +106,20 @@ const LandlordSettings = () => {
               <p className="mt-1 text-sm text-secondary">{account?.phone || 'No phone number saved'}</p>
             </div>
             <span className="rounded-full border border-outline-variant/30 px-3 py-1.5 text-xs font-bold text-primary">
-              {account?.ownerVerified ? 'Owner verified' : account?.kyc?.status === 'pending' ? 'Verification in review' : 'Owner verification needed'}
+              {verification.label}
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant/20 bg-surface-container-low px-5 py-4 sm:px-7">
             <div>
               <h3 className="font-bold">Owner verification</h3>
-              <p className="mt-1 text-sm text-secondary">{account?.ownerVerified ? 'Your verification is approved.' : account?.kyc?.status === 'pending' ? 'Your documents are being reviewed.' : 'Complete verification to unlock property uploads.'}</p>
+              <p className="mt-1 text-sm text-secondary">{verification.message}</p>
             </div>
             <Link to="/dashboard/landlord/settings/verification" className="inline-flex items-center justify-center rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary hover:opacity-90">Open verification</Link>
           </div>
           <dl className="grid gap-x-8 gap-y-4 border-t border-outline-variant/20 px-5 py-5 text-sm sm:grid-cols-3 sm:px-7">
             <div><dt className="text-secondary">Email</dt><dd className="mt-1 font-semibold">{account?.emailVerified ? 'Verified' : 'Not verified'}</dd></div>
             <div><dt className="text-secondary">Phone</dt><dd className="mt-1 font-semibold">{account?.phoneVerified ? 'Verified' : 'Not verified'}</dd></div>
-            <div><dt className="text-secondary">Identity review</dt><dd className="mt-1 font-semibold">{formatLabel(account?.kyc?.status)}</dd></div>
+            <div><dt className="text-secondary">Identity review</dt><dd className="mt-1 font-semibold">{verification.label}</dd></div>
           </dl>
           <details className="border-t border-outline-variant/20 px-5 py-4 sm:px-7">
             <summary className="cursor-pointer font-semibold text-primary">More account details</summary>

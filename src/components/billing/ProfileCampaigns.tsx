@@ -9,6 +9,7 @@ import type { Property } from '../../types';
 import type { EligibleCampaignPlacements } from '../../services/promotionCampaignService';
 import { formatMoneyMinor } from '../../utils/moneyMinor';
 import { apiErrorMessage } from '../../utils/apiErrorMessage';
+import { confirmAction } from '../../utils/appDialog';
 
 type CampaignMutation = { kind: 'funding' | 'create'; result: PromotionFundingResult } | { kind: 'end'; result: Awaited<ReturnType<typeof promotionCampaignService.end>> };
 const campaignStateLabel = (value: string) => ({ draft: 'Draft', pending_approval: 'Waiting for approval', active: 'Active', paused: 'Paused', completed: 'Completed', cancelled: 'Ended', ended: 'Ended', refunded: 'Refunded', transfer_pending: 'Transfer in progress' }[value] ?? 'Status unavailable');
@@ -168,7 +169,7 @@ const ProfileCampaigns = () => {
     if (!createPropertyId || !lookup.placements.some((item) => item.placementId === placementId) || !lookup.billingEvents?.includes(billingEvent as 'click' | 'enquiry') || !rule || !bidMinor || bidMinor < rule.minimumBidMinor || !initialBudgetMinor || initialBudgetMinor < (lookup.initialBudgetMinor?.minimum ?? 1) || initialBudgetMinor > (lookup.initialBudgetMinor?.maximum ?? Number.MAX_SAFE_INTEGER)) {
       setError('Choose an available placement, when to charge, and a currency. Enter a bid and budget within the limits shown above.'); return;
     }
-    if (!window.confirm(`Create a Sponsored campaign for ${lookup.property?.title ?? 'this listing'} with an initial budget of ${formatMoneyMinor(initialBudgetMinor, currency)}? Funding is complete only after the payment service confirms it.`)) return;
+    if (!await confirmAction(`Create a Sponsored campaign for ${lookup.property?.title ?? 'this listing'} with an initial budget of ${formatMoneyMinor(initialBudgetMinor, currency)}? Funding is complete only after the payment service confirms it.`, 'Create campaign', 'Review campaign budget')) return;
     const fingerprint = JSON.stringify({ action: 'create', profileId, propertyId: createPropertyId, placementId, billingEvent, currency, bidMinor, initialBudgetMinor });
     const operationKey = resolveOperation(fingerprint);
     if (!operationKey) return;
@@ -196,7 +197,7 @@ const ProfileCampaigns = () => {
   const beginEnd = async () => {
     if (!selected || !canManage || outcomeUnknown || stepUp.busy || stepUp.challenge) return;
     if (disposition === 'transfer' && !campaigns.some((item) => item.id === targetId && item.id !== selected.id && item.currency === selected.currency && item.profileId === selected.profileId)) { setError('Choose another current campaign in this profile and currency.'); return; }
-    if (!window.confirm(disposition === 'refund' ? 'Request a refund of this campaign’s remaining budget?' : 'Transfer the unspent budget to the selected campaign?')) return;
+    if (!await confirmAction(disposition === 'refund' ? 'Request a refund of this campaign’s remaining budget?' : 'Transfer the unspent budget to the selected campaign?', disposition === 'refund' ? 'Request refund' : 'Transfer budget', 'End this campaign?')) return;
     const fingerprint = `end:${selected.id}:${selected.version}:${disposition}:${targetId}`;
     const operationKey = resolveOperation(fingerprint);
     if (!operationKey) return;

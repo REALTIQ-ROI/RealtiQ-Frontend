@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
 import LoginSecondFactorForm from '../../../components/auth/LoginSecondFactorForm';
 import { ApiRequestError } from '../../../lib/axios';
@@ -12,17 +13,14 @@ const AdminLogin = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [invitationSetup, setInvitationSetup] = useState<{ email: string; temporaryPassword: string } | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [invitationBusy, setInvitationBusy] = useState(false);
-  const [invitationNotice, setInvitationNotice] = useState('');
   const [invitationExpired, setInvitationExpired] = useState(false);
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError(null);
     try {
       const user = await login({ email, password, role: 'admin' });
       if (user) void navigate('/dashboard/admin');
@@ -30,12 +28,10 @@ const AdminLogin = () => {
       if (isInitialStaffPasswordChangeRequired(err)) {
         setInvitationSetup({ email: email.trim().toLowerCase(), temporaryPassword: password });
         setPassword('');
-        setError(null);
-        setInvitationNotice('');
         setInvitationExpired(false);
         return;
       }
-      setError(apiErrorMessage(err, 'We could not sign you in. Check your details and try again.'));
+      toast.error(apiErrorMessage(err, 'We could not sign you in. Check your details and try again.'));
     }
   };
 
@@ -43,16 +39,15 @@ const AdminLogin = () => {
     event.preventDefault();
     if (!invitationSetup || invitationBusy) return;
     if (newPassword !== confirmPassword) {
-      setError('The new passwords do not match.');
+      toast.error('The new passwords do not match.');
       return;
     }
     const utf8Bytes = new TextEncoder().encode(newPassword).length;
     if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/\d/.test(newPassword) || utf8Bytes > 72) {
-      setError('Use 8 or more characters, including an uppercase letter and a number. Keep the password under 72 bytes.');
+      toast.error('Use 8 or more characters, including an uppercase letter and a number. Keep the password under 72 bytes.');
       return;
     }
     setInvitationBusy(true);
-    setError(null);
     try {
       await authService.completeStaffInvitation({
         email: invitationSetup.email,
@@ -64,14 +59,14 @@ const AdminLogin = () => {
       setInvitationSetup(null);
       setNewPassword('');
       setConfirmPassword('');
-      setInvitationNotice('Your new password is ready. Sign in with it to continue.');
+      toast.success('Your new password is ready. Sign in with it to continue.');
     } catch (raw) {
       const code = raw instanceof ApiRequestError ? raw.code : undefined;
       if (code === 'AUTH_STAFF_INVITATION_EXPIRED') {
         setInvitationExpired(true);
-        setError('This invitation has expired. Contact an Executive and ask them to resend it.');
+        toast.error('This invitation has expired. Contact an Executive and ask them to resend it.');
       } else {
-        setError(apiErrorMessage(raw, 'We could not set your password. Please try again or contact an Executive.'));
+        toast.error(apiErrorMessage(raw, 'We could not set your password. Please try again or contact an Executive.'));
       }
     } finally {
       setInvitationBusy(false);
@@ -131,9 +126,8 @@ const AdminLogin = () => {
               <label className="block text-sm font-semibold" htmlFor="staff-new-password">New password<input id="staff-new-password" type="password" autoComplete="new-password" required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mt-1 w-full rounded-xl border border-outline-variant/20 bg-surface-container-low px-4 py-3" /></label>
               <label className="block text-sm font-semibold" htmlFor="staff-confirm-password">Confirm new password<input id="staff-confirm-password" type="password" autoComplete="new-password" required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="mt-1 w-full rounded-xl border border-outline-variant/20 bg-surface-container-low px-4 py-3" /></label>
               <p className="text-xs text-secondary">At least 8 characters, including one uppercase letter and one number; maximum 72 UTF-8 bytes.</p>
-              {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
               <button type="submit" disabled={invitationBusy || invitationExpired} className="w-full rounded-xl bg-primary py-4 font-bold text-on-primary disabled:opacity-60">{invitationBusy ? 'Setting password…' : 'Set password and return to sign in'}</button>
-              {invitationExpired ? <button type="button" onClick={() => { setInvitationSetup(null); setInvitationExpired(false); setError(null); setNewPassword(''); setConfirmPassword(''); }} className="w-full rounded-xl border border-outline-variant/30 py-3 font-semibold">Return to sign in</button> : null}
+              {invitationExpired ? <button type="button" onClick={() => { setInvitationSetup(null); setInvitationExpired(false); setNewPassword(''); setConfirmPassword(''); }} className="w-full rounded-xl border border-outline-variant/30 py-3 font-semibold">Return to sign in</button> : null}
             </form>
           </section> : loginChallenge ? (
             <LoginSecondFactorForm challenge={loginChallenge} onSuccess={() => void navigate('/dashboard/admin')} />
@@ -212,9 +206,6 @@ const AdminLogin = () => {
                 Remember this device for 30 days
               </label>
             </div>
-
-            {error && <p className="text-error text-sm">{error}</p>}
-            {invitationNotice ? <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-on-surface">{invitationNotice}</p> : null}
 
             <button
               className="w-full bg-primary text-on-primary font-headline font-bold py-5 rounded-xl hover:bg-primary/90 transition-all active:scale-[0.98] flex items-center justify-center gap-3 group"

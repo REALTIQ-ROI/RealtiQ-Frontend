@@ -10,6 +10,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import Subscript from '@tiptap/extension-subscript';
 import Superscript from '@tiptap/extension-superscript';
 import { serializeWysiwygBody, toWysiwygBody } from './richDocumentFormat';
+import { promptText } from '../../utils/appDialog';
 
 const Indent = Extension.create({
   name: 'documentIndent',
@@ -61,9 +62,9 @@ const Toolbar = ({ editor, onImage, onSource, sourceMode, onPrint, fullScreen, o
     const current = Number(editor.getAttributes(node).indent || 0);
     editor.chain().focus().updateAttributes(node, { indent: Math.max(0, Math.min(4, current + delta)) }).run();
   };
-  const insertLink = () => {
+  const insertLink = async () => {
     const existing = editor.getAttributes('link').href as string | undefined;
-    const entered = window.prompt('Enter a secure web link (https://)', existing || 'https://');
+    const entered = await promptText({ title: 'Add a link', label: 'Secure web link (https://)', initialValue: existing || 'https://', confirmButtonText: 'Apply link' });
     if (entered === null) return;
     if (!entered.trim()) { editor.chain().focus().unsetLink().run(); return; }
     try { const url = new URL(entered.trim()); if (url.protocol !== 'https:' || url.username || url.password) throw new Error(); editor.chain().focus().setLink({ href: url.href }).run(); onError(''); }

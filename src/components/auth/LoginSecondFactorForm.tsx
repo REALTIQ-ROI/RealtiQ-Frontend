@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { useAuth } from '../../contexts/AuthContext';
 import type { LoginSecondFactorChallenge } from '../../services/authService';
 import type { User } from '../../types';
@@ -16,14 +17,20 @@ const LoginSecondFactorForm = ({ challenge, onSuccess }: LoginSecondFactorFormPr
 const LoginSecondFactorChallengeForm = ({ challenge, onSuccess }: LoginSecondFactorFormProps) => {
   const { completeLoginSecondFactor, cancelLoginChallenge, isLoading } = useAuth();
   const [code, setCode] = useState('');
-  const [error, setError] = useState('');
   const [challengeUnavailable, setChallengeUnavailable] = useState(false);
   const [expired, setExpired] = useState(() => Date.parse(challenge.expiresAt) <= Date.now());
 
   useEffect(() => {
     const remainingMs = Date.parse(challenge.expiresAt) - Date.now();
-    if (remainingMs <= 0) return;
-    const timeout = window.setTimeout(() => setExpired(true), remainingMs);
+    if (remainingMs <= 0) {
+      setExpired(true);
+      toast.error('This sign-in request has expired. Sign in again to get a new code.');
+      return;
+    }
+    const timeout = window.setTimeout(() => {
+      setExpired(true);
+      toast.error('This sign-in request has expired. Sign in again to get a new code.');
+    }, remainingMs);
     return () => window.clearTimeout(timeout);
   }, [challenge.challengeId, challenge.expiresAt]);
 
@@ -32,7 +39,6 @@ const LoginSecondFactorChallengeForm = ({ challenge, onSuccess }: LoginSecondFac
     if (expired || challengeUnavailable || isLoading || !code.trim()) return;
     const submittedCode = code.trim();
     setCode('');
-    setError('');
 
     try {
       const user = await completeLoginSecondFactor(submittedCode);
@@ -45,20 +51,20 @@ const LoginSecondFactorChallengeForm = ({ challenge, onSuccess }: LoginSecondFac
 
       if (errorCode === 'AUTH_CHALLENGE_INVALID') {
         setChallengeUnavailable(true);
-        setError('This sign-in request has expired or was already used. Sign in again to get a new code.');
+        toast.error('This sign-in request has expired or was already used. Sign in again to get a new code.');
       } else if (errorCode === 'AUTH_FACTOR_REQUIRED') {
         setChallengeUnavailable(true);
-        setError(`${message} Sign in again. If your authenticator app is already set up, contact support before trying again.`);
+        toast.error(`${message} Sign in again. If your authenticator app is already set up, contact support before trying again.`);
       } else if (errorCode === 'AUTH_FACTOR_RATE_LIMITED') {
         setChallengeUnavailable(true);
-        setError('Too many invalid authenticator codes. Wait five minutes, then start sign-in again.');
+        toast.error('Too many invalid authenticator codes. Wait five minutes, then start sign-in again.');
       } else if (status === undefined || status >= 500) {
         setChallengeUnavailable(true);
-        setError('We could not confirm whether your code was accepted. Sign in again before trying another code.');
+        toast.error('We could not confirm whether your code was accepted. Sign in again before trying another code.');
       } else {
         // Invalid codes and documented request rate limits keep the challenge visible;
         // the backend decides whether another attempt is allowed.
-        setError(message);
+        toast.error(message);
       }
     }
   };
@@ -87,7 +93,6 @@ const LoginSecondFactorChallengeForm = ({ challenge, onSuccess }: LoginSecondFac
           disabled={needsNewChallenge || isLoading}
           className="w-full rounded-lg border border-outline-variant/30 bg-surface-container-low px-4 py-3 text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
         />
-        {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
         {needsNewChallenge ? (
           <button type="button" className="font-bold text-primary underline" onClick={cancelLoginChallenge}>
             Return to sign in

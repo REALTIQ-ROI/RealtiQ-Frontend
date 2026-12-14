@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: mocks.useAuth }));
+vi.mock('../../../utils/appDialog', () => ({ confirmAction: vi.fn().mockResolvedValue(true) }));
 vi.mock('../../../hooks/useBoundStepUp', () => ({ useBoundStepUp: () => ({
   begin: mocks.begin, complete: mocks.complete, cancel: mocks.cancel, clearError: mocks.clearError,
   getError: mocks.getError, challenge: null, busy: false, error: null, errorCode: mocks.getErrorCode(),

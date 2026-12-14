@@ -7,10 +7,26 @@ interface StepUpDialogProps {
   challenge: BoundStepUpChallenge | null;
   busy: boolean;
   error: string | null;
+  status?: { title: string; message: string } | null;
   retryAfterSeconds?: number;
   onCancel: () => void;
   onSubmit: (code: string) => Promise<boolean>;
 }
+
+const StepUpStatusDialog = ({ status }: { status: NonNullable<StepUpDialogProps['status']> }) => (
+  <ModalPortal><div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/50 p-4" role="presentation">
+    <section role="dialog" aria-modal="true" aria-labelledby="step-up-status-title" aria-describedby="step-up-status-message" aria-live="polite" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+      <p className="text-xs font-bold uppercase tracking-widest text-secondary">Account security</p>
+      <div className="mt-5 flex items-start gap-4">
+        <span aria-hidden="true" className="material-symbols-outlined animate-spin text-3xl text-primary">progress_activity</span>
+        <div>
+          <h2 id="step-up-status-title" className="text-xl font-black">{status.title}</h2>
+          <p id="step-up-status-message" className="mt-2 text-sm text-secondary">{status.message}</p>
+        </div>
+      </div>
+    </section>
+  </div></ModalPortal>
+);
 
 const StepUpChallengeForm = ({ challenge, busy, error, retryAfterSeconds = 0, onCancel, onSubmit }: StepUpDialogProps & { challenge: BoundStepUpChallenge }) => {
   const [code, setCode] = useState('');
@@ -51,6 +67,6 @@ const StepUpChallengeForm = ({ challenge, busy, error, retryAfterSeconds = 0, on
 
 const StepUpDialog = (props: StepUpDialogProps) => props.challenge
   ? <StepUpChallengeForm key={props.challenge.challengeId} {...props} challenge={props.challenge} />
-  : null;
+  : props.status ? <StepUpStatusDialog status={props.status} /> : null;
 
 export default StepUpDialog;

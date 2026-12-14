@@ -8,6 +8,7 @@ import { profileService } from '../../services/profileService';
 import { userService } from '../../services/userService';
 import type { UpdateUserPayload, User } from '../../types';
 import { getAuthenticatorAccountEmail } from '../../utils/authenticatorEnrollment';
+import { confirmAction } from '../../utils/appDialog';
 import Button from '../ui/Button';
 import StepUpDialog from '../auth/StepUpDialog';
 import AuthenticatorEnrollmentQrCode from '../auth/AuthenticatorEnrollmentQrCode';
@@ -345,7 +346,7 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
   };
 
   const revokeOtherSessions = async () => {
-    if (sessionBusy || !window.confirm('Sign out all other sessions? This device will remain signed in.')) return;
+    if (sessionBusy || !await confirmAction('This device will remain signed in.', 'Sign out other devices', 'Sign out all other devices?')) return;
     setSessionBusy(true);
     setSessionMessage(null);
     try {
@@ -374,7 +375,7 @@ const AccountSecuritySettings = ({ user }: AccountSecuritySettingsProps) => {
   };
 
   const revokeSession = async (session: AuthSession) => {
-    if (session.current || sessionBusy || !window.confirm('Sign out this session? This cannot be undone.')) return;
+    if (session.current || sessionBusy || !await confirmAction('This device will be signed out. You can sign in again later.', 'Sign out device', 'Sign out this device?')) return;
     setSessionBusy(true);
     setSessionMessage(null);
     setSessionsError(null);

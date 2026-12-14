@@ -10,6 +10,7 @@ vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ activeProfile: 
 vi.mock('../../hooks/useBoundStepUp', () => ({ useBoundStepUp: vi.fn() }));
 vi.mock('../../services/promotionCampaignService', () => ({ promotionCampaignService: { list: vi.fn(), get: vi.fn(), ledger: vi.fn(), eligiblePlacements: vi.fn(), create: vi.fn(), topUp: vi.fn(), end: vi.fn() } }));
 vi.mock('../../services/propertyService', () => ({ propertyService: { getMyProperties: vi.fn() } }));
+vi.mock('../../utils/appDialog', () => ({ confirmAction: vi.fn().mockResolvedValue(true) }));
 vi.mock('../auth/StepUpDialog', () => ({ default: () => null }));
 
 const begin = vi.fn();
