@@ -49,16 +49,23 @@ describe('PropertyFiltersPanel dictionary-backed vocabulary', () => {
     render(<PropertyFiltersPanel entityLabel={entityLabel} onApply={vi.fn()} />);
     const price = screen.getByText('Price ▾').closest('details')!;
     const rooms = screen.getByText('Beds & Baths ▾').closest('details')!;
-    const location = screen.getByText('State, LGA, area or estate').closest('details')!;
 
     fireEvent.click(screen.getByText('Price ▾'));
     expect(price).toHaveAttribute('open');
     fireEvent.click(screen.getByText('Beds & Baths ▾'));
     expect(rooms).toHaveAttribute('open');
     expect(price).not.toHaveAttribute('open');
-    fireEvent.click(screen.getByText('State, LGA, area or estate'));
-    expect(location).toHaveAttribute('open');
-    expect(rooms).not.toHaveAttribute('open');
+  });
+
+  it.each(['properties', 'projects'] as const)('searches %s from the existing bar without opening location choices', (entityLabel) => {
+    const onApply = vi.fn();
+    render(<PropertyFiltersPanel entityLabel={entityLabel} onApply={onApply} />);
+    const input = screen.getByRole('searchbox', { name: `Search ${entityLabel}` });
+    expect(input.closest('.catalogue-quick-search')).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: '  Lekki apartment  ' } });
+    fireEvent.submit(input.closest('form')!);
+    expect(onApply).toHaveBeenCalledWith({ search: 'Lekki apartment' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('discards draft changes when the drawer is closed', () => {

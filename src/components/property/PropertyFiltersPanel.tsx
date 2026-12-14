@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import type { PropertyFilters } from '../../types';
 import { catalogueQueryForDisplay, type CatalogueQueryChanges } from '../../utils/catalogueQuery';
 import { useCanonicalFieldDictionary } from '../../hooks/useCanonicalFieldDictionary';
@@ -171,6 +171,12 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
     setMoreOpen(false);
   };
   const set = (key: keyof typeof values, value: string | boolean | string[]) => setValues((current) => ({ ...current, [key]: value }));
+  const submitSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const search = values.search.trim();
+    lastSubmittedSearch.current = search;
+    onApplyRef.current({ search: search || undefined });
+  };
   const buildFilters = (current: typeof values): CatalogueQueryChanges => ({
     search: current.search.trim() || undefined,
     minPrice: current.minPrice === '' ? undefined : Number(current.minPrice),
@@ -358,9 +364,9 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
   };
   return <div className="catalogue-filter-bar border-b border-outline-variant/20 bg-surface-container-lowest px-4 py-3 sm:px-6">
     <div className="flex flex-wrap items-center gap-2" onClickCapture={closeOtherQuickFilters}>
-      <details name="catalogue-quick-filters" className="catalogue-quick min-w-0 flex-1"><summary className="flex items-center gap-2"><span className="material-symbols-outlined text-lg">location_on</span><span className="truncate">{Object.values(locationLabels).filter(Boolean).join(' · ') || 'State, LGA, area or estate'}</span></summary><div className="catalogue-popover max-h-[65vh] overflow-y-auto">
-          <div className="space-y-2 text-xs font-bold text-secondary"><span className="block">Location</span><LocationCascadeFields key={locationVersion} initialIds={{ state: values.state || undefined, lga: values.lga || undefined, area: values.area || undefined, estate: values.estateName || undefined }} includeEstate={values.gatedEstate === 'true' || Boolean(initialQuery?.get('estateName'))} onChange={(selection, labels) => { setLocationSelection(selection); setLocationLabels(labels); setValues((current) => ({ ...current, state: selection.state?.id ?? '', lga: selection.lga?.id ?? '', area: selection.area?.id ?? '', estateName: selection.estate?.id ?? '' })); }} /><select aria-label="Gated estate filter" value={values.gatedEstate} onChange={(event) => { const next = event.target.value; const updated = { ...values, gatedEstate: next, ...(next === 'false' ? { estateName: '' } : {}) }; setValues(updated); if (next === 'false') { setLocationSelection((current) => { const selected = { ...current }; delete selected.estate; return selected; }); setLocationLabels((current) => { const selected = { ...current }; delete selected.estate; return selected; }); } }} className={fieldClass}><option value="">Any estate type</option><option value="true">Gated estate</option><option value="false">Not gated</option></select><p className="text-[11px] font-medium">Choose from current location suggestions. Changing a broader location clears more specific choices.</p></div>
-      <Button className="mt-3 w-full" onClick={(event) => { if (apply(values)) event.currentTarget.closest('details')?.removeAttribute('open'); }}>Search location</Button></div></details>
+      <form role="search" aria-label={`Search ${entityLabel}`} onSubmit={submitSearch} className="catalogue-quick min-w-0 flex-1">
+        <label className="catalogue-quick-search flex items-center gap-2"><span aria-hidden="true" className="material-symbols-outlined text-lg">location_on</span><input type="search" aria-label={`Search ${entityLabel}`} value={values.search} onChange={(event) => set('search', event.target.value)} placeholder={`Search ${entityLabel === 'projects' ? 'Projects' : 'Properties'}...`} className="min-w-0 flex-1 bg-transparent text-sm font-bold text-on-surface outline-none placeholder:text-on-surface" /></label>
+      </form>
       <select aria-label={entityLabel === 'projects' ? 'Unit property type' : 'Property type'} value={values.propertyType} onChange={(event) => { const next = { ...values, propertyType: event.target.value }; setValues(next); apply(next); }} className={`${selectClass} catalogue-desktop-control`} disabled={!dictionary}>
         <option value="">{entityLabel === 'projects' ? 'Any unit type' : 'Any property type'}</option>
         {values.propertyType && !dictionaryPropertyTypes.some((option) => option.value === values.propertyType) ? <option value={values.propertyType}>Unavailable option: {values.propertyType}</option> : null}
@@ -374,6 +380,14 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
       <button type="button" className="catalogue-desktop-control text-xs font-bold underline" onClick={() => clear()}>Clear All</button>
     </div>
     <FilterDrawer open={moreOpen} title={`Filters (${activeCount})`} onClose={closeFilters} onClear={() => clear(false)} footer={<div className="flex gap-2"><Button className="flex-1" onClick={() => { if (apply(values)) setMoreOpen(false); }}>Show {entityLabel}</Button>{onSaveSearch ? <Button variant="secondary" onClick={() => { if (apply(values)) { setMoreOpen(false); onSaveSearch(); } }}>Save Search</Button> : null}</div>}>
+      <details className="filter-section" open>
+        <summary>Location</summary>
+        <div className="grid gap-4">
+          <LocationCascadeFields key={locationVersion} initialIds={{ state: values.state || undefined, lga: values.lga || undefined, area: values.area || undefined, estate: values.estateName || undefined }} includeEstate={values.gatedEstate === 'true' || Boolean(initialQuery?.get('estateName'))} onChange={(selection, labels) => { setLocationSelection(selection); setLocationLabels(labels); setValues((current) => ({ ...current, state: selection.state?.id ?? '', lga: selection.lga?.id ?? '', area: selection.area?.id ?? '', estateName: selection.estate?.id ?? '' })); }} />
+          <label className="space-y-1 text-xs font-bold text-secondary">Estate type<select aria-label="Gated estate filter" value={values.gatedEstate} onChange={(event) => { const next = event.target.value; const updated = { ...values, gatedEstate: next, ...(next === 'false' ? { estateName: '' } : {}) }; setValues(updated); if (next === 'false') { setLocationSelection((current) => { const selected = { ...current }; delete selected.estate; return selected; }); setLocationLabels((current) => { const selected = { ...current }; delete selected.estate; return selected; }); } }} className={fieldClass}><option value="">Any estate type</option><option value="true">Gated estate</option><option value="false">Not gated</option></select></label>
+          <p className="text-xs text-secondary">Choose from current location suggestions. Changing a broader location clears more specific choices.</p>
+        </div>
+      </details>
       <details className="filter-section" open>
         <summary>Keywords, reference &amp; travel</summary>
         <div className="grid gap-3"><label className="text-sm font-bold">Keywords<input value={values.search} onChange={(e) => set('search', e.target.value)} placeholder="e.g. penthouse terrace" className={fieldClass}/></label><label className="text-sm font-bold">Listing reference<input value={values.exactReference} onChange={(e) => set('exactReference', e.target.value)} placeholder="Exact public listing reference" className={fieldClass}/></label></div>
