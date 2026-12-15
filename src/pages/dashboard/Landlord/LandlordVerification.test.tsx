@@ -235,7 +235,7 @@ describe('landlord profile verification loading', () => {
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: 'Example Landlord' })).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText('Individual identity route'), 'nigerian');
+    await userEvent.selectOptions(screen.getByLabelText('Identity documents'), 'nigerian');
 
     expect(screen.getByLabelText('Evidence for nin')).toBeInTheDocument();
     expect(screen.queryByLabelText('Evidence for bvn')).not.toBeInTheDocument();
@@ -252,7 +252,8 @@ describe('landlord profile verification loading', () => {
     expect(screen.getByRole('option', { name: /nin slip · version 1/i })).toHaveValue('evidence-nin-1');
 
     await userEvent.selectOptions(screen.getByLabelText('Evidence for nin'), 'evidence-nin-1');
-    await userEvent.type(screen.getByLabelText('Identity country'), 'NG');
+    expect(screen.getByLabelText('Identity country')).toHaveValue('NG');
+    expect(screen.getByLabelText('Identity country')).toHaveAttribute('readonly');
     await userEvent.click(screen.getByRole('button', { name: 'Submit saved draft for verification' }));
     expect(screen.getByRole('alert')).toHaveTextContent(/evidence is required for each configured identity purpose/i);
     expect(screen.getByRole('alert')).toHaveTextContent(/bvn, additional government id, proof of address/i);
@@ -271,7 +272,7 @@ describe('landlord profile verification loading', () => {
     });
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Example Landlord' });
-    await userEvent.selectOptions(screen.getByLabelText('Individual identity route'), 'international');
+    await userEvent.selectOptions(screen.getByLabelText('Identity documents'), 'international');
     expect(screen.getAllByText(/accepted international identity document list has not been configured/i).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Submit saved draft for verification' })).toBeDisabled();
   });

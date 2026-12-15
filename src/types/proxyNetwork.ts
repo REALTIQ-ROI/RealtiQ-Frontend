@@ -100,11 +100,6 @@ export interface ProxyInspectionDetail {
   payoutAccount?: PayoutAccount | null; pricing?: ProxyPricing | null;
 }
 export interface PayoutAccount { _id?: string; user?: string; maskedAccountNumber: string; bankName: string; verifiedAccountName: string; verifiedAt: string }
-export interface PayoutAccountVerification {
-  bankName: string;
-  verifiedAccountName: string;
-  accountNumber?: string;
-}
 export interface ProxyInspectorReview { _id: string; inspectionRequest: string; buyer: string; inspector: string; rating: number; professionalism?: number; accuracy?: number; communication?: number; timeliness?: number; comment?: string; createdAt: string }
 export interface ProxyKycDocument {
   _id?: string;

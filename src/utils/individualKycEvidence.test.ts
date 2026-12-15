@@ -28,10 +28,10 @@ describe('individual buyer KYC evidence contract', () => {
   it('requires all backend contract purposes for the Nigerian route', () => {
     expect(identityRouteContractIssue(contract, 'nigerian')).toBeNull();
     expect(identityRouteContractIssue({ ...contract, individualRoutes: { ...contract.individualRoutes, nigerian: ['nin'] } }, 'nigerian'))
-      .toMatch(/bvn, nin, additional government id, proof of address/i);
+      .toMatch(/bvn, additional government id, proof of address/i);
   });
 
-  it('blocks international KYC when the accepted list is empty or its populated item schema is undocumented', () => {
+  it('blocks international KYC when the accepted list is missing or invalid', () => {
     expect(internationalIdentityUnavailable({ ...contract, acceptedInternationalIds: [] }))
       .toMatch(/accepted international identity document list has not been configured/i);
     expect(internationalIdentityUnavailable({ ...contract, acceptedInternationalIds: undefined as unknown as unknown[] }))
@@ -40,6 +40,14 @@ describe('individual buyer KYC evidence contract', () => {
       .toMatch(/country and document format is not defined/i);
     expect(identityRouteContractIssue({ ...contract, acceptedInternationalIds: [null] }, 'international'))
       .toMatch(/international KYC is unavailable/i);
+  });
+
+  it('allows the international route when the policy and accepted list are configured', () => {
+    const configured = { ...contract, acceptedInternationalIds: [{ country: 'GB', key: 'passport', label: 'Passport' }] };
+    expect(internationalIdentityUnavailable(configured)).toBeNull();
+    expect(identityRouteContractIssue(configured, 'international')).toBeNull();
+    expect(internationalIdentityUnavailable({ ...configured, policies: { acceptedIdentity: { state: 'unconfigured' } } }))
+      .toMatch(/has not been configured/i);
   });
 
   it('offers only available self evidence for the current profile and excludes replaced versions', () => {

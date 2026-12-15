@@ -199,17 +199,26 @@ describe('proxyNetworkService contracts', () => {
     vi.mocked(api.post).mockResolvedValue({
       data: {
         bankName: 'Guaranty Trust Bank',
-        verifiedAccountName: 'ADA AGENT',
+        accountName: 'ADA AGENT',
+        bankCode: '058',
+        maskedAccountNumber: '••••••6789',
       },
     });
 
-    const response = await proxyNetworkService.verifyPayoutAccount('0123456789', '058');
+    const response = await proxyNetworkService.verifyPayoutAccount('0123456789', '058', 'preview-challenge');
 
     expect(api.post).toHaveBeenCalledWith('/proxy-inspectors/payout-account/verify', {
       accountNumber: '0123456789',
       bankCode: '058',
-    });
-    expect(response.verifiedAccountName).toBe('ADA AGENT');
+    }, { headers: { 'X-Step-Up-Challenge': 'preview-challenge' } });
+    expect(response.accountName).toBe('ADA AGENT');
+  });
+
+  it('loads the inspection-partner bank directory without a fixed bank list', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { banks: [{ code: '011', name: 'First Bank of Nigeria' }] } });
+    const banks = await proxyNetworkService.getPayoutBanks();
+    expect(banks).toEqual([{ code: '011', name: 'First Bank of Nigeria' }]);
+    expect(api.get).toHaveBeenCalledWith('/proxy-inspectors/payout-account/banks', { signal: undefined, headers: { 'Cache-Control': 'no-store' } });
   });
 
   it('aligns repeated evidence fields and captions', async () => {

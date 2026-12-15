@@ -6,6 +6,14 @@ vi.mock('../lib/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi
 
 describe('Group 04 profile revenue contract', () => {
   beforeEach(() => vi.clearAllMocks());
+  it('loads Monnify banks and previews an account without creating setup', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { banks: [{ code: '011', name: 'First Bank' }] } } as never);
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { bankCode: '011', bankName: 'First Bank', accountName: 'Account Holder', maskedAccountNumber: '******6789' } } as never);
+    await revenueFoundationService.getPayoutBanks();
+    await revenueFoundationService.verifyPayoutAccount({ bankCode: '011', accountNumber: '0123456789' }, 'preview-challenge');
+    expect(api.get).toHaveBeenCalledWith('/profiles/current/payout-setup/banks', { headers: { 'Cache-Control': 'no-store' } });
+    expect(api.post).toHaveBeenCalledWith('/profiles/current/payout-setup/verify', { bankCode: '011', accountNumber: '0123456789' }, { headers: { 'X-Step-Up-Challenge': 'preview-challenge' } });
+  });
 
   it('requests an informational fee quote without a step-up header or a fabricated amount', async () => {
     const body = { feeCode: 'FP-06', mode: 'protected' as const, currency: 'NGN' as const, baseMinor: 12500000, payerRule: 'split' as const, buyerSharePercent: 40 };

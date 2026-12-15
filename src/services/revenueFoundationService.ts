@@ -1,4 +1,5 @@
 import api from '../lib/axios';
+import type { PayoutAccountPreview, PayoutBank } from '../types/payoutBank';
 import type { RevenueCurrency } from '../utils/moneyMinor';
 import type { RenewalAvailability } from './renewalAvailability';
 
@@ -263,6 +264,14 @@ export const revenueFoundationService = {
   },
   async getPayoutSetup(): Promise<PayoutSetupState> {
     const { data } = await api.get<PayoutSetupState>(`${profileBase}/payout-setup`, noStore);
+    return data;
+  },
+  async getPayoutBanks(): Promise<PayoutBank[]> {
+    const { data } = await api.get<{ banks: PayoutBank[] }>(`${profileBase}/payout-setup/banks`, noStore);
+    return data.banks;
+  },
+  async verifyPayoutAccount(body: { bankCode: string; accountNumber: string }, challengeId: string): Promise<PayoutAccountPreview> {
+    const { data } = await api.post<PayoutAccountPreview>(`${profileBase}/payout-setup/verify`, body, stepUp(challengeId));
     return data;
   },
   async getPayoutSetupHistory(params: { before?: string; limit?: number } = {}): Promise<{ events: Array<{ id: string; setupId: string; version: number; action: string; code: string | null; actorId: string; at: string }>; nextCursor: string | null }> {

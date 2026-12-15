@@ -1,9 +1,10 @@
 import type { AxiosRequestConfig } from 'axios';
 import api from '../lib/axios';
+import type { PayoutAccountPreview } from '../types/payoutBank';
 import type {
   AdminInspectorDetail, AdminInspectorFilters, AdminInspectorListResponse, DisputeResolution,
   InspectionListFilters, InspectorListResponse, KycSubmissionResponse, PaymentInitializationResponse,
-  PayoutAccount, PayoutAccountVerification, ProxyConversationResponse, ProxyEvidence, ProxyInspectionDetail,
+  PayoutAccount, ProxyConversationResponse, ProxyEvidence, ProxyInspectionDetail,
   ProxyInspectionDispute, ProxyInspectionReport, ProxyInspectionRequest, ProxyInspectorReview,
   ProxyPaymentVerificationResponse, ProxyRegistrationResponse, PublicInspectorFilters,
   PublicInspectorProfile, ReportSection, ReportRecommendation, RequestListResponse, RequestedService,
@@ -147,8 +148,11 @@ export const proxyNetworkService = {
   async getPayoutAccount(signal?: AbortSignal) {
     const { data } = await api.get<PayoutAccount | null>('/proxy-inspectors/payout-account', config(signal)); return data;
   },
-  async verifyPayoutAccount(accountNumber: string, bankCode: string) {
-    const { data } = await api.post<PayoutAccountVerification>('/proxy-inspectors/payout-account/verify', { accountNumber, bankCode }); return data;
+  async getPayoutBanks(signal?: AbortSignal) {
+    const { data } = await api.get<{ banks: Array<{ code: string; name: string }> }>('/proxy-inspectors/payout-account/banks', { ...config(signal), headers: { 'Cache-Control': 'no-store' } }); return data.banks;
+  },
+  async verifyPayoutAccount(accountNumber: string, bankCode: string, challengeId: string) {
+    const { data } = await api.post<PayoutAccountPreview>('/proxy-inspectors/payout-account/verify', { accountNumber, bankCode }, { headers: { 'X-Step-Up-Challenge': challengeId } }); return data;
   },
   async savePayoutAccount(accountNumber: string, bankCode: string) {
     const { data } = await api.put<PayoutAccount>('/proxy-inspectors/payout-account', { accountNumber, bankCode }); return data;

@@ -7,6 +7,14 @@ const mockedApi = vi.mocked(api);
 
 describe('escrowService', () => {
   beforeEach(() => { sessionStorage.clear(); });
+  it('loads provider banks and previews an account with a bound challenge', async () => {
+    mockedApi.get.mockResolvedValueOnce({ data: { banks: [{ code: '058', name: 'Guaranty Trust Bank' }] } });
+    mockedApi.post.mockResolvedValueOnce({ data: { bankCode: '058', bankName: 'Guaranty Trust Bank', accountName: 'Account Holder', maskedAccountNumber: '******6789' } });
+    await expect(escrowService.getPayoutBanks()).resolves.toEqual([{ code: '058', name: 'Guaranty Trust Bank' }]);
+    await escrowService.verifyPayoutAccount({ bankCode: '058', accountNumber: '0123456789' }, 'preview-challenge');
+    expect(mockedApi.get).toHaveBeenCalledWith('/escrow/payout-account/banks', { headers: { 'Cache-Control': 'no-store' } });
+    expect(mockedApi.post).toHaveBeenCalledWith('/escrow/payout-account/verify', { bankCode: '058', accountNumber: '0123456789' }, { headers: { 'X-Step-Up-Challenge': 'preview-challenge' } });
+  });
   it('sends default-rule and custom-rule create payloads unchanged', async () => {
     mockedApi.post.mockResolvedValue({ data: { _id: 'e1' } });
     await escrowService.create({ propertyId: 'p1', amount: 50_000_000 });
@@ -56,13 +64,13 @@ describe('escrowService', () => {
   it('persists only escrow checkout context when payment is initialized', async () => {
     mockedApi.post.mockResolvedValue({ data: { redirectUrl: 'https://pay.test', reference: 'ref1', paymentId: 'pay1', escrowId: 'e1' } });
     await escrowService.initializePayment('e1', 'challenge1', 'buyer-profile-1');
-    expect(mockedApi.post).toHaveBeenCalledWith('/payments/initialize', { escrowId: 'e1' }, { headers: { 'X-Step-Up-Challenge': 'challenge1' } });
+    expect(mockedApi.post).toHaveBeenCalledWith('/escrow/e1/initialize-payment', {}, { headers: { 'X-Step-Up-Challenge': 'challenge1' } });
     expect(escrowService.getPendingId('buyer-profile-1')).toBe('e1'); expect(escrowService.getPendingReference('buyer-profile-1')).toBe('ref1');
   });
   it('lists and gets role-authorized escrow resources', async () => {
     mockedApi.get.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: { _id: 'e1' } });
     await escrowService.list(); await escrowService.get('e1');
-    expect(mockedApi.get).toHaveBeenNthCalledWith(1, '/escrow'); expect(mockedApi.get).toHaveBeenNthCalledWith(2, '/escrow/e1');
+    expect(mockedApi.get).toHaveBeenNthCalledWith(1, '/escrow', { headers: { 'Cache-Control': 'no-store' } }); expect(mockedApi.get).toHaveBeenNthCalledWith(2, '/escrow/e1', { headers: { 'Cache-Control': 'no-store' } });
   });
   it('normalizes safe escrow projections that return id instead of _id', async () => {
     mockedApi.get.mockResolvedValueOnce({ data: [{ id: 'list-e1', amount: 100, status: 'locked' }] })
@@ -82,7 +90,7 @@ describe('escrowService', () => {
     await escrowService.saveRefundDetails('e1', { accountNumber: '0123456789', bankName: 'Bank', bankCode: '001' }, 'details-challenge');
     const result = await escrowService.processRefund('e1', 'refund-challenge');
     expect(mockedApi.post).toHaveBeenCalledWith('/escrow/e1/refund-chat/request-details', { message: 'Please send details' });
-    expect(mockedApi.get).toHaveBeenCalledWith('/escrow/e1/refund-chat');
+    expect(mockedApi.get).toHaveBeenCalledWith('/escrow/e1/refund-chat', { headers: { 'Cache-Control': 'no-store' } });
     expect(mockedApi.post).toHaveBeenCalledWith('/escrow/e1/refund-chat/messages', { message: 'Hello' });
     expect(mockedApi.post).toHaveBeenCalledWith('/escrow/e1/refund-account-details', { accountNumber: '0123456789', bankName: 'Bank', bankCode: '001' }, { headers: { 'X-Step-Up-Challenge': 'details-challenge' } });
     expect(mockedApi.post).toHaveBeenCalledWith('/admin/escrows/e1/process-refund', {}, { headers: { 'X-Step-Up-Challenge': 'refund-challenge' } }); expect(result.status).toBe(202);
@@ -93,8 +101,8 @@ describe('escrowService', () => {
     await escrowService.listAdminDisputes({ page: 2, limit: 20, status: 'open', search: 'lekki' });
     await escrowService.getAdminDispute('d1');
     const result = await escrowService.resolveAdminDispute('d1', { action: 'release_seller', reason: 'Milestones complete' }, 'decision-challenge');
-    expect(mockedApi.get).toHaveBeenCalledWith('/admin/escrow-disputes', { params: { page: 2, limit: 20, status: 'open', search: 'lekki' } });
-    expect(mockedApi.get).toHaveBeenCalledWith('/admin/escrow-disputes/d1');
+    expect(mockedApi.get).toHaveBeenCalledWith('/admin/escrow-disputes', { params: { page: 2, limit: 20, status: 'open', search: 'lekki' }, headers: { 'Cache-Control': 'no-store' } });
+    expect(mockedApi.get).toHaveBeenCalledWith('/admin/escrow-disputes/d1', { headers: { 'Cache-Control': 'no-store' } });
     expect(mockedApi.patch).toHaveBeenCalledWith('/admin/escrow-disputes/d1/resolve', { action: 'release_seller', reason: 'Milestones complete' }, { headers: { 'X-Step-Up-Challenge': 'decision-challenge' } });
     expect(result.status).toBe(202);
     expect(result.data).toEqual({ pending: true, reused: true, reconciliationRequired: true });
@@ -104,7 +112,7 @@ describe('escrowService', () => {
     mockedApi.put.mockResolvedValue({ data: { configured: true, maskedAccountNumber: '******6789' } });
     await escrowService.getPayoutAccount();
     await escrowService.savePayoutAccount({ accountNumber: '0123456789', bankCode: '058', bankName: 'GTBank' }, 'payout-challenge');
-    expect(mockedApi.get).toHaveBeenCalledWith('/escrow/payout-account');
+    expect(mockedApi.get).toHaveBeenCalledWith('/escrow/payout-account', { headers: { 'Cache-Control': 'no-store' } });
     expect(mockedApi.put).toHaveBeenCalledWith('/escrow/payout-account', { accountNumber: '0123456789', bankCode: '058', bankName: 'GTBank' }, { headers: { 'X-Step-Up-Challenge': 'payout-challenge' } });
   });
 });

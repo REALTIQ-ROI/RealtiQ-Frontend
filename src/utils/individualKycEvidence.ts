@@ -11,7 +11,10 @@ export const internationalIdentityUnavailable = (contract: ProfileEvidenceContra
     !Array.isArray(contract.acceptedInternationalIds) || !contract.acceptedInternationalIds.length) {
     return 'International KYC submission is unavailable because the accepted international identity document list has not been configured. Please contact support.';
   }
-  return 'International identity document choices are temporarily unavailable. Please try again later or contact support.';
+  if (contract.acceptedInternationalIds.some((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry))) {
+    return 'International KYC is unavailable because the country and document format is not defined. Please contact support.';
+  }
+  return null;
 };
 
 export const identityRouteContractIssue = (
@@ -24,7 +27,7 @@ export const identityRouteContractIssue = (
   const returnedPurposes = contract?.individualRoutes[route] ?? [];
   const missing = requiredPurposes[route].filter((purpose) => !returnedPurposes.includes(purpose));
   if (missing.length) {
-    return `The identity document list for this route is incomplete. Refresh the requirements or contact support before uploading documents.`;
+    return `The identity document list is missing ${missing.map((purpose) => purpose.replaceAll('_', ' ')).join(', ')}. Refresh the requirements or contact support before uploading documents.`;
   }
   return null;
 };

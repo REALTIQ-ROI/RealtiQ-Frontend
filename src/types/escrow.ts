@@ -230,7 +230,7 @@ export interface PayoutAccount {
 export interface PayoutAccountPayload {
   accountNumber: string;
   bankCode: string;
-  bankName: string;
+  bankName?: string;
 }
 
 export interface Escrow {

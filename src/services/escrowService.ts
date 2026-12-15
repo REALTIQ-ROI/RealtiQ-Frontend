@@ -1,4 +1,5 @@
 import api, { ApiRequestError } from '../lib/axios';
+import type { PayoutAccountPreview, PayoutBank } from '../types/payoutBank';
 import type {
   AdminEscrowDisputeDetail,
   CreateEscrowDisputePayload,
@@ -100,6 +101,12 @@ export const escrowService = {
   },
   async getPayoutAccount(): Promise<PayoutAccount> {
     return (await api.get<PayoutAccount>('/escrow/payout-account', { headers: { 'Cache-Control': 'no-store' } })).data;
+  },
+  async getPayoutBanks(): Promise<PayoutBank[]> {
+    return (await api.get<{ banks: PayoutBank[] }>('/escrow/payout-account/banks', { headers: { 'Cache-Control': 'no-store' } })).data.banks;
+  },
+  async verifyPayoutAccount(body: { bankCode: string; accountNumber: string }, challengeId: string): Promise<PayoutAccountPreview> {
+    return (await api.post<PayoutAccountPreview>('/escrow/payout-account/verify', body, { headers: { 'X-Step-Up-Challenge': challengeId } })).data;
   },
   async savePayoutAccount(payload: PayoutAccountPayload, challengeId: string): Promise<PayoutAccount> {
     return (await api.put<PayoutAccount>('/escrow/payout-account', payload, {
