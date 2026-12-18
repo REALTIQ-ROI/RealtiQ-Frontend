@@ -120,6 +120,7 @@ import AdminWallet from '../pages/dashboard/Admin/AdminWallet';
 import AdminEscrowDisputes from '../pages/dashboard/Admin/AdminEscrowDisputes';
 import AdminEscrowDisputeDetails from '../pages/dashboard/Admin/AdminEscrowDisputeDetails';
 import KycManagement from '../pages/dashboard/Admin/KycManagement';
+import IdentityChecks from '../pages/dashboard/Admin/IdentityChecks';
 import AdminDataProtectionExecution from '../pages/dashboard/Admin/AdminDataProtectionExecution';
 import DataRetentionSuggestions from '../pages/dashboard/Admin/DataRetentionSuggestions';
 import EscrowList from '../pages/dashboard/Escrow/EscrowList';
@@ -394,6 +395,7 @@ const AppRoutes = () => {
             <Route path="/dashboard/admin/owners/:id" element={adminPage('accounts.read', <LandlordDetails />)} />
             <Route path='/dashboard/admin/landlord-details/:id' element={adminPage('accounts.read', <LandlordDetails />)} />
             <Route path="/dashboard/admin/kyc" element={adminPage('verification.read', <KycManagement />)} />
+            <Route path="/dashboard/admin/identity-checks" element={<IdentityChecks />} />
             <Route path="/dashboard/admin/data-protection-execution" element={adminPage('privacy.read', <AdminDataProtectionExecution />)} />
             <Route path="/admin/data-protection-requests" element={adminPage('privacy.read', <AdminDataProtectionExecution />, true)} />
             <Route path="/admin/data-protection-requests/:id" element={adminPage('privacy.read', <AdminDataProtectionExecution />, true)} />

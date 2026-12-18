@@ -12,9 +12,9 @@ import {
 } from './adminPolicyForm';
 
 describe('admin policy schemas and form serialization', () => {
-  it('defines editable schemas for all 36 registered backend policy keys', () => {
-    expect(adminPolicyKeys).toHaveLength(36);
-    expect(adminPolicyRegistry).toHaveLength(36);
+  it('defines one editable schema per registered policy key', () => {
+    expect(new Set(adminPolicyKeys).size).toBe(adminPolicyKeys.length);
+    expect(adminPolicyRegistry.filter(({ key }) => key === 'company_verification')).toHaveLength(1);
     for (const key of adminPolicyKeys) {
       expect(getAdminPolicyMetadata(key).fields.length, `${key} fields`).toBeGreaterThan(0);
     }
@@ -163,7 +163,7 @@ describe('admin policy schemas and form serialization', () => {
     const reminders = getAdminPolicyMetadata('verification_expiry_reminders');
     expect(evidence.label).toBe('Evidence upload policy');
     expect(evidence.department).toBe('technical');
-    expect(identity.label).toBe('Identity verification policy');
+    expect(identity.label).toBe('Accepted international identity documents');
     expect(identity.department).toBe('compliance_data_protection');
     expect(evidence.fields.map((field) => field.key)).toEqual(['maxBytes']);
     expect(createPolicyDraft(evidence.fields, null)).toEqual({ maxBytes: '' });

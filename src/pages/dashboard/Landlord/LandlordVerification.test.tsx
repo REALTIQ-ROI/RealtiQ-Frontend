@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   stepUpVerify: vi.fn(),
   uploadEvidence: vi.fn(),
   toastSuccess: vi.fn(),
+  listIdentityChecks: vi.fn(),
+  submitIdentityCheck: vi.fn(),
 }));
 
 vi.mock('../../../services/profileService', () => ({ profileService: {
@@ -55,6 +57,10 @@ vi.mock('../../../services/verificationCaseService', () => ({ verificationCaseSe
 vi.mock('../../../services/stepUpService', () => ({ stepUpService: {
   start: mocks.stepUpStart,
   verify: mocks.stepUpVerify,
+} }));
+vi.mock('../../../services/identityCheckService', () => ({ identityCheckService: {
+  list: mocks.listIdentityChecks,
+  submit: mocks.submitIdentityCheck,
 } }));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: vi.fn(), info: vi.fn() } }));
 
@@ -135,6 +141,8 @@ describe('landlord profile verification loading', () => {
     mocks.stepUpVerify.mockResolvedValue(undefined);
     mocks.uploadEvidence.mockReset();
     mocks.toastSuccess.mockReset();
+    mocks.listIdentityChecks.mockResolvedValue([]);
+    mocks.submitIdentityCheck.mockReset();
   });
 
   it('keeps the page usable when one read request times out and retries that section independently', async () => {

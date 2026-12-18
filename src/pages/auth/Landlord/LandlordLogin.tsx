@@ -96,7 +96,7 @@ const OwnerLogin = () => {
             >
               <div className="max-w-md">
                 <span className="text-white/80 text-xs uppercase tracking-widest mb-4 block">
-                  REALTIQ · SELLER PORTAL
+                  REALTIQ · OWNER PORTAL
                 </span>
                 <h2
                   className="text-white text-4xl font-extrabold tracking-tight leading-none mb-6"
@@ -106,7 +106,7 @@ const OwnerLogin = () => {
                 </h2>
                 <div className="h-1 w-12 bg-white/40 mb-6" />
                 <p className="text-white/70 text-sm leading-relaxed">
-                  Access your Seller Portal to manage listings, portfolio activity, and property operations.
+                  Access your Owner Portal to manage listings, portfolio activity, and property operations.
                 </p>
               </div>
             </div>
@@ -120,7 +120,7 @@ const OwnerLogin = () => {
               >
                 Welcome back
               </h1>
-              <p className="text-secondary text-sm">Please enter your details to access your Seller Portal.</p>
+              <p className="text-secondary text-sm">Please enter your details to access your Owner Portal.</p>
             </div>
 
             {loginChallenge ? (

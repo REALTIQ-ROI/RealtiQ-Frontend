@@ -356,34 +356,32 @@ describe('AdminPolicies', () => {
   it('shows the current company schema and separately explains deferred expiry reminders', async () => {
     render(<AdminPolicies />);
     await waitFor(() => expect(mocks.getPolicy).toHaveBeenCalledTimes(adminPolicyRegistry.length));
-    const policyButtons = screen.getAllByRole('button', { name: /View and edit policy/ });
-    expect(policyButtons.filter((button) => button.closest('li')?.textContent?.includes('private_evidence'))).toHaveLength(1);
-    expect(policyButtons.filter((button) => button.closest('li')?.textContent?.includes('company_verification'))).toHaveLength(1);
-    expect(policyButtons.find((button) => button.closest('li')?.textContent?.includes('private_evidence'))?.closest('li')).toHaveTextContent('Department: technical');
-    expect(policyButtons.find((button) => button.closest('li')?.textContent?.includes('company_verification'))?.closest('li')).toHaveTextContent('Department: compliance_data_protection');
+    expect(screen.getAllByRole('heading', { name: 'Evidence upload policy' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { name: 'Accepted international identity documents' })).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Accepted international identity documents' }).closest('li')).toHaveTextContent('Compliance Data Protection');
 
     await openPolicy('private_evidence', 'Evidence upload policy');
     const evidenceEditor = screen.getByRole('region', { name: 'Evidence upload policy' });
-    expect(await within(evidenceEditor).findByText('No approved value is configured. No default values are supplied here.')).toBeInTheDocument();
+    expect(await within(evidenceEditor).findByText(/This setting has not been set up yet/)).toBeInTheDocument();
     expect(within(evidenceEditor).getByLabelText('Maximum file size (bytes)')).toHaveValue(null);
     expect(within(evidenceEditor).getAllByRole('spinbutton')).toHaveLength(1);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Back to policy index' }));
-    await openPolicy('company_verification', 'Identity verification policy');
-    const identityEditor = screen.getByRole('region', { name: 'Identity verification policy' });
-    expect(await within(identityEditor).findByText(/This policy is unconfigured/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
+    await openPolicy('company_verification', 'Accepted international identity documents');
+    const identityEditor = screen.getByRole('region', { name: 'Accepted international identity documents' });
+    expect(await within(identityEditor).findByText(/International identity document choices have not been set up yet/)).toBeInTheDocument();
     expect(within(identityEditor).queryByLabelText('Legal policy reference')).not.toBeInTheDocument();
     expect(within(identityEditor).queryByLabelText('Manual review sources item 1')).not.toBeInTheDocument();
     expect(within(identityEditor).queryByLabelText('Non-expiring evidence purposes item 1')).not.toBeInTheDocument();
     expect(within(identityEditor).queryByLabelText('Corporate buyer SCUML policy')).not.toBeInTheDocument();
     expect(within(identityEditor).queryByLabelText('Reminder interval (days)')).not.toBeInTheDocument();
-    await userEvent.click(within(identityEditor).getByLabelText('Add International ID definitions item'));
-    expect(within(identityEditor).getByLabelText('International ID definitions item 1 Country code')).toHaveValue('');
+    await userEvent.click(within(identityEditor).getByLabelText('Add Accepted documents item'));
+    expect(within(identityEditor).getByLabelText('Accepted documents item 1 Country code')).toHaveValue('');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Back to policy index' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
     await openPolicy('verification_expiry_reminders', 'Verification expiry reminders');
     const reminderEditor = screen.getByRole('region', { name: 'Verification expiry reminders' });
-    expect(await within(reminderEditor).findByText(/Expiry reminders are deferred/)).toBeInTheDocument();
+    expect(await within(reminderEditor).findByText(/Expiry reminders are not available/)).toBeInTheDocument();
     expect(within(reminderEditor).getByLabelText('Reminder lead time (days)')).toHaveValue(null);
   });
 
@@ -561,15 +559,31 @@ describe('AdminPolicies', () => {
       ? currentPolicy(key, 8, 'configured', value)
       : currentPolicy(key));
     render(<AdminPolicies />);
-    await openPolicy('company_verification', 'Identity verification policy');
-    const editor = screen.getByRole('region', { name: 'Identity verification policy' });
-    expect(await within(editor).findByLabelText('International ID definitions item 1 Country code')).toHaveValue('GB');
-    expect(within(editor).getByLabelText('International ID definitions item 1 Identifier key')).toHaveValue('residence_card');
-    expect(within(editor).getByLabelText('International ID definitions item 1 Label')).toHaveValue('Residence card');
+    await openPolicy('company_verification', 'Accepted international identity documents');
+    const editor = screen.getByRole('region', { name: 'Accepted international identity documents' });
+    expect(await within(editor).findByLabelText('Accepted documents item 1 Country code')).toHaveValue('GB');
+    expect(within(editor).getByLabelText('Accepted documents item 1 Identifier key')).toHaveValue('residence_card');
+    expect(within(editor).getByLabelText('Accepted documents item 1 Label')).toHaveValue('Residence card');
     expect(within(editor).queryByLabelText('Legal policy reference')).not.toBeInTheDocument();
     expect(within(editor).queryByLabelText('Manual review sources item 1')).not.toBeInTheDocument();
     expect(within(editor).queryByText('LEGACY-POLICY-REFERENCE')).not.toBeInTheDocument();
     expect(within(editor).queryByText('legacy-source')).not.toBeInTheDocument();
+  });
+
+  it('shows company verification read-only to Internal Audit and loads its history cursor', async () => {
+    mocks.useAuth.mockReturnValue({
+      user: { _id: 'audit-user', role: 'admin' }, activeProfile: { id: 'audit-profile' }, token: 'token',
+      adminAccess: { isExecutive: false, isInternalAudit: true, readOnly: true, staffDepartments: ['internal_audit'], effectiveDepartments: ['internal_audit'], capabilities: ['policies.read'] },
+    });
+    mocks.getHistory.mockImplementation(async (key: string, options?: { before?: string }) => key === 'company_verification' && !options?.before
+      ? { revisions: [], nextCursor: 'older-company-revision' } : { revisions: [], nextCursor: null });
+    render(<AdminPolicies />);
+    await openPolicy('company_verification', 'Accepted international identity documents');
+    const editor = screen.getByRole('region', { name: 'Accepted international identity documents' });
+    expect(within(editor).getByText('View only')).toBeInTheDocument();
+    expect(within(editor).queryByRole('button', { name: 'Submit policy change' })).not.toBeInTheDocument();
+    await userEvent.click(await within(editor).findByRole('button', { name: 'Load more history' }));
+    await waitFor(() => expect(mocks.getHistory).toHaveBeenCalledWith('company_verification', { limit: 25, before: 'older-company-revision' }, undefined));
   });
 
   it('submits an empty international ID list with the exact company policy revision body', async () => {
@@ -580,19 +594,33 @@ describe('AdminPolicies', () => {
       return { ok: true, value: await action.execute('company-policy-challenge', action.body) };
     });
     render(<AdminPolicies />);
-    await openPolicy('company_verification', 'Identity verification policy');
-    const editor = screen.getByRole('region', { name: 'Identity verification policy' });
-    await within(editor).findByRole('button', { name: 'Submit policy revision' });
+    await openPolicy('company_verification', 'Accepted international identity documents');
+    const editor = screen.getByRole('region', { name: 'Accepted international identity documents' });
+    await within(editor).findByRole('button', { name: 'Submit policy change' });
     await userEvent.type(within(editor).getByLabelText('Reason'), 'Keep international routes unavailable pending approval');
-    await userEvent.click(within(editor).getByRole('button', { name: 'Submit policy revision' }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Submit policy change' }));
 
     const expectedBody = { expectedRevision: 0, reason: 'Keep international routes unavailable pending approval', value: { internationalIds: [] } };
     await waitFor(() => expect(mocks.begin).toHaveBeenCalledWith(expect.objectContaining({
       method: 'POST', path: '/api/admin/policies/company_verification/revisions', body: expectedBody,
     })));
     await userEvent.click(screen.getByRole('button', { name: 'Complete mock step-up' }));
-    await waitFor(() => expect(mocks.prepareRevision).toHaveBeenCalledWith('company_verification', expectedBody, 'company-policy-challenge'));
-    expect(await within(editor).findByRole('status')).toHaveTextContent('The server reports its state as “approved”.');
+    await waitFor(() => expect(mocks.prepareRevision).toHaveBeenCalledWith('company_verification', expectedBody, 'company-policy-challenge', undefined));
+    expect(await within(editor).findByText(/Policy settings were submitted. Current status: approved/)).toBeInTheDocument();
+  });
+
+  it('keeps company verification edits for review after a stale revision', async () => {
+    mocks.prepareRevision.mockRejectedValue(new ApiRequestError('Policy version changed', { status: 409, code: 'CONFLICT_POLICY_VERSION' }));
+    render(<AdminPolicies />);
+    await openPolicy('company_verification', 'Accepted international identity documents');
+    const editor = screen.getByRole('region', { name: 'Accepted international identity documents' });
+    await userEvent.type(within(editor).getByLabelText('Reason'), 'Review the approved document list');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Submit policy change' }));
+    const action = mocks.begin.mock.calls[0][0];
+    await expect(action.execute('step-up', action.body)).rejects.toThrow('Policy version changed');
+    expect(await within(editor).findByRole('checkbox', { name: /I reviewed the latest policy settings and change history/ })).toBeInTheDocument();
+    expect(within(editor).getByLabelText('Reason')).toHaveValue('Review the approved document list');
+    expect(within(editor).getByRole('button', { name: 'Submit policy change' })).toBeDisabled();
   });
 
   it('binds the exact structured revision body to step-up and displays the server returned state', async () => {

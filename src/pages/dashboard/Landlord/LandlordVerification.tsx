@@ -6,6 +6,7 @@ import AdminLayout from '../../../components/layout/AdminLayout';
 import BuyerPortalLayout from '../../../components/layout/BuyerPortalLayout';
 import LandlordPortalLayout from '../../../components/layout/LandlordPortalLayout';
 import LandlordKycProgressTracker from '../../../components/verification/LandlordKycProgressTracker';
+import ElectronicIdentityChecks from '../../../components/verification/ElectronicIdentityChecks';
 import AuthorizedFilePreview from '../../../components/verification/AuthorizedFilePreview';
 import Button from '../../../components/ui/Button';
 import ErrorState from '../../../components/ui/ErrorState';
@@ -22,10 +23,12 @@ import { verificationCaseService, type ProfileEvidence, type ProfileEvidenceCont
 import { buildBoundEvidenceFormData, buildEvidenceStepUpBody, evidenceUploadFieldLimitMessage, formatEvidenceFileSize, formatEvidenceUploadError, isProfileEvidenceAvailable, isProfileEvidenceProcessing, profileEvidenceUploadLimitBytes, sha256File, validateEvidenceUpload, type BoundEvidenceMetadata } from '../../../utils/profileEvidenceUpload';
 import { buildLandlordKycProgress } from '../../../utils/landlordKycProgress';
 import { availableIndividualEvidence, identityRouteContractIssue, internationalIdentityUnavailable } from '../../../utils/individualKycEvidence';
+import { verificationSubmissionErrorMessage } from '../../../utils/verificationSubmissionErrors';
 import { latestProfileEvidence, mergeProfileEvidence, profileEvidenceFor } from '../../../utils/profileEvidenceVersions';
 import { declaredVerificationPersonPaths, validateVerificationPersonRoutes } from '../../../utils/verificationCaseSubmission';
 import { isUndescribedDeclaredPersonPath, onboardingDraftFieldDisplayValue, onboardingDraftFields, updateOnboardingDraftField } from '../../../utils/onboardingDraftFields';
 import { isStaffKycProfile, isSupportedApplicantKycProfile } from '../../../utils/supportedKycProfile';
+import type { IdentityCheck } from '../../../services/identityCheckService';
 
 const formatStatus = (value?: string) => value ? value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) : 'Not submitted';
 const evidenceStateLabel = (state: string) => ({ available: 'Available', deleted: 'Removed', deleting: 'Removal pending', privacy_deleting: 'Removal pending', rejected: 'Needs replacement', retry: 'Needs another check', processing: 'Being checked', failed: 'Could not be checked' }[state] ?? 'Status update');
@@ -74,6 +77,21 @@ const readErrorMessage = (raw: unknown, section: string) => {
   return raw instanceof Error ? raw.message : `Unable to load ${section.toLowerCase()}.`;
 };
 const isContactVerificationRequired = (code?: string) => code === 'AUTH_CONTACT_VERIFICATION_REQUIRED';
+const isOpenVerificationCase = (item: VerificationCase) => ['submitted', 'under_review'].includes(item.state);
+
+// The visible history is paginated. Check every page before allowing mutations.
+const hasOpenVerificationCase = async (first: Awaited<ReturnType<typeof verificationCaseService.listHolderCases>>, isCurrent: () => boolean): Promise<boolean> => {
+  let page = first;
+  const cursors = new Set<string>();
+  while (isCurrent()) {
+    if (page.cases.some(isOpenVerificationCase)) return true;
+    if (!page.nextCursor) return false;
+    if (cursors.has(page.nextCursor)) throw new Error('Verification history could not be confirmed. Refresh and try again.');
+    cursors.add(page.nextCursor);
+    page = await verificationCaseService.listHolderCases({ limit: 25, before: page.nextCursor });
+  }
+  throw new Error('Verification context changed.');
+};
 
 const LandlordVerification = () => {
   const { activeProfile, adminAccess, token, user } = useAuth();
@@ -90,10 +108,14 @@ const LandlordVerification = () => {
   const [evidence, setEvidence] = useState<ProfileEvidence[]>([]);
   const [evidenceCursor, setEvidenceCursor] = useState<string | null>(null);
   const [cases, setCases] = useState<VerificationCase[]>([]);
+  const [hasOpenCase, setHasOpenCase] = useState<boolean | null>(null);
   const [caseCursor, setCaseCursor] = useState<string | null>(null);
   const [selectedEvidence, setSelectedEvidence] = useState<ProfileEvidence | null>(null);
   const [selectedCase, setSelectedCase] = useState<VerificationCase | null>(null);
   const [history, setHistory] = useState<VerificationCaseHistoryPage | null>(null);
+  const [caseHistoryError, setCaseHistoryError] = useState<string | null>(null);
+  const caseDetailsRef = useRef<HTMLElement>(null);
+  const caseOpenRequest = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sectionLoading, setSectionLoading] = useState<VerificationSectionState<boolean>>({ draft: false, evidence: false, cases: false, contract: false });
@@ -113,8 +135,11 @@ const LandlordVerification = () => {
   const [evidenceToRemove, setEvidenceToRemove] = useState<ProfileEvidence | null>(null);
   const [personRoutes, setPersonRoutes] = useState<Record<string, { route: 'nigerian' | 'international' | ''; country: string }>>({});
   const [identityRoute, setIdentityRoute] = useState<'nigerian' | 'international' | ''>('');
+  const [identityStep, setIdentityStep] = useState(0);
+  const autoNigerianRoute = useRef(false);
   const [identityCountry, setIdentityCountry] = useState('');
   const [identityEvidence, setIdentityEvidence] = useState<Record<string, string>>({});
+  const [identityChecks, setIdentityChecks] = useState<IdentityCheck[]>([]);
   const [caseSubmissionError, setCaseSubmissionError] = useState<string | null>(null);
   const [caseSubmissionFieldErrors, setCaseSubmissionFieldErrors] = useState<ApiFieldError[]>([]);
   const [contactVerificationRequired, setContactVerificationRequired] = useState(false);
@@ -142,6 +167,9 @@ const LandlordVerification = () => {
   activeProfileRef.current = activeProfile;
 
   const clearSensitiveKycState = useCallback((message?: string) => {
+    caseOpenRequest.current += 1;
+    setHasOpenCase(null);
+    setCaseHistoryError(null);
     loadRequestRef.current += 1;
     sectionRequestRef.current = {
       draft: sectionRequestRef.current.draft + 1,
@@ -192,6 +220,7 @@ const LandlordVerification = () => {
     setIdentityRoute('');
     setIdentityCountry('');
     setIdentityEvidence({});
+    setIdentityChecks([]);
     setContactVerificationRequired(false);
     operationKeyRef.current = null;
     caseOperationKeyRef.current = null;
@@ -225,6 +254,9 @@ const LandlordVerification = () => {
 
   useEffect(() => {
     if (previousProfileScope.current !== profileScope) {
+      caseOpenRequest.current += 1;
+      setHasOpenCase(null);
+      setCaseHistoryError(null);
       loadRequestRef.current += 1;
       sectionRequestRef.current = {
         draft: sectionRequestRef.current.draft + 1,
@@ -342,6 +374,7 @@ const LandlordVerification = () => {
     };
 
     setLoading(true);
+    setHasOpenCase(null);
     setError(null);
     setSectionErrors({ draft: null, evidence: null, cases: null, contract: null });
     setSectionLoading({ draft: true, evidence: true, cases: true, contract: true });
@@ -410,12 +443,14 @@ const LandlordVerification = () => {
       .finally(() => markSectionLoading('evidence', false));
 
     const casesRequest = verificationCaseService.listHolderCases({ limit: 25 })
-      .then((page) => {
+      .then(async (page) => {
         if (!isSectionRequestCurrent('cases')) return;
         setCases(page.cases);
         setCaseCursor(page.nextCursor);
         setLoadedProfileId(requestedProfileId);
         setSectionError('cases', null);
+        const open = await hasOpenVerificationCase(page, () => isSectionRequestCurrent('cases'));
+        if (isSectionRequestCurrent('cases')) setHasOpenCase(open);
       })
       .catch((raw: unknown) => {
         if (isCurrentRequest()) handleKycAuthorizationError(raw, 'cases');
@@ -444,6 +479,7 @@ const LandlordVerification = () => {
     const generation = ++sectionRequestRef.current[section];
     const isCurrentRequest = () => requestId === loadRequestRef.current && currentProfileIdRef.current === requestedProfileId && sectionRequestRef.current[section] === generation;
     setSectionLoading((current) => ({ ...current, [section]: true }));
+    if (section === 'cases') setHasOpenCase(null);
     setSectionErrors((current) => ({ ...current, [section]: null }));
     try {
       if (section === 'draft') {
@@ -464,6 +500,8 @@ const LandlordVerification = () => {
         const page = await verificationCaseService.listHolderCases({ limit: 25 });
         if (!isCurrentRequest()) return;
         setCases(page.cases); setCaseCursor(page.nextCursor);
+        const open = await hasOpenVerificationCase(page, isCurrentRequest);
+        if (isCurrentRequest()) setHasOpenCase(open);
       } else {
         const evidenceContract = await verificationCaseService.getEvidenceContract();
         if (!isCurrentRequest()) return;
@@ -574,25 +612,48 @@ const LandlordVerification = () => {
 
   const openCase = async (item: VerificationCase) => {
     const requestedProfileId = profileId;
+    const request = ++caseOpenRequest.current;
+    const isCurrent = () => currentProfileIdRef.current === requestedProfileId && caseOpenRequest.current === request;
     setBusy(true);
+    setSelectedCase(null);
+    setHistory(null);
+    setCaseHistoryError(null);
     try {
-      const [detail, events] = await Promise.all([
-        verificationCaseService.getHolderCase(item.id),
-        verificationCaseService.holderHistory(item.id),
-      ]);
-      if (currentProfileIdRef.current !== requestedProfileId) return;
+      const detail = await verificationCaseService.getHolderCase(item.id);
+      if (!isCurrent()) return;
       setSelectedCase(detail);
-      setHistory(events);
+      try {
+        const events = await verificationCaseService.holderHistory(item.id);
+        if (isCurrent()) setHistory(events);
+      } catch (raw) {
+        if (isCurrent()) {
+          if (raw instanceof ApiRequestError && (raw.status === 401 || raw.status === 403)) handleKycAuthorizationError(raw, 'cases', 'Verification request history');
+          else setCaseHistoryError(readErrorMessage(raw, 'Verification request history'));
+        }
+      }
     } catch (raw) {
-      if (currentProfileIdRef.current === requestedProfileId) {
+      if (isCurrent()) {
         if (raw instanceof ApiRequestError && (raw.status === 401 || raw.status === 403)) handleKycAuthorizationError(raw, 'cases', 'Verification case details');
-        else setError(readErrorMessage(raw, 'Verification case details'));
+        else {
+          const message = readErrorMessage(raw, 'Verification case details');
+          setError(message);
+          toast.error(message);
+        }
       }
     }
-    finally { if (currentProfileIdRef.current === requestedProfileId) setBusy(false); }
+    finally { if (isCurrent()) setBusy(false); }
   };
 
+  useEffect(() => {
+    if (selectedCase) {
+      caseDetailsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      caseDetailsRef.current?.focus({ preventScroll: true });
+    }
+  }, [selectedCase]);
+
   const beginEvidenceAction = async (item: ProfileEvidence, action: 'retry' | 'delete') => {
+    if (kycProgress.approved) return;
+    if (action === 'delete' && hasOpenCase !== false) return;
     if (action === 'retry' && item.state !== 'retry') return;
     if (action === 'delete' && ['deleting', 'privacy_deleting', 'deleted'].includes(item.state)) return;
     const body = { expectedVersion: item.version };
@@ -635,6 +696,11 @@ const LandlordVerification = () => {
   };
 
   const completeEvidenceAction = async (code: string) => {
+    if (pendingEvidenceAction?.action === 'delete' && hasOpenCase !== false) {
+      evidenceStepUp.cancel(); setPendingEvidenceAction(null);
+      toast.error('Documents cannot be removed while a verification request is awaiting or under review.');
+      return false;
+    }
     const requestedProfileId = profileId;
     const result = await evidenceStepUp.complete(code);
     if (!result.ok) {
@@ -715,6 +781,7 @@ const LandlordVerification = () => {
   };
 
   const completeEvidenceUpload = async (code: string): Promise<boolean> => {
+    if (kycProgress.approved) return false;
     const pending = pendingUpload;
     if (!pending || uploadBusy) return false;
     if (Date.parse(pending.challenge.expiresAt) <= Date.now()) { setPendingUpload(null); setUploadError('The evidence security challenge expired. Start a new challenge with the selected file.'); return false; }
@@ -833,6 +900,8 @@ const LandlordVerification = () => {
   };
 
   const openUploadDialog = (purpose = '') => {
+    if (kycProgress.approved) return;
+    if (purpose && hasOpenCase !== false) return;
     setUploadFromRequirement(Boolean(purpose));
     setUploadPurpose(purpose);
     setUploadSubject(purpose ? 'self' : '');
@@ -881,6 +950,27 @@ const LandlordVerification = () => {
     !parsedDraftValues.values || JSON.stringify(parsedDraftValues.values) !== JSON.stringify(onboardingDraft.values)
   ));
   const profileDetailsReady = Boolean(onboardingDraft && !draftValuesDirty && !missingDraftFields.length && !draftSavePending);
+  const residenceValue = onboardingDraft?.values.countryOfResidence;
+  const isNigerianResidence = typeof residenceValue === 'string' && ['nigeria', 'ng'].includes(residenceValue.trim().toLowerCase());
+  const supportsNigerianRoute = Boolean(contract?.individualRoutes.nigerian);
+  useEffect(() => {
+    if (!profileDetailsReady || onboardingDraft?.structure !== 'individual') return;
+    if (isNigerianResidence && supportsNigerianRoute) {
+      if (identityRoute !== 'nigerian') {
+        setIdentityRoute('nigerian');
+        setIdentityStep(0);
+        setIdentityEvidence({});
+      }
+      setIdentityCountry('NG');
+      autoNigerianRoute.current = true;
+    } else if (autoNigerianRoute.current) {
+      autoNigerianRoute.current = false;
+      setIdentityRoute('');
+      setIdentityCountry('');
+      setIdentityStep(0);
+      setIdentityEvidence({});
+    }
+  }, [profileScope, profileDetailsReady, onboardingDraft?.structure, isNigerianResidence, supportsNigerianRoute, identityRoute]);
   const latestUploadEvidence = useMemo(
     () => profileId && uploadPurpose && uploadSubject ? latestProfileEvidence(evidence, profileId, uploadPurpose, uploadSubject) : null,
     [evidence, profileId, uploadPurpose, uploadSubject],
@@ -946,6 +1036,7 @@ const LandlordVerification = () => {
   };
 
   const beginDraftSave = async () => {
+    if (kycProgress.approved) return;
     if (!profileId || !onboardingDraft || draftSavePending) return;
     if (draftConflict && !draftConflictReviewed) {
       setDraftSaveError('Review the latest saved draft before saving your edits.');
@@ -989,6 +1080,8 @@ const LandlordVerification = () => {
   };
 
   const beginCaseSubmission = async () => {
+    if (kycProgress.approved) return;
+    if (hasOpenCase !== false) return;
     if (!profileId || !onboardingDraft || !contract || busy || createCaseStepUp.busy || createCaseStepUp.challenge) return;
     setCaseSubmissionFieldErrors([]);
     if (internationalSubmissionError) { setCaseSubmissionError(internationalSubmissionError); return; }
@@ -1032,11 +1125,19 @@ const LandlordVerification = () => {
     if (isIndividual && !requiredIdentityPurposes.length) { setCaseSubmissionError('The identity evidence requirements are unavailable. Refresh the requirements before submitting.'); return; }
     if (isIndividual && !/^[A-Z]{2}$/.test(identityCountry.trim().toUpperCase())) { setCaseSubmissionError('Enter the two-letter country abbreviation, for example NG.'); return; }
     if (isIndividual && identityRoute === 'nigerian' && identityCountry.trim().toUpperCase() !== 'NG') { setCaseSubmissionError('For Nigerian identity documents, enter NG as the country abbreviation.'); return; }
-    const identityItems = requiredIdentityPurposes.map((purpose) => ({ purpose, evidenceId: identityEvidence[purpose] ?? '' }));
-    const missingIdentityPurposes = identityItems.filter((item) => !availableIndividualEvidence(evidence, profileId, item.purpose).some((record) => record.id === item.evidenceId));
+    const identityItems: NonNullable<VerificationCaseSubmission['identityEvidence']> = requiredIdentityPurposes.map((purpose) => {
+      if (identityRoute === 'nigerian' && (purpose === 'bvn' || purpose === 'nin')) {
+        const check = identityChecks.find((item) => item.kind === purpose && item.state === 'verified');
+        if (check) return { purpose, verificationId: check.id };
+      }
+      return { purpose, evidenceId: identityEvidence[purpose] ?? '' };
+    });
+    const missingIdentityPurposes = identityItems.filter((item) => 'verificationId' in item
+      ? !identityChecks.some((check) => check.id === item.verificationId && check.state === 'verified')
+      : !availableIndividualEvidence(evidence, profileId, item.purpose).some((record) => record.id === item.evidenceId));
     if (missingIdentityPurposes.length) {
       const missingLabels = missingIdentityPurposes.map((item) => item.purpose.replaceAll('_', ' ')).join(', ');
-      setCaseSubmissionError(`Upload each required identity document before submitting: ${missingLabels}.`);
+      setCaseSubmissionError(`Complete each required identity check or upload the matching document before submitting: ${missingLabels}.`);
       return;
     }
 
@@ -1066,6 +1167,12 @@ const LandlordVerification = () => {
   };
 
   const completeCaseSubmission = async (code: string): Promise<boolean> => {
+    if (kycProgress.approved) return false;
+    if (hasOpenCase !== false) {
+      createCaseStepUp.cancel();
+      setCaseSubmissionError('A verification request is already open or its status could not be confirmed. Refresh cases before submitting.');
+      return false;
+    }
     const requestedProfileId = profileId;
     if (draftSavePending || draftValuesDirty || !onboardingDraft || draftConflict && !draftConflictReviewed) {
       cancelCreateCaseStepUp();
@@ -1077,9 +1184,7 @@ const LandlordVerification = () => {
       if (handleKycMutationGate(result.code)) return false;
       setCaseSubmissionFieldErrors(result.fieldErrors ?? []);
       if (!stepUpCodeCanRetryWithSameChallenge(result.code)) {
-        setCaseSubmissionError(result.code === 'FEATURE_IDENTITY_DOCUMENTS_UNCONFIGURED'
-          ? 'International identity checks are unavailable because the accepted document list has not been added yet. Please contact support.'
-          : result.error ?? 'The verification submission could not be confirmed. Review the latest case and draft status before retrying.');
+        setCaseSubmissionError(verificationSubmissionErrorMessage(result.code, result.error));
         if (currentProfileIdRef.current === requestedProfileId) {
           if (result.code === 'CONFLICT_ONBOARDING_VERSION' && requestedProfileId) {
             await refreshDraftAfterConflict(requestedProfileId, 'The onboarding draft changed before submission. Review the latest saved version; the case was not submitted against a stale draft.');
@@ -1092,6 +1197,7 @@ const LandlordVerification = () => {
     if (currentProfileIdRef.current !== requestedProfileId) return false;
     caseOperationKeyRef.current = null;
     setCaseSubmissionError(null); setCaseSubmissionFieldErrors([]);
+    setHasOpenCase(true);
     setCases((current) => [result.value, ...current.filter((item) => item.id !== result.value.id)]);
     toast.success('Verification case submitted. Its status remains pending until an authorized reviewer decides it.');
     await load();
@@ -1133,6 +1239,21 @@ const LandlordVerification = () => {
     return <BuyerPortalLayout pageTitle="KYC & Verification" pageSubtitle="KYC applies to the selected profile type." pageEyebrow={`${formatStatus(profile.kind)} · ${formatStatus(profile.structure)}`}>{unsupportedContent}</BuyerPortalLayout>;
   }
 
+  const ownerNigerianSteps = selectedProfileKind === 'owner' && identityRoute === 'nigerian';
+  const nigerianPurposes = ['bvn', 'nin', 'additional_government_id', 'proof_of_address'].filter((purpose) => contract?.individualRoutes.nigerian?.includes(purpose));
+  const currentIdentityPurpose = nigerianPurposes[identityStep];
+  const identityStepComplete = (purpose: string) => Boolean(
+    ((purpose === 'bvn' || purpose === 'nin') && identityChecks.some((check) => check.kind === purpose && check.state === 'verified')) ||
+    availableIndividualEvidence(evidence, profileId ?? '', purpose).some((item) => item.id === identityEvidence[purpose])
+  );
+  const individualProfile = onboardingDraft?.structure === 'individual';
+  const requiredIdentityPurposes = identityRoute ? contract?.individualRoutes[identityRoute] ?? [] : [];
+  const missingIdentityPurposes = requiredIdentityPurposes.filter((purpose) => !identityStepComplete(purpose));
+  const identityReadyForReview = !individualProfile || Boolean(
+    identityRoute && !internationalSubmissionError && requiredIdentityPurposes.length &&
+    /^[A-Z]{2}$/.test(identityCountry.trim()) && (identityRoute !== 'nigerian' || identityCountry === 'NG') &&
+    !missingIdentityPurposes.length && !sectionLoading.evidence && !sectionErrors.evidence
+  );
   const pageContent = (
       <main className="mx-auto max-w-6xl space-y-8 p-6 sm:p-8 lg:p-12">
         <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -1155,7 +1276,8 @@ const LandlordVerification = () => {
           <LandlordKycProgressTracker progress={kycProgress} />
           {sectionLoading.draft || sectionLoading.evidence || sectionLoading.cases || sectionErrors.draft || sectionErrors.evidence || sectionErrors.cases ? <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Some KYC data is still loading or unavailable. The progress tracker may be incomplete until you retry the affected section.</p> : null}
         </> : null}
-        {profileDataCurrent ? <section aria-label="Prepare KYC application" className="rounded-2xl border border-outline-variant/10 bg-white p-4 sm:p-6">
+        {profileDataCurrent && profile && kycProgress.approved ? <section role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950"><h2 className="text-lg font-bold">KYC approved</h2><p className="mt-1 text-sm">Your selected profile is verified. No further application is needed at this time.</p>{profile.verification?.reviewedAt ? <p className="mt-2 text-sm">Reviewed {formatDate(profile.verification.reviewedAt)}</p> : null}</section> : null}
+        {profileDataCurrent && profile && !kycProgress.approved ? <section aria-label="Prepare KYC application" className="rounded-2xl border border-outline-variant/10 bg-white p-4 sm:p-6">
             <div id="kyc-case-submission" className="mt-5 scroll-mt-6 rounded-lg border border-outline-variant/10 bg-surface-container-low p-4">
               <h2 className="text-xl font-extrabold">Prepare your KYC application</h2>
               <p className="mt-1 text-sm text-secondary">Start with your profile details and save your draft. Then choose the right document set, upload each required document here, and send everything for review.</p>
@@ -1206,18 +1328,34 @@ const LandlordVerification = () => {
                   {draftSavePending ? 'Saving draft…' : 'Save draft'}
                 </Button>
               </div> : null}
-              <div className="mt-6 border-t border-outline-variant/20 pt-4"><h3 className="font-bold">2. Add your identity documents</h3><p className="mt-1 text-sm text-secondary">Choose the right document set. Each required document has its own upload button and is selected here after upload when available.</p>{!profileDetailsReady ? <p role="status" className="mt-2 text-sm font-semibold text-amber-900">Complete and save your profile details above to continue.</p> : null}</div>
+              <div className="mt-6 border-t border-outline-variant/20 pt-4"><h3 className="font-bold">2. Add your identity details</h3><p className="mt-1 text-sm text-secondary">Choose your document set. Nigerian applicants can check their own BVN and NIN electronically or provide a document for review. Other required documents are uploaded below.</p>{!profileDetailsReady ? <p role="status" className="mt-2 text-sm font-semibold text-amber-900">Complete and save your profile details above to continue.</p> : null}</div>
+              {hasOpenCase !== false ? <p role="status" className="mt-3 rounded-lg bg-surface-container-low p-3 text-sm text-secondary">{hasOpenCase ? 'Your identity details are read-only while your verification request is awaiting or under review.' : 'Identity editing is available after we confirm your current verification status.'}</p> : null}
+              <fieldset aria-label="Identity details" disabled={hasOpenCase !== false || protectedCaseSubmissionLocked} className="m-0 min-w-0 border-0 p-0">
+              {hasOpenCase === false && onboardingDraft?.structure === 'individual' && profileDetailsReady && selectedProfileKind !== 'owner' ? <div className="mt-4"><ElectronicIdentityChecks profileScope={profileScope} onChange={setIdentityChecks} /></div> : null}
               {declaredPersonPaths.map((path) => <div key={path} className="mt-3 grid gap-3 rounded-lg bg-white p-3 sm:grid-cols-2">
                 <p className="text-sm font-semibold sm:col-span-2">Person {declaredPersonPaths.indexOf(path) + 1}</p>
                 <label className="text-xs font-bold">Document set<select disabled={protectedCaseSubmissionLocked} className="mt-1 w-full rounded-lg border border-outline-variant/20 p-2 text-sm font-normal" value={personRoutes[path]?.route ?? ''} onChange={(event) => setPersonRoutes((current) => ({ ...current, [path]: { route: event.target.value as 'nigerian' | 'international' | '', country: current[path]?.country ?? '' } }))}><option value="">Choose a document set</option><option value="nigerian">Nigerian documents</option><option value="international">International documents</option></select></label>
                 <label className="text-xs font-bold">Country (2-letter code)<input disabled={protectedCaseSubmissionLocked} className="mt-1 w-full rounded-lg border border-outline-variant/20 p-2 text-sm font-normal uppercase" maxLength={2} value={personRoutes[path]?.country ?? ''} onChange={(event) => setPersonRoutes((current) => ({ ...current, [path]: { route: current[path]?.route ?? '', country: event.target.value.toUpperCase() } }))} placeholder="For Nigeria, enter NG" /></label>
               </div>)}
               {onboardingDraft?.structure === 'individual' ? <div className="mt-3 grid gap-3 rounded-lg bg-white p-3 sm:grid-cols-2">
-                <label className="text-xs font-bold">Identity documents<select disabled={protectedCaseSubmissionLocked || !profileDetailsReady} className="mt-1 w-full rounded-lg border border-outline-variant/20 p-2 text-sm font-normal" value={identityRoute} onChange={(event) => { const next = event.target.value as 'nigerian' | 'international' | ''; setIdentityRoute(next); if (next === 'nigerian') setIdentityCountry('NG'); else if (identityRoute === 'nigerian') setIdentityCountry(''); setIdentityEvidence({}); }}><option value="">Choose a document set</option>{(['nigerian', 'international'] as const).filter((route) => Object.prototype.hasOwnProperty.call(contract?.individualRoutes ?? {}, route)).map((route) => <option key={route} value={route}>{route === 'nigerian' ? 'Nigerian documents' : 'International documents'}</option>)}</select></label>
+                <label className="text-xs font-bold">Identity documents<select disabled={protectedCaseSubmissionLocked || !profileDetailsReady || (isNigerianResidence && supportsNigerianRoute)} className="mt-1 w-full rounded-lg border border-outline-variant/20 p-2 text-sm font-normal disabled:bg-surface-container-low" value={identityRoute} onChange={(event) => { const next = event.target.value as 'nigerian' | 'international' | ''; setIdentityRoute(next); setIdentityStep(0); if (next === 'nigerian') setIdentityCountry('NG'); else if (identityRoute === 'nigerian') setIdentityCountry(''); setIdentityEvidence({}); }}><option value="">Choose a document set</option>{(['nigerian', 'international'] as const).filter((route) => Object.prototype.hasOwnProperty.call(contract?.individualRoutes ?? {}, route)).map((route) => <option key={route} value={route}>{route === 'nigerian' ? 'Nigerian documents' : 'International documents'}</option>)}</select>{isNigerianResidence && supportsNigerianRoute ? <span className="mt-1 block font-normal text-secondary">Selected from your saved country of residence.</span> : null}</label>
                 <label className="text-xs font-bold">Identity country<input disabled={protectedCaseSubmissionLocked || !profileDetailsReady} readOnly={identityRoute === 'nigerian'} className="mt-1 w-full rounded-lg border border-outline-variant/20 p-2 text-sm font-normal uppercase read-only:bg-surface-container-low" maxLength={2} value={identityCountry} onChange={(event) => setIdentityCountry(event.target.value.toUpperCase())} placeholder="Enter country code" /></label>
-                {(identityRoute ? contract?.individualRoutes[identityRoute] ?? [] : []).map((purpose) => {
+                {ownerNigerianSteps && nigerianPurposes.length === 4 ? <div className="sm:col-span-2">
+                  <p className="text-sm font-semibold">Step {identityStep + 1} of 4 · {evidencePurposeLabel(currentIdentityPurpose)}</p>
+                  <p className="mt-1 text-xs text-secondary">Complete all four requirements before submitting for review.</p>
+                  <ol className="mt-3 grid gap-2 sm:grid-cols-4" aria-label="Nigerian identity requirements">{nigerianPurposes.map((purpose, index) => <li key={purpose}>
+                    <button type="button" aria-current={index === identityStep ? 'step' : undefined} disabled={protectedCaseSubmissionLocked || nigerianPurposes.slice(0, index).some((previous) => !identityStepComplete(previous))} onClick={() => setIdentityStep(index)} className={`w-full rounded-lg border p-2 text-left text-xs disabled:opacity-60 ${index === identityStep ? 'border-primary bg-primary/5 font-semibold' : 'border-outline-variant/20'}`}>
+                      {index + 1}. {evidencePurposeLabel(purpose)} · {identityStepComplete(purpose) ? 'Added' : 'Required'}
+                    </button>
+                  </li>)}</ol>
+                </div> : null}
+                {hasOpenCase === false && ownerNigerianSteps && nigerianPurposes.length === 4 && profileDetailsReady && (currentIdentityPurpose === 'bvn' || currentIdentityPurpose === 'nin') && !identityChecks.some((check) => check.kind === currentIdentityPurpose && check.state === 'verified') ? <div className="sm:col-span-2"><ElectronicIdentityChecks key={`${profileScope}:${currentIdentityPurpose}`} profileScope={profileScope} onChange={setIdentityChecks} fixedKind={currentIdentityPurpose} /></div> : null}
+                {(identityRoute ? ownerNigerianSteps ? nigerianPurposes.length === 4 ? [currentIdentityPurpose] : [] : contract?.individualRoutes[identityRoute] ?? [] : []).map((purpose) => {
+                  const verifiedCheck = identityRoute === 'nigerian' && (purpose === 'bvn' || purpose === 'nin') ? identityChecks.find((item) => item.kind === purpose && item.state === 'verified') : undefined;
                   const latestPurposeEvidence = profileId ? latestProfileEvidence(evidence, profileId, purpose, 'self') : null;
                   const availablePurposeEvidence = availableIndividualEvidence(evidence, profileId ?? '', purpose);
+
+                  if (verifiedCheck) return <div key={purpose} className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm"><p className="font-semibold">{purpose.toUpperCase()} check passed {verifiedCheck.simulated ? '· Test result' : ''}</p><p className="mt-1">This check will be included when you submit for review.</p></div>;
 
                   if (availablePurposeEvidence.length) {
                     return <label key={purpose} className="text-xs font-bold">Document for {formatDraftFieldName(purpose)}<select disabled={protectedCaseSubmissionLocked} className="mt-1 w-full rounded-lg border border-outline-variant/20 p-2 text-sm font-normal" value={identityEvidence[purpose] ?? ''} onChange={(event) => setIdentityEvidence((current) => ({ ...current, [purpose]: event.target.value }))}><option value="">Choose an available document</option>{availablePurposeEvidence.map((item) => <option key={item.id} value={item.id}>{formatStatus(item.documentKind)} · Added {formatDate(item.createdAt)}</option>)}</select></label>;
@@ -1244,16 +1382,23 @@ const LandlordVerification = () => {
                     {latestState ? <div className="mt-2 flex flex-wrap items-center gap-3"><a className="font-semibold underline" href="#kyc-case-list">View evidence status</a>{!['validating', 'activation_pending', 'deleting', 'privacy_deleting'].includes(latestState) ? <Button type="button" variant="secondary" disabled={!profileDetailsReady} onClick={() => openUploadDialog(purpose)}>Upload a new version</Button> : null}</div> : null}
                   </div>;
                 })}
+                {ownerNigerianSteps && nigerianPurposes.length === 4 ? <div className="flex flex-wrap justify-between gap-2 sm:col-span-2">
+                  <Button type="button" variant="secondary" disabled={identityStep === 0 || protectedCaseSubmissionLocked} onClick={() => setIdentityStep((step) => Math.max(0, step - 1))}>Previous step</Button>
+                  {identityStep < 3 ? <Button type="button" disabled={protectedCaseSubmissionLocked || !identityStepComplete(currentIdentityPurpose)} onClick={() => setIdentityStep((step) => Math.min(3, step + 1))}>Next step</Button> : <p className="self-center text-xs text-secondary">Complete this step, then submit for review below.</p>}
+                </div> : null}
               </div> : null}
+              </fieldset>
               {internationalSubmissionError ? <p role="status" className="mt-3 text-sm text-amber-900">{internationalSubmissionError}</p> : null}
               {caseSubmissionFieldErrors.length ? <ul role="alert" className="mt-3 list-disc pl-5 text-sm text-error">{caseSubmissionFieldErrors.map((item, index) => <li key={`${item.path ?? 'field'}-${index}`}>{item.path ? `${formatDraftFieldName(item.path)}: ` : ''}{item.msg ?? 'Check this value.'}</li>)}</ul> : null}
               {caseSubmissionError || createCaseStepUp.error ? <p role="alert" className="mt-3 text-sm text-error">{caseSubmissionError ?? createCaseStepUp.error}</p> : null}
               <div className="mt-5 border-t border-outline-variant/20 pt-4"><h3 className="font-bold">3. Submit for review</h3><p className="mt-1 text-sm text-secondary">Your saved profile and selected documents are sent for a separate KYC decision.</p>
+              {hasOpenCase !== false ? <p role="status" className="mt-2 text-sm text-secondary">{hasOpenCase ? "Your verification request is awaiting or under review. You can submit again when the review is finished." : "Checking whether a verification request is already open. Refresh verification cases if this cannot be confirmed."}</p> : null}
               {draftValuesDirty ? <p role="status" className="mt-2 text-sm text-amber-900">Save the changes above before submitting.</p> : null}
-              <Button type="button" className="mt-3" disabled={Boolean(internationalSubmissionError) || !onboardingDraft || busy || draftValuesDirty || missingDraftFields.length > 0 || draftSavePending || Boolean(draftConflict && !draftConflictReviewed) || createCaseStepUp.busy || Boolean(createCaseStepUp.challenge)} onClick={() => void beginCaseSubmission()}>{createCaseStepUp.busy ? 'Preparing secure submission…' : 'Submit saved draft for verification'}</Button></div>
+              {individualProfile && !identityReadyForReview ? <p role="status" className="mt-2 text-sm text-secondary">{!identityRoute ? 'Choose your identity document set before submitting.' : missingIdentityPurposes.length ? `Complete the following before submitting: ${missingIdentityPurposes.map(evidencePurposeLabel).join(', ')}.` : 'Confirm your identity country and ensure your required documents are available before submitting.'}</p> : null}
+              <Button type="button" className="mt-3" disabled={hasOpenCase !== false || Boolean(internationalSubmissionError) || !onboardingDraft || !identityReadyForReview || busy || draftValuesDirty || missingDraftFields.length > 0 || draftSavePending || Boolean(draftConflict && !draftConflictReviewed) || createCaseStepUp.busy || Boolean(createCaseStepUp.challenge)} onClick={() => void beginCaseSubmission()}>{createCaseStepUp.busy ? 'Preparing secure submission…' : 'Submit saved draft for verification'}</Button></div>
             </div>
         </section> : null}
-        {profileDataCurrent && uploadDialogOpen ? <ModalPortal><div className="fixed inset-0 z-[1900] flex items-center justify-center bg-black/60 p-3 sm:p-6"><section id="kyc-evidence-upload" role="dialog" aria-modal="true" aria-labelledby="kyc-upload-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7"><div className="mb-4 flex items-center justify-between gap-3"><h2 id="kyc-upload-title" className="text-xl font-extrabold">Upload private evidence</h2><Button type="button" variant="secondary" disabled={uploadBusy} onClick={() => { setUploadDialogOpen(false); setPendingUpload(null); }}>Close</Button></div>
+        {profileDataCurrent && !kycProgress.approved && uploadDialogOpen ? <ModalPortal><div className="fixed inset-0 z-[1900] flex items-center justify-center bg-black/60 p-3 sm:p-6"><section id="kyc-evidence-upload" role="dialog" aria-modal="true" aria-labelledby="kyc-upload-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7"><div className="mb-4 flex items-center justify-between gap-3"><h2 id="kyc-upload-title" className="text-xl font-extrabold">Upload private evidence</h2><Button type="button" variant="secondary" disabled={uploadBusy} onClick={() => { setUploadDialogOpen(false); setPendingUpload(null); }}>Close</Button></div>
           {contract ? <>
           <p className="text-sm text-secondary">Accepted formats: {contract.formats.join(', ')} · maximum {Math.ceil(Math.min(contract.maxBytes, 50 * 1024 * 1024) / 1024 / 1024)} MB</p>
           {uploadPurpose === 'residence_national_id' && (internationalIdentityUnavailable(contract) || !contract.documentKinds.residence_national_id?.length) ? <p role="status" className="mt-2 text-sm text-amber-900">{internationalIdentityUnavailable(contract) ?? 'Accepted residence national ID document kinds are unavailable. Contact support before uploading this evidence.'}</p> : null}
@@ -1274,12 +1419,12 @@ const LandlordVerification = () => {
           </> : <div className="rounded-lg border border-outline-variant/10 bg-surface-container-low p-4"><h2 className="text-xl font-extrabold">Evidence requirements</h2>{sectionErrors.contract ? <p role="alert" className="mt-2 text-sm text-error">{sectionErrors.contract}</p> : <p role="status" className="mt-2 text-sm text-secondary">{sectionLoading.contract ? 'Loading evidence requirements…' : 'Evidence requirements are unavailable.'}</p>}<Button type="button" variant="secondary" className="mt-3" disabled={sectionLoading.contract} onClick={() => void retrySection('contract')}>Retry requirements</Button></div>}
         </section></div></ModalPortal> : null}
         {profileDataCurrent ? <section id="kyc-case-list" className="scroll-mt-6 grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-outline-variant/10 bg-white p-6"><div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-extrabold">Private evidence</h2><p className="mt-1 text-xs text-secondary">Only available documents can be opened. Your access is checked each time. File checks and removal updates refresh automatically.</p></div><div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={!profileDetailsReady || !contract || contract.policies.upload?.state !== 'configured'} onClick={() => openUploadDialog()}>Upload a document</Button><Button type="button" variant="secondary" disabled={busy || !evidenceCursor} onClick={() => void loadMoreEvidence()}>Load more</Button></div></div>
+          <div className="rounded-2xl border border-outline-variant/10 bg-white p-6"><div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-extrabold">Private evidence</h2>{hasOpenCase ? <p role="status" className="mt-1 text-sm text-secondary">Documents cannot be removed while a verification request is awaiting or under review.</p> : null}<p className="mt-1 text-xs text-secondary">Only available documents can be opened. Your access is checked each time. File checks and removal updates refresh automatically.</p></div><div className="flex flex-wrap gap-2">{!kycProgress.approved && profile ? <Button type="button" variant="secondary" disabled={!profileDetailsReady || !contract || contract.policies.upload?.state !== 'configured'} onClick={() => openUploadDialog()}>Upload a document</Button> : null}<Button type="button" variant="secondary" disabled={busy || !evidenceCursor} onClick={() => void loadMoreEvidence()}>Load more</Button></div></div>
             {sectionErrors.evidence ? <div role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-error"><p>{sectionErrors.evidence}</p><Button type="button" variant="secondary" className="mt-2" disabled={sectionLoading.evidence} onClick={() => void retrySection('evidence')}>Retry evidence</Button></div> : null}
             {sectionLoading.evidence && !evidence.length ? <LoadingState label="Loading private evidence…" /> : null}
-            <div className="mt-4 space-y-2">{evidence.map((item) => <article key={item.id} className="rounded-lg bg-surface-container-low p-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold">{evidencePurposeLabel(item.purpose)} · {formatStatus(item.documentKind)}</p><p className="mt-1 text-xs text-secondary">{evidenceSubjectLabel(item.subject)} · {Math.ceil(item.size / 1024)} KB · Added {formatDate(item.createdAt)}</p>{item.previousEvidenceId ? <p className="mt-1 text-xs text-secondary">This file replaces an earlier copy.</p> : null}</div><span className={`text-xs font-bold ${statusClass(item.state)}`}>{evidenceStateLabel(item.state)}</span></div>{item.contentValidatedAt ? <p className="mt-1 text-xs text-secondary">File format checked {formatDate(item.contentValidatedAt)}</p> : null}{item.errorCode ? <p className="mt-2 text-xs text-error">We could not check this file. Upload a clearer copy or contact support.</p> : null}<div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="ghost" disabled={busy || !isProfileEvidenceAvailable(item.state)} onClick={() => void openEvidence(item)}>View document</Button>{item.state === 'retry' ? <Button type="button" variant="secondary" disabled={busy || evidenceStepUp.busy || Boolean(evidenceStepUp.challenge)} onClick={() => void beginEvidenceAction(item, 'retry')}>Check this file again</Button> : null}{!['deleting', 'privacy_deleting', 'deleted'].includes(item.state) ? <Button type="button" variant="secondary" disabled={busy || evidenceStepUp.busy || Boolean(evidenceStepUp.challenge)} onClick={() => setEvidenceToRemove(item)}>Request removal</Button> : null}{item.state === 'deleting' || item.state === 'privacy_deleting' ? <span role="status" className="self-center text-xs text-secondary">Removal is in progress.</span> : null}</div></article>)}{!evidence.length && !sectionLoading.evidence && !sectionErrors.evidence ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">You have not added any verification documents to this profile yet.</p> : null}</div>
+            <div className="mt-4 space-y-2">{evidence.map((item) => <article key={item.id} className="rounded-lg bg-surface-container-low p-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold">{evidencePurposeLabel(item.purpose)} · {formatStatus(item.documentKind)}</p><p className="mt-1 text-xs text-secondary">{evidenceSubjectLabel(item.subject)} · {Math.ceil(item.size / 1024)} KB · Added {formatDate(item.createdAt)}</p>{item.previousEvidenceId ? <p className="mt-1 text-xs text-secondary">This file replaces an earlier copy.</p> : null}</div><span className={`text-xs font-bold ${statusClass(item.state)}`}>{evidenceStateLabel(item.state)}</span></div>{item.contentValidatedAt ? <p className="mt-1 text-xs text-secondary">File format checked {formatDate(item.contentValidatedAt)}</p> : null}{item.errorCode ? <p className="mt-2 text-xs text-error">We could not check this file. Upload a clearer copy or contact support.</p> : null}<div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="ghost" disabled={busy || !isProfileEvidenceAvailable(item.state)} onClick={() => void openEvidence(item)}>View document</Button>{!kycProgress.approved && item.state === 'retry' ? <Button type="button" variant="secondary" disabled={busy || evidenceStepUp.busy || Boolean(evidenceStepUp.challenge)} onClick={() => void beginEvidenceAction(item, 'retry')}>Check this file again</Button> : null}{!kycProgress.approved && !['deleting', 'privacy_deleting', 'deleted'].includes(item.state) ? <Button type="button" variant="secondary" disabled={hasOpenCase !== false || busy || evidenceStepUp.busy || Boolean(evidenceStepUp.challenge)} onClick={() => setEvidenceToRemove(item)}>Request removal</Button> : null}{item.state === 'deleting' || item.state === 'privacy_deleting' ? <span role="status" className="self-center text-xs text-secondary">Removal is in progress.</span> : null}</div></article>)}{!evidence.length && !sectionLoading.evidence && !sectionErrors.evidence ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">You have not added any verification documents to this profile yet.</p> : null}</div>
           </div>
-          <div className="rounded-2xl border border-outline-variant/10 bg-white p-6"><div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-extrabold">Verification cases</h2><p className="mt-1 text-xs text-secondary">See the status and history of your verification requests.</p></div><Button type="button" variant="secondary" disabled={busy || !caseCursor} onClick={() => void loadMoreCases()}>Load more</Button></div>
+          <div className="rounded-2xl border border-outline-variant/10 bg-white p-6"><div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-extrabold">Verification cases</h2><p className="mt-1 text-xs text-secondary">See the status and history of your verification requests.</p></div><div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={busy || sectionLoading.cases} onClick={() => void retrySection('cases')}>{sectionLoading.cases ? 'Refreshing…' : 'Refresh cases'}</Button><Button type="button" variant="secondary" disabled={busy || !caseCursor} onClick={() => void loadMoreCases()}>Load more</Button></div></div>
             {sectionErrors.cases ? <div role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-error"><p>{sectionErrors.cases}</p><Button type="button" variant="secondary" className="mt-2" disabled={sectionLoading.cases} onClick={() => void retrySection('cases')}>Retry cases</Button></div> : null}
             {sectionLoading.cases && !cases.length ? <LoadingState label="Loading verification cases…" /> : null}
             <div className="mt-4 space-y-2">{cases.map((item) => <article key={item.id} className="rounded-lg bg-surface-container-low p-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold">{formatStatus(item.kind)} · {formatStatus(item.structure)}</p><p className="mt-1 text-xs text-secondary">Submitted {formatDate(item.submittedAt)}</p></div><span className={`text-xs font-bold ${statusClass(item.state)}`}>{verificationStatusLabel(item.state)}</span></div>{item.reviewedAt || item.expiresAt ? <p className="mt-1 text-xs text-secondary">{item.reviewedAt ? `Reviewed ${formatDate(item.reviewedAt)}` : ''}{item.reviewedAt && item.expiresAt ? ' · ' : ''}{item.expiresAt ? `Valid until ${formatDate(item.expiresAt)}` : ''}</p> : null}<Button type="button" variant="ghost" disabled={busy} onClick={() => void openCase(item)}>View updates</Button></article>)}{!cases.length && !sectionLoading.cases && !sectionErrors.cases ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">You have not sent a verification request for this profile yet.</p> : null}</div>
@@ -1287,13 +1432,13 @@ const LandlordVerification = () => {
           </div>
         </section> : null}
         {profileDataCurrent && selectedEvidence ? <section className="rounded-2xl border border-outline-variant/10 bg-white p-6"><div className="flex items-start justify-between gap-3"><div><h2 className="text-xl font-extrabold">Document details</h2><p className="mt-1 text-sm text-secondary">{formatStatus(selectedEvidence.documentKind)} · {documentFormatLabel(selectedEvidence.mimeType)}</p></div><Button type="button" variant="secondary" onClick={() => setSelectedEvidence(null)}>Close details</Button></div><p className="mt-3 text-sm">For: {evidenceSubjectLabel(selectedEvidence.subject)} · Status: {evidenceStateLabel(selectedEvidence.state)}{selectedEvidence.contentValidatedAt ? ` · File format checked ${formatDate(selectedEvidence.contentValidatedAt)}` : ''}{selectedEvidence.previousEvidenceId ? ' · This file replaces an earlier copy.' : ''}</p><p className="mt-2 text-xs text-secondary">The file format was checked and can be opened. This does not mean your identity or property documents have been approved.</p></section> : null}
-        {profileDataCurrent && selectedCase ? <section className="rounded-2xl border border-outline-variant/10 bg-white p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-extrabold">Verification request details</h2><p className="mt-1 text-sm text-secondary">{formatStatus(selectedCase.kind)} · {verificationStatusLabel(selectedCase.state)}</p></div><Button type="button" variant="secondary" onClick={() => setSelectedCase(null)}>Close details</Button></div>{selectedCase.rejectionCodes.length ? <p className="mt-3 text-sm">The review team could not approve this submission. Contact support if you need help with the next steps.</p> : null}<div className="mt-4 space-y-2">{history?.events.map((event) => <div key={event.id} className="rounded-lg bg-surface-container-low p-3 text-sm"><strong>{verificationHistoryLabel(event.action)}</strong><span className="ml-2 text-xs text-secondary">{formatDate(event.at)}</span></div>)}{!history?.events.length ? <p className="text-sm text-secondary">No updates are available yet.</p> : null}</div>{history?.nextCursor ? <Button type="button" variant="secondary" disabled={busy} className="mt-3" onClick={async () => { const requestedProfileId = profileId; setBusy(true); try { const page = await verificationCaseService.holderHistory(selectedCase.id, history.nextCursor ?? undefined); if (currentProfileIdRef.current === requestedProfileId) setHistory((current) => current ? { events: [...current.events, ...page.events], nextCursor: page.nextCursor } : page); } catch (raw) { if (currentProfileIdRef.current === requestedProfileId) setError(readErrorMessage(raw, 'Verification request history')); } finally { if (currentProfileIdRef.current === requestedProfileId) setBusy(false); } }}>Load more updates</Button> : null}{['submitted', 'under_review'].includes(selectedCase.state) ? <Button type="button" variant="secondary" className="mt-4" disabled={busy || withdrawStepUp.busy || Boolean(withdrawStepUp.challenge)} onClick={() => void beginWithdraw()}>Withdraw request</Button> : null}</section> : null}
-        {profileDataCurrent && evidenceToRemove ? <ModalPortal><div className="fixed inset-0 z-[1900] flex items-center justify-center bg-black/60 p-4"><section role="alertdialog" aria-modal="true" aria-labelledby="remove-evidence-title" aria-describedby="remove-evidence-description" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h2 id="remove-evidence-title" className="text-xl font-bold">Remove this document?</h2><p id="remove-evidence-description" className="mt-3 text-sm text-secondary">A document cannot be removed while it is part of a draft, submitted case, or signatory record.</p><div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEvidenceToRemove(null)}>Keep document</Button><Button type="button" onClick={() => { const item = evidenceToRemove; setEvidenceToRemove(null); void beginEvidenceAction(item, 'delete'); }}>Request removal</Button></div></section></div></ModalPortal> : null}
+        {profileDataCurrent && selectedCase ? <section ref={caseDetailsRef} tabIndex={-1} className="scroll-mt-6 rounded-2xl border border-outline-variant/10 bg-white p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-extrabold">Verification request details</h2><p className="mt-1 text-sm text-secondary">{formatStatus(selectedCase.kind)} · {verificationStatusLabel(selectedCase.state)}</p></div><Button type="button" variant="secondary" onClick={() => { caseOpenRequest.current += 1; setSelectedCase(null); setHistory(null); setCaseHistoryError(null); setBusy(false); }}>Close details</Button></div>{selectedCase.rejectionCodes.length ? <p className="mt-3 text-sm">The review team could not approve this submission. Contact support if you need help with the next steps.</p> : null}<div className="mt-4 space-y-2">{history?.events.map((event) => <div key={event.id} className="rounded-lg bg-surface-container-low p-3 text-sm"><strong>{verificationHistoryLabel(event.action)}</strong><span className="ml-2 text-xs text-secondary">{formatDate(event.at)}</span></div>)}{caseHistoryError ? <div role="alert" className="text-sm text-error"><p>{caseHistoryError}</p><Button type="button" variant="secondary" disabled={busy} onClick={() => void openCase(selectedCase)}>Retry loading updates</Button></div> : !history ? <p role="status" className="text-sm text-secondary">Loading updates…</p> : !history.events.length ? <p className="text-sm text-secondary">No updates are available yet.</p> : null}</div>{history?.nextCursor ? <Button type="button" variant="secondary" disabled={busy} className="mt-3" onClick={async () => { const requestedProfileId = profileId; setBusy(true); try { const page = await verificationCaseService.holderHistory(selectedCase.id, history.nextCursor ?? undefined); if (currentProfileIdRef.current === requestedProfileId) setHistory((current) => current ? { events: [...current.events, ...page.events], nextCursor: page.nextCursor } : page); } catch (raw) { if (currentProfileIdRef.current === requestedProfileId) setError(readErrorMessage(raw, 'Verification request history')); } finally { if (currentProfileIdRef.current === requestedProfileId) setBusy(false); } }}>Load more updates</Button> : null}{!kycProgress.approved && ['submitted', 'under_review'].includes(selectedCase.state) ? <Button type="button" variant="secondary" className="mt-4" disabled={busy || withdrawStepUp.busy || Boolean(withdrawStepUp.challenge)} onClick={() => void beginWithdraw()}>Withdraw request</Button> : null}</section> : null}
+        {profileDataCurrent && !kycProgress.approved && evidenceToRemove && hasOpenCase === false ? <ModalPortal><div className="fixed inset-0 z-[1900] flex items-center justify-center bg-black/60 p-4"><section role="alertdialog" aria-modal="true" aria-labelledby="remove-evidence-title" aria-describedby="remove-evidence-description" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h2 id="remove-evidence-title" className="text-xl font-bold">Remove this document?</h2><p id="remove-evidence-description" className="mt-3 text-sm text-secondary">A document cannot be removed while it is part of a draft, submitted case, or signatory record.</p><div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEvidenceToRemove(null)}>Keep document</Button><Button type="button" onClick={() => { const item = evidenceToRemove; setEvidenceToRemove(null); void beginEvidenceAction(item, 'delete'); }}>Request removal</Button></div></section></div></ModalPortal> : null}
         {profileDataCurrent && filePreview ? <ModalPortal><div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 p-4" role="presentation"><section role="dialog" aria-modal="true" aria-label="Private document viewer" className="flex h-[90vh] w-full max-w-5xl flex-col rounded-xl bg-white p-4"><div className="flex items-center justify-between"><h2 className="font-bold">{formatStatus(filePreview.documentKind)} · Private document</h2><Button type="button" variant="secondary" onClick={() => { URL.revokeObjectURL(filePreview.url); setFilePreview(null); }}>Close viewer</Button></div><div className="mt-3 min-h-0 flex-1"><AuthorizedFilePreview url={filePreview.url} mimeType={filePreview.mimeType} alt="Private profile evidence" /></div></section></div></ModalPortal> : null}
         <StepUpDialog challenge={profileDataCurrent ? withdrawStepUp.challenge : null} busy={withdrawStepUp.busy} error={withdrawStepUp.error} onCancel={withdrawStepUp.cancel} onSubmit={completeWithdraw} />
-        <StepUpDialog challenge={profileDataCurrent ? createCaseStepUp.challenge : null} busy={createCaseStepUp.busy} error={createCaseStepUp.error || caseSubmissionError} onCancel={() => { createCaseStepUp.cancel(); setCaseSubmissionError(null); setCaseSubmissionFieldErrors([]); }} onSubmit={completeCaseSubmission} />
-        <StepUpDialog challenge={profileDataCurrent ? evidenceStepUp.challenge : null} busy={evidenceStepUp.busy} error={evidenceStepUp.error} onCancel={() => { evidenceStepUp.cancel(); setPendingEvidenceAction(null); }} onSubmit={completeEvidenceAction} />
-        <StepUpDialog challenge={profileDataCurrent && pendingUpload && pendingUpload.profileId === profileId ? pendingUpload.challenge : null} busy={uploadBusy} error={uploadError} onCancel={() => { setPendingUpload(null); setUploadError(null); }} onSubmit={completeEvidenceUpload} />
+        <StepUpDialog challenge={profileDataCurrent && !kycProgress.approved ? createCaseStepUp.challenge : null} busy={createCaseStepUp.busy} error={createCaseStepUp.error || caseSubmissionError} onCancel={() => { createCaseStepUp.cancel(); setCaseSubmissionError(null); setCaseSubmissionFieldErrors([]); }} onSubmit={completeCaseSubmission} />
+        <StepUpDialog challenge={profileDataCurrent && !kycProgress.approved ? evidenceStepUp.challenge : null} busy={evidenceStepUp.busy} error={evidenceStepUp.error} onCancel={() => { evidenceStepUp.cancel(); setPendingEvidenceAction(null); }} onSubmit={completeEvidenceAction} />
+        <StepUpDialog challenge={profileDataCurrent && !kycProgress.approved && pendingUpload && pendingUpload.profileId === profileId ? pendingUpload.challenge : null} busy={uploadBusy} error={uploadError} onCancel={() => { setPendingUpload(null); setUploadError(null); }} onSubmit={completeEvidenceUpload} />
       </main>
   );
   if ((profile?.kind ?? activeProfile?.kind) === 'owner') return <LandlordPortalLayout active="verification" title="KYC & Verification">{pageContent}</LandlordPortalLayout>;

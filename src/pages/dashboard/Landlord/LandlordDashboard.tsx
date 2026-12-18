@@ -26,7 +26,7 @@ const formatRelativeDate = (date?: string) => {
 };
 
 const LandlordDashboard = () => {
-  const { user } = useAuth();
+  const { user, activeProfile } = useAuth();
   const canAddProperty = isVerifiedOwner(user);
   const { properties } = useProperties();
   const { data: inquiries } = useAsync(() => inquiryService.getInquiries(), true);
@@ -68,7 +68,7 @@ const LandlordDashboard = () => {
   return (
     <LandlordPortalLayout
       active="overview"
-      title="Seller Portal"
+      title={activeProfile?.kind === 'developer' ? 'Developer Portal' : activeProfile?.kind === 'owner' ? 'Owner Portal' : 'Seller Portal'}
       topLeft={
         <div className="relative w-full max-w-md">
           <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg">search</span>

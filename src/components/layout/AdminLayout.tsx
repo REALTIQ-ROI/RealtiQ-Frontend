@@ -20,6 +20,7 @@ const navLinks = [
   { to: '/dashboard/admin/manage-owners', label: 'Manage Owners', icon: 'person_pin', capability: 'accounts.read' },
   { to: '/dashboard/admin/manage-users', label: 'Manage Users', icon: 'group', capability: 'accounts.read' },
   { to: '/dashboard/admin/kyc', label: 'KYC Review', icon: 'verified_user', capability: 'verification.read' },
+  { to: '/dashboard/admin/identity-checks', label: 'Identity Check Support', icon: 'manage_search', capability: 'dashboard.read' },
   { to: '/admin/data-protection-requests', label: 'Privacy Requests', icon: 'privacy_tip', capability: 'privacy.read' },
   { to: '/admin/data-retention-suggestions', label: 'Data Retention Reviews', icon: 'manage_history', capability: 'privacy.read' },
   { to: '/dashboard/admin/legal-holds', label: 'Legal Holds', icon: 'gavel', capability: 'legal_holds.read' },
@@ -79,7 +80,9 @@ const AdminLayout = ({ children }: AdminLayoutProps) => {
         </div>
 
         <nav className="flex-1 space-y-1">
-          {navLinks.filter((link) => link.to === '/admin/data-protection-requests' && !adminAccess?.effectiveDepartments.includes('compliance_data_protection')
+          {navLinks.filter((link) => link.to === '/dashboard/admin/identity-checks'
+            ? Boolean(adminAccess?.effectiveDepartments.some((department) => department === 'technical' || department === 'compliance_data_protection'))
+            : link.to === '/admin/data-protection-requests' && !adminAccess?.effectiveDepartments.includes('compliance_data_protection')
             ? false
             : link.to === '/dashboard/admin/staff-access-changes'
             ? canManageAdminStaff(adminAccess)

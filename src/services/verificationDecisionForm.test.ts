@@ -2,16 +2,42 @@ import { describe, expect, it } from 'vitest';
 import { verificationDecisionSources } from './verificationCaseService';
 import {
   buildVerificationDecisionCheck,
+  buildCaseDecisionCheck,
+  electronicDecisionForField,
   isScumlDecisionCheck,
   verificationSourcesForCheck,
 } from './verificationDecisionForm';
+import type { StaffElectronicCheck } from './verificationCaseService';
+
+const electronic: StaffElectronicCheck = {
+  checkId: 'check-1', kind: 'bvn', status: 'verified', simulated: false,
+  completedAt: '2026-12-18T10:30:00Z', reviewerAttestationRequired: true,
+  furtherActionRequired: true, actionRequired: 'reviewer_attestation_before_approval',
+  acceptedDecision: { field: 'electronic.bvn.check-1', source: 'approved_provider', referenceFormat: {
+    type: 'string', minLength: 1, maxLength: 1000, nonWhitespaceRequired: true, controlCharactersAllowed: false,
+  } },
+};
 
 describe('staff verification decision form contracts', () => {
+  it('uses the returned electronic decision and validates free-text references', () => {
+    const field = electronic.acceptedDecision!.field;
+    expect(buildCaseDecisionCheck(field, { reference: '  Reviewed result  ' }, [electronic])).toEqual({
+      check: { field, source: 'approved_provider', reference: 'Reviewed result' },
+    });
+    for (const reference of ['', '  ', 'a\u0000b', 'a\nb', 'x'.repeat(1001)]) {
+      expect(buildCaseDecisionCheck(field, { reference }, [electronic]).error).toBeTruthy();
+    }
+    expect(buildCaseDecisionCheck(field, { reference: 'x'.repeat(1000) }, [electronic]).check).toBeTruthy();
+    expect(electronicDecisionForField(field, [{ ...electronic, status: 'unavailable' }])).toBeUndefined();
+    expect(buildCaseDecisionCheck(field, { reference: 'ref' }, []).error).toBeTruthy();
+    expect(buildCaseDecisionCheck(field, { reference: 'ref' }, [electronic, electronic]).error).toBeTruthy();
+  });
   it('uses the fixed decision-source enum and narrows registration and professional evidence sources', () => {
     expect(verificationDecisionSources).toEqual(['original_document', 'official_registry', 'approved_provider']);
     expect(verificationSourcesForCheck('profile.name')).toEqual(verificationDecisionSources);
     expect(verificationSourcesForCheck('evidence.company_registration')).toEqual(['official_registry', 'approved_provider']);
     expect(verificationSourcesForCheck('evidence.professional_coren')).toEqual(['official_registry', 'approved_provider']);
+    expect(verificationSourcesForCheck('electronic.bvn.check-id')).toEqual(['approved_provider']);
   });
 
   it('omits expiry fields when the document has no expiry date and never sends a non-expiring exception', () => {

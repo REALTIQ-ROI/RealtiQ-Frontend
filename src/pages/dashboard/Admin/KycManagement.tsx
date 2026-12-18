@@ -9,8 +9,8 @@ import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ApiRequestError, unexpectedStepUpRequiredMessage } from '../../../lib/axios';
 import { hasAdminCapability } from '../../../services/adminAccessService';
-import { verificationCaseService, type VerificationCaseCheck, type VerificationCaseDecision, type VerificationCaseDetail, type VerificationCaseHistoryPage, type VerificationCasePage } from '../../../services/verificationCaseService';
-import { buildVerificationDecisionCheck, isEvidenceDecisionCheck, isScumlDecisionCheck, verificationSourcesForCheck } from '../../../services/verificationDecisionForm';
+import { verificationCaseService, type StaffElectronicCheck, type VerificationCaseCheck, type VerificationCaseDecision, type VerificationCaseDetail, type VerificationCaseHistoryPage, type VerificationCasePage } from '../../../services/verificationCaseService';
+import { buildCaseDecisionCheck, electronicDecisionForField, electronicReviewReference, isElectronicDecisionCheck, isEvidenceDecisionCheck, isScumlDecisionCheck, verificationSourcesForCheck } from '../../../services/verificationDecisionForm';
 
 const states = ['submitted', 'under_review', 'approved', 'rejected', 'withdrawn', 'superseded', 'expired'];
 type DataRecord = Record<string, unknown>;
@@ -36,6 +36,8 @@ const humanize = (value: string): string => value
   .replace(/^\w/, (letter) => letter.toUpperCase());
 
 const humanizeCheck = (field: string): string => {
+  if (field.startsWith('electronic.bvn.')) return 'Electronic BVN check';
+  if (field.startsWith('electronic.nin.')) return 'Electronic NIN check';
   const normalized = field.replace(/^applicant\./, '').replace(/^evidence\./, '');
   const applicantLabels: Record<string, string> = {
     countryOfResidence: 'Submitted country of residence',
@@ -72,6 +74,13 @@ const readableDate = (value: string | null | undefined): string => {
   if (!value) return 'Not provided';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? 'Not provided' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+};
+
+const caseStatusStyle = (state: string) => {
+  if (state === 'approved') return 'bg-emerald-50 text-emerald-800';
+  if (state === 'rejected' || state === 'expired') return 'bg-red-50 text-red-800';
+  if (state === 'submitted' || state === 'under_review') return 'bg-indigo-50 text-indigo-800';
+  return 'bg-slate-100 text-slate-700';
 };
 
 const evidencePurposeLabel = (purpose: string): string => {
@@ -176,6 +185,8 @@ const ManageKyc = () => {
   const previousProfileId = useRef(profileId);
   const queueRequest = useRef(0);
   const detailRequest = useRef(0);
+  const queueHeadingRef = useRef<HTMLHeadingElement>(null);
+  const casePanelRef = useRef<HTMLElement>(null);
   profileIdRef.current = profileId;
 
   const clearReviewData = useCallback((message?: string) => {
@@ -279,10 +290,13 @@ const ManageKyc = () => {
   const people = Array.isArray(asRecord(detail?.snapshot)?.people) ? asRecord(detail?.snapshot)?.people as unknown[] : [];
   const applicantName = asText(applicant?.name) ?? 'Applicant';
   const currentStep = detail?.state === 'submitted' ? 1 : detail?.state === 'under_review' ? 2 : ['approved', 'rejected'].includes(detail?.state ?? '') ? 3 : -1;
-  const applicantFields = snapshotEntries(snapshotValues);
+  const applicantFields = snapshotEntries(snapshotValues).filter(([field]) => !/(?:bvn|(?:^|[._\s])nin(?:$|[._\s])|birth|(?:^|[._\s])dob(?:$|[._\s])|phone|mobile|identity.?number)/i.test(field));
   const fields = requiredCheckFields(detail?.requiredChecks).filter((field) => !removedApplicantOnlyCheckFields.has(field));
   const documentFields = fields.filter(isEvidenceDecisionCheck);
-  const applicantCheckFields = fields.filter((field) => !isEvidenceDecisionCheck(field));
+  const electronicChecks = Array.isArray(detail?.electronicChecks) ? detail.electronicChecks.filter((item) => item && typeof item.checkId === 'string' && ['bvn', 'nin'].includes(item.kind)) : [];
+  const isElectronicField = (field: string) => isElectronicDecisionCheck(field) || electronicChecks.some((item) => item.acceptedDecision?.field === field);
+  const electronicFields = fields.filter(isElectronicField);
+  const applicantCheckFields = fields.filter((field) => !isEvidenceDecisionCheck(field) && !isElectronicField(field));
   const malformedCheckList = hasMalformedRequiredChecks(detail?.requiredChecks)
     || hasRemovedApplicantOnlyChecks(detail?.requiredChecks);
   const checkLabel = (field: string): string => {
@@ -292,7 +306,7 @@ const ManageKyc = () => {
     return item ? evidencePurposeLabel(item.purpose) : 'Uploaded document';
   };
   const firstIncompleteCheck = fields
-    .map((field) => ({ field, ...buildVerificationDecisionCheck(field, checkInputs[field] ?? {}) }))
+    .map((field) => ({ field, ...buildCaseDecisionCheck(field, checkInputs[field] ?? {}, electronicChecks) }))
     .find((result) => !result.check);
   const approvalDisabledReasons = !detail ? ['Select a verification case first.'] : [
     !canReview ? 'This staff profile can read verification cases but does not have verification decision authority.' : null,
@@ -310,6 +324,21 @@ const ManageKyc = () => {
     if (!canRead && (queue || detail || filePreview)) clearReviewData('Current staff access to this KYC review data is unavailable. Private case details were cleared.');
   }, [canRead, clearReviewData, detail, filePreview, queue]);
   useEffect(() => () => { if (filePreview) URL.revokeObjectURL(filePreview.url); }, [filePreview]);
+
+  const closeCase = () => {
+    if (claiming || stepUp.busy || stepUp.challenge) return;
+    detailRequest.current += 1;
+    setSelectedId(null); setDetail(null); setHistory(null); setCheckInputs({}); setDetailLoading(false); setError(null);
+    setFilePreview((current) => { if (current) URL.revokeObjectURL(current.url); return null; });
+    cancelStepUp();
+    requestAnimationFrame(() => queueHeadingRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (selectedId && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1279px)').matches) {
+      casePanelRef.current?.focus();
+    }
+  }, [selectedId]);
 
   const runProtected = async (kind: 'claim' | 'reject' | 'approve') => {
     if (!canReview || !detail) return;
@@ -354,11 +383,12 @@ const ManageKyc = () => {
         }
         const latestFields = requiredCheckFields(latest.requiredChecks);
         const sameRequiredChecks = JSON.stringify(latest.requiredChecks ?? []) === JSON.stringify(detail.requiredChecks ?? []);
+        const sameElectronicChecks = JSON.stringify(latest.electronicChecks ?? []) === JSON.stringify(detail.electronicChecks ?? []);
         if (latest.version !== detail.version
           || latest.state !== detail.state
-          || !sameRequiredChecks) {
+          || !sameRequiredChecks || !sameElectronicChecks) {
           setDetail(latest);
-          setCheckInputs((current) => Object.fromEntries(latestFields.map((field) => [field, current[field] ?? { field }])));
+          setCheckInputs(Object.fromEntries(latestFields.map((field) => [field, { field }])));
           setError('This case changed since it was loaded. The latest case details and review checklist are shown; review them before approving.');
           return;
         }
@@ -385,7 +415,7 @@ const ManageKyc = () => {
       const checks: VerificationCaseCheck[] = [];
       for (const field of fields) {
         const input = checkInputs[field] ?? {};
-        const result = buildVerificationDecisionCheck(field, input);
+        const result = buildCaseDecisionCheck(field, input, decisionDetail.electronicChecks);
         if (!result.check) { setError(result.error ?? `Complete the required review details for ${humanizeCheck(field)}.`); return; }
         checks.push(result.check);
       }
@@ -398,7 +428,12 @@ const ManageKyc = () => {
         try {
           return await verificationCaseService.decideCase(decisionDetail.id, exactBody as VerificationCaseDecision, challengeId);
         } catch (raw) {
-          if (raw && typeof raw === 'object' && 'status' in raw && (raw as { status?: number }).status === 409) await loadCase(decisionDetail.id);
+          const status = raw instanceof ApiRequestError ? raw.status : undefined;
+          const code = raw instanceof ApiRequestError ? raw.code : undefined;
+          if (status === 409 || /(?:CONFLICT|REVIEW).*(?:CHECK|VERSION|STALE)/.test(code ?? '') || !status || status >= 500) {
+            await loadCase(decisionDetail.id);
+            setError(status === 409 || code ? 'The case or its requirements may have changed. Review the refreshed case and history before deciding again.' : 'The decision outcome could not be confirmed. Review the refreshed case and history before taking another action.');
+          }
           throw raw;
         }
       },
@@ -475,6 +510,43 @@ const ManageKyc = () => {
     }
   };
 
+  const renderElectronicCheck = (item: StaffElectronicCheck, index: number) => {
+    const field = item.acceptedDecision?.field;
+    const canAttest = Boolean(field && electronicFields.includes(field) && electronicDecisionForField(field, electronicChecks));
+    const input = field ? checkInputs[field] ?? {} : {};
+    const reference = electronicReviewReference(item);
+    const referenceValid = Boolean(field && buildCaseDecisionCheck(field, { reference }, electronicChecks).check);
+    const reviewed = input.reference === reference && input.source === item.acceptedDecision?.source;
+    const statusLabel: Record<string, string> = { verified: 'Verified', processing: 'Processing', rejected: 'Rejected', failed: 'Failed', review_required: 'Review required', outcome_unknown: 'Outcome unknown', unavailable: 'Unavailable' };
+    return <article key={`${item.checkId}-${index}`} className="rounded-lg border border-outline-variant/15 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="font-bold text-primary">{item.kind.toUpperCase()}</h4>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${item.status === 'verified' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>{statusLabel[item.status] ?? 'Needs resolution'}</span>
+      </div>
+      {item.simulated === true ? <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm font-semibold text-amber-900">Simulated test result</p> : <p className="mt-2 text-xs text-secondary">{item.simulated === false ? 'Live result' : 'Result type unavailable'}</p>}
+      <dl className="mt-3 space-y-2 text-sm text-secondary">
+        {item.completedAt ? <div><dt className="inline font-semibold">Completed </dt><dd className="inline">{readableDate(item.completedAt)}</dd></div> : null}
+        <div><dt className="inline font-semibold">Reviewer attestation </dt><dd className="inline">{item.reviewerAttestationRequired ? 'Required' : 'Not required'}</dd></div>
+        <div><dt className="inline font-semibold">Further action </dt><dd className="inline">{!item.furtherActionRequired ? 'None reported' : item.actionRequired === 'reviewer_attestation_before_approval' ? 'Reviewer attestation' : 'Resolution required'}</dd></div>
+      </dl>
+      {canAttest && field ? <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm">
+        <p className="text-xs font-semibold text-secondary">System check reference</p>
+        <p className="mt-1 break-all font-medium text-primary">{reference}</p>
+        <p className="mt-2 text-xs text-secondary">Source: Approved provider</p>
+        {detail?.state === 'under_review' && referenceValid ? <label className="mt-3 flex items-start gap-2 font-semibold text-primary">
+          <input type="checkbox" className="mt-1" disabled={!canReview} checked={reviewed} onChange={(event) => {
+            const checked = event.target.checked;
+            setError(null);
+            setCheckInputs((current) => ({ ...current, [field]: checked ? { field, source: item.acceptedDecision!.source, reference } : { field } }));
+          }} />
+          <span>I have reviewed this {item.kind.toUpperCase()} {item.simulated ? 'simulated test result' : 'electronic result'}.</span>
+        </label> : null}
+        {!referenceValid ? <p role="status" className="mt-2 text-amber-900">The check reference is unavailable. Refresh the case before approving.</p> : null}
+      </div> : null}
+      {item.status !== 'verified' || item.actionRequired === 'resolve_electronic_identity_check' ? <p role="status" className="mt-3 text-sm text-amber-900">This electronic check needs resolution before approval.</p> : null}
+    </article>;
+  };
+
   const renderCheckCard = (field: string, index: number) => {
     const evidenceId = field.startsWith('evidence.') ? field.slice('evidence.'.length) : null;
     const evidenceItem = evidence.find((item) => item.id === evidenceId);
@@ -482,7 +554,7 @@ const ManageKyc = () => {
     const complete = Boolean(input.source && input.reference?.trim() && (!isScumlDecisionCheck(field) || input.applicability));
     const checkTitle = checkLabel(field);
 
-    return <article key={field} className="overflow-hidden rounded-2xl border border-outline-variant/15">
+    return <article key={field} className="overflow-hidden rounded-lg border border-outline-variant/15">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-4 py-3"><div className="flex items-center gap-3"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-100 text-sm font-extrabold text-indigo-800">{index + 1}</span><div><h4 className="font-bold text-primary">{checkTitle}</h4><p className="text-xs text-secondary">{isEvidenceDecisionCheck(field) ? 'Document review' : 'Applicant information check'}</p></div></div><span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${complete ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-600'}`}>{complete ? 'Details entered' : 'Needs review'}</span></div>
       <div className="grid gap-4 p-4 md:grid-cols-2">
         {evidenceItem ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-indigo-50 p-3 md:col-span-2"><div><p className="text-sm font-bold text-indigo-950">{evidencePurposeLabel(evidenceItem.purpose)}</p><p className="mt-0.5 text-xs text-indigo-800">Document submitted for this check</p></div><Button type="button" variant="secondary" disabled={openingEvidenceId !== null} aria-label={`Open ${checkTitle} document to review`} onClick={() => void openEvidence(evidenceItem)}>{openingEvidenceId === evidenceItem.id ? 'Opening…' : 'Open document to review'}</Button></div> : null}
@@ -497,37 +569,38 @@ const ManageKyc = () => {
 
   return (
     <AdminLayout>
-      <main className="mx-auto max-w-[1600px] space-y-6 p-4 md:p-8">
-        <header className="rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-6 text-white shadow-sm md:p-8">
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-200">Trust &amp; Safety · KYC review</p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight md:text-4xl">Verification cases</h1>
-          <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-200">Review the applicant’s information and protected documents, complete each required check, then make a decision. Only assigned reviewers can decide a case, and they cannot approve their own work.</p>
+      <main className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-6 lg:p-8">
+        <header className="border-b border-outline-variant/20 pb-5">
+          <p className="text-xs font-semibold uppercase tracking-widest text-secondary">Trust &amp; Safety</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-primary sm:text-3xl">KYC Review</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-secondary">Review verification cases, check protected documents and record decisions. Only authorized reviewers can decide a case.</p>
         </header>
 
-        {error ? <div role="alert" className="flex items-start justify-between gap-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"><p>{error}</p><button type="button" aria-label="Dismiss message" className="shrink-0 font-bold" onClick={() => setError(null)}>Dismiss</button></div> : null}
+        {error ? <div role="alert" className="flex items-start justify-between gap-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900"><p>{error}</p><button type="button" aria-label="Dismiss message" className="shrink-0 font-bold" onClick={() => setError(null)}>Dismiss</button></div> : null}
 
-        <div className="grid items-start gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
-          <aside className="overflow-hidden rounded-3xl border border-outline-variant/20 bg-white shadow-sm xl:sticky xl:top-5">
+        <div className="grid items-start gap-5 xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)]">
+          <aside className={`overflow-hidden rounded-xl border border-outline-variant/20 bg-white shadow-sm xl:sticky xl:top-5 ${selectedId ? 'hidden xl:block' : ''}`}>
             <div className="border-b border-outline-variant/10 p-5">
-              <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-extrabold text-primary">Review queue</h2><p className="mt-1 text-xs text-secondary">Choose a case to review.</p></div><Button type="button" variant="secondary" disabled={queueLoading} onClick={() => void loadQueue()}>Refresh</Button></div>
+              <div className="flex items-center justify-between gap-3"><div><h2 ref={queueHeadingRef} tabIndex={-1} className="text-lg font-bold text-primary">Review queue</h2><p className="mt-1 text-xs text-secondary">Choose a case to review.</p></div><Button type="button" variant="secondary" disabled={queueLoading} onClick={() => void loadQueue()}>{queueLoading ? 'Refreshing…' : 'Refresh'}</Button></div>
               <label className="mt-4 block text-xs font-bold text-secondary">Filter by case status<select aria-label="Verification case state" value={state} onChange={(event) => setState(event.target.value)} className="mt-1.5 w-full rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-medium text-primary">{states.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</select></label>
             </div>
             {queueLoading && !queue?.cases.length ? <div className="p-5"><LoadingState label="Loading verification cases..." /></div> : null}
-            <div className="max-h-[70vh] space-y-2 overflow-y-auto p-3">
-              {queue?.cases.map((item) => <button type="button" key={item.id} aria-current={selectedId === item.id ? 'true' : undefined} onClick={() => void loadCase(item.id)} className={`w-full rounded-2xl border p-4 text-left transition ${selectedId === item.id ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100' : 'border-outline-variant/15 bg-white hover:border-indigo-300 hover:bg-slate-50'}`}>
-                <span className="flex items-start justify-between gap-3"><span className="font-bold capitalize text-primary">{humanize(item.kind)} <span className="text-secondary">·</span> {humanize(item.structure)}</span><span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold capitalize text-slate-700">{humanize(item.state)}</span></span>
+            <div className="space-y-2 p-3 xl:max-h-[65vh] xl:overflow-y-auto">
+              {queue?.cases.map((item) => <button type="button" key={item.id} aria-current={selectedId === item.id ? 'true' : undefined} onClick={() => void loadCase(item.id)} className={`w-full rounded-lg border px-3 py-3 text-left transition focus-visible:outline-2 focus-visible:outline-primary ${selectedId === item.id ? 'border-indigo-400 bg-indigo-50' : 'border-outline-variant/15 bg-white hover:border-indigo-300 hover:bg-slate-50'}`}>
+                <span className="flex flex-wrap items-start justify-between gap-2"><span className="text-sm font-semibold capitalize text-primary">{humanize(item.kind)} · {humanize(item.structure)}</span><span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold capitalize ${caseStatusStyle(item.state)}`}>{humanize(item.state)}</span></span>
                 {item.submittedAt ? <span className="mt-1 block text-xs text-secondary">Submitted {readableDate(item.submittedAt)}</span> : null}
               </button>)}
-              {!queueLoading && !queue?.cases.length ? <p className="rounded-2xl border border-dashed border-outline-variant/30 p-5 text-sm text-secondary">No cases are waiting in this status.</p> : null}
+              {!queueLoading && !queue?.cases.length ? <p className="rounded-lg border border-dashed border-outline-variant/30 p-5 text-sm text-secondary">No cases are waiting in this status.</p> : null}
             </div>
             {queue?.nextCursor ? <div className="border-t border-outline-variant/10 p-3"><Button type="button" variant="secondary" className="w-full" disabled={queueLoading} onClick={() => void loadQueue(queue.nextCursor ?? undefined)}>Load more cases</Button></div> : null}
           </aside>
 
-          <section className="min-w-0 space-y-5">
-            {!detail && !detailLoading ? <div className="rounded-3xl border border-dashed border-outline-variant/30 bg-white p-10 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-indigo-50 text-2xl text-indigo-700" aria-hidden="true">✓</span><h2 className="mt-4 text-xl font-extrabold text-primary">Select a verification case</h2><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-secondary">The case details, evidence and review actions will appear here. Private applicant information is loaded only after you open an authorized case.</p></div> : null}
-            {detailLoading ? <div className="rounded-3xl border border-outline-variant/10 bg-white p-6"><LoadingState label="Loading case details..." /></div> : null}
+          <section ref={casePanelRef} tabIndex={-1} aria-label="Case details" className={`min-w-0 space-y-4 outline-none ${!selectedId ? 'hidden xl:block' : ''}`}>
+            {selectedId ? <button type="button" disabled={claiming || stepUp.busy || Boolean(stepUp.challenge)} className="inline-flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-white px-3 py-2 text-sm font-semibold text-primary disabled:opacity-50 xl:hidden" onClick={closeCase}><span aria-hidden="true">←</span> Back to review queue</button> : null}
+            {!detail && !detailLoading ? <div className="rounded-xl border border-dashed border-outline-variant/30 bg-white p-10 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-indigo-50 text-2xl text-indigo-700" aria-hidden="true">✓</span><h2 className="mt-4 text-xl font-extrabold text-primary">Select a verification case</h2><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-secondary">The case details, evidence and review actions will appear here. Private applicant information is loaded only after you open an authorized case.</p></div> : null}
+            {detailLoading ? <div className="rounded-xl border border-outline-variant/10 bg-white p-6"><LoadingState label="Loading case details..." /></div> : null}
             {detail ? <>
-              <div className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
+              <div className="rounded-xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Applicant</p><h2 className="mt-1 break-words text-2xl font-extrabold text-primary">{applicantName}</h2><p className="mt-1 text-sm capitalize text-secondary">{humanize(detail.kind)} · {humanize(detail.structure)}</p></div>
                   <div className="flex items-center gap-3"><span className={`rounded-full px-3 py-1.5 text-xs font-extrabold capitalize ${detail.state === 'approved' ? 'bg-emerald-100 text-emerald-800' : detail.state === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900'}`}>{humanize(detail.state)}</span><Button type="button" variant="secondary" disabled={detailLoading} onClick={() => void loadCase(detail.id)}>Refresh case</Button></div>
@@ -538,66 +611,74 @@ const ManageKyc = () => {
                 {detail.reviewDeadlineState ? <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-xs text-secondary">Review timing: {humanize(detail.reviewDeadlineState)}{detail.reviewDueAt ? ` · Due ${readableDate(detail.reviewDueAt)}` : ''}{detail.escalationDueAt ? ` · Follow-up ${readableDate(detail.escalationDueAt)}` : ''}</p> : null}
               </div>
 
-              <section aria-label="KYC review progress" className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
+              <section aria-label="KYC review progress" className="rounded-xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
                 <div className="flex flex-wrap items-end justify-between gap-2"><div><h3 className="text-lg font-extrabold text-primary">Review process</h3><p className="mt-1 text-sm text-secondary">Each stage is checked before the next action becomes available.</p></div><span className="text-xs font-bold capitalize text-secondary">Current status: {humanize(detail.state)}</span></div>
-                <ol className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <ol className="mt-4 grid gap-2 sm:grid-cols-2 2xl:grid-cols-4">
                   {['Case submitted', 'Reviewer assigned', 'Information and documents reviewed', 'Decision recorded'].map((label, index) => {
                     const complete = currentStep > index;
                     const active = currentStep === index;
-                    return <li key={label} className={`rounded-2xl border p-3 ${active ? 'border-indigo-300 bg-indigo-50' : complete ? 'border-emerald-200 bg-emerald-50' : 'border-outline-variant/15 bg-slate-50'}`}><span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-extrabold ${complete ? 'bg-emerald-600 text-white' : active ? 'bg-indigo-700 text-white' : 'bg-slate-200 text-slate-600'}`}>{complete ? '✓' : index + 1}</span><span className="mt-2 block text-sm font-bold text-primary">{label}</span><span className="mt-1 block text-xs text-secondary">{complete ? 'Complete' : active ? 'In progress' : 'Next'}</span></li>;
+                    return <li key={label} className={`flex items-start gap-3 rounded-lg border p-3 ${active ? 'border-indigo-300 bg-indigo-50' : 'border-outline-variant/15 bg-slate-50'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${complete ? 'bg-emerald-600 text-white' : active ? 'bg-indigo-700 text-white' : 'bg-slate-200 text-slate-600'}`}>{complete ? '✓' : index + 1}</span><span><span className="block text-sm font-semibold text-primary">{label}</span><span className="mt-0.5 block text-xs text-secondary">{complete ? 'Complete' : active ? 'In progress' : 'Next'}</span></span></li>;
                   })}
                 </ol>
               </section>
 
               <div className="grid gap-5 lg:grid-cols-2">
-                <section className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
+                <section className="rounded-xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
                   <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Application</p><h3 className="mt-1 text-lg font-extrabold text-primary">Applicant information</h3><p className="mt-1 text-sm text-secondary">Information submitted for this review.</p></div>
-                  <dl className="mt-4 grid gap-3 sm:grid-cols-2">
-                    {applicantFields.map(([field, value]) => <div key={field} className="min-w-0 rounded-xl bg-slate-50 p-3"><dt className="text-xs text-secondary">{humanizeCheck(field)}</dt><dd className="mt-1 break-words text-sm font-semibold text-primary">{value}</dd></div>)}
+                  <dl className="mt-4 grid gap-x-5 sm:grid-cols-2">
+                    {applicantFields.map(([field, value]) => <div key={field} className="min-w-0 border-b border-outline-variant/15 py-3"><dt className="text-xs text-secondary">{humanizeCheck(field)}</dt><dd className="mt-1 break-words text-sm font-semibold text-primary">{value}</dd></div>)}
                     {asText(identity?.route) ? <div className="flex flex-wrap justify-between gap-2 border-b border-outline-variant/10 pb-2"><dt className="text-sm text-secondary">Identity route</dt><dd className="text-sm font-semibold capitalize text-primary">{humanize(asText(identity?.route) ?? '')}</dd></div> : null}
                     {asText(identity?.country) ? <div className="flex flex-wrap justify-between gap-2 border-b border-outline-variant/10 pb-2"><dt className="text-sm text-secondary">Identity country</dt><dd className="text-sm font-semibold text-primary">{asText(identity?.country)}</dd></div> : null}
                     {!applicantFields.length && !identity && !people.length ? <div className="sm:col-span-2"><dt className="text-sm text-secondary">Applicant information</dt><dd className="mt-1 text-sm text-primary">No additional applicant information is available.</dd></div> : null}
                   </dl>
-                  {people.length ? <div className="mt-5 rounded-2xl bg-slate-50 p-4"><h4 className="text-sm font-bold text-primary">Declared people</h4><ul className="mt-2 space-y-2">{people.map((person, index) => { const data = asRecord(person); const name = asText(data?.name) ?? asText(data?.fullName); return <li key={`${name ?? 'person'}-${index}`} className="text-sm text-secondary">{name ?? `Declared person ${index + 1}`}{asText(data?.route) ? ` · ${humanize(asText(data?.route) ?? '')}` : ''}{asText(data?.country) ? ` · ${asText(data?.country)}` : ''}</li>; })}</ul></div> : null}
+                  {people.length ? <div className="mt-5 rounded-lg bg-slate-50 p-4"><h4 className="text-sm font-bold text-primary">Declared people</h4><ul className="mt-2 space-y-2">{people.map((person, index) => { const data = asRecord(person); const name = asText(data?.name) ?? asText(data?.fullName); return <li key={`${name ?? 'person'}-${index}`} className="text-sm text-secondary">{name ?? `Declared person ${index + 1}`}{asText(data?.route) ? ` · ${humanize(asText(data?.route) ?? '')}` : ''}{asText(data?.country) ? ` · ${asText(data?.country)}` : ''}</li>; })}</ul></div> : null}
                 </section>
 
-                <section className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
+                <section className="rounded-xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
                   <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Submitted files</p><h3 className="mt-1 text-lg font-extrabold text-primary">Private evidence</h3><p className="mt-1 text-sm leading-5 text-secondary">Open a file through the protected review route. Your access is checked again before the file opens.</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">{evidence.length} {evidence.length === 1 ? 'file' : 'files'}</span></div>
-                  {evidence.length ? <ul className="mt-4 space-y-3">{evidence.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline-variant/15 p-4"><div className="min-w-0"><p className="font-bold text-primary">{evidencePurposeLabel(item.purpose)}</p><p className="mt-1 text-xs text-secondary">Document submitted for this case</p></div><Button type="button" variant="secondary" disabled={openingEvidenceId !== null} aria-label={`View ${evidencePurposeLabel(item.purpose)} document`} onClick={() => void openEvidence(item)}>{openingEvidenceId === item.id ? 'Opening…' : 'View document'}</Button></li>)}</ul> : <div className="mt-4 rounded-2xl border border-dashed border-outline-variant/25 bg-slate-50 p-4"><p className="text-sm font-semibold text-primary">No documents are available for this case</p><p className="mt-1 text-sm text-secondary">Ask Trust &amp; Safety for help if you expected to see a submitted document here.</p></div>}
+                  {evidence.length ? <ul className="mt-4 space-y-3">{evidence.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-outline-variant/15 p-4"><div className="min-w-0"><p className="font-bold text-primary">{evidencePurposeLabel(item.purpose)}</p><p className="mt-1 text-xs text-secondary">Document submitted for this case</p></div><Button type="button" variant="secondary" disabled={openingEvidenceId !== null} aria-label={`View ${evidencePurposeLabel(item.purpose)} document`} onClick={() => void openEvidence(item)}>{openingEvidenceId === item.id ? 'Opening…' : 'View document'}</Button></li>)}</ul> : <div className="mt-4 rounded-lg border border-dashed border-outline-variant/25 bg-slate-50 p-4"><p className="text-sm font-semibold text-primary">No documents are available for this case</p><p className="mt-1 text-sm text-secondary">Ask Trust &amp; Safety for help if you expected to see a submitted document here.</p></div>}
                 </section>
               </div>
 
-              {detail.state === 'under_review' ? <section className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
+              {electronicChecks.length || electronicFields.length ? <section className="rounded-xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
+                <h3 className="text-lg font-extrabold text-primary">Electronic identity checks</h3>
+                <p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">Verified means the electronic identity check passed. Profile KYC approval still requires the assigned reviewer to attest to each required check.</p>
+                <div className="mt-4 grid gap-3 lg:grid-cols-2">{electronicChecks.map(renderElectronicCheck)}</div>
+                {electronicFields.some((field) => !electronicChecks.some((item) => item.acceptedDecision?.field === field)) ? <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">An electronic check needs resolution or its review details are unavailable. Refresh the case before approving.</p> : null}
+              </section> : null}
+
+              {detail.state === 'under_review' ? <section className="rounded-xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
                 <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Reviewer checklist</p><h3 className="mt-1 text-lg font-extrabold text-primary">Review submitted documents</h3><p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">The document checklist is built from the evidence submitted for this case. The applicant’s documents and the case requirements are listed separately below.</p></div>
                 {malformedCheckList ? <p role="status" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">This case includes a checklist item we cannot display. Refresh the case before making a decision.</p> : null}
-                {detail.approvalBlockers?.length ? <div role="status" className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4"><h4 className="font-bold text-amber-950">Approval cannot proceed yet</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">{detail.approvalBlockers.map((blocker, index) => <li key={`${formatBlocker(blocker)}-${index}`}>{formatBlocker(blocker)}</li>)}</ul><p className="mt-2 text-xs text-amber-900">These checks are required for this case. Complete them and refresh before making a decision.</p></div> : null}
-                <div className="mt-5 rounded-2xl border border-outline-variant/15 p-4">
+                {detail.approvalBlockers?.length ? <div role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4"><h4 className="font-bold text-amber-950">Approval cannot proceed yet</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">{detail.approvalBlockers.map((blocker, index) => <li key={`${formatBlocker(blocker)}-${index}`}>{formatBlocker(blocker)}</li>)}</ul><p className="mt-2 text-xs text-amber-900">These checks are required for this case. Complete them and refresh before making a decision.</p></div> : null}
+                <div className="mt-5 rounded-lg border border-outline-variant/15 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-bold text-primary">Document checks</h4><p className="mt-1 text-sm text-secondary">Review only documents submitted and referenced in this case.</p></div><span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-800">{documentFields.length} {documentFields.length === 1 ? 'document' : 'documents'}</span></div>
                   {documentFields.length ? <div className="mt-4 space-y-4">{documentFields.map(renderCheckCard)}</div> : <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-secondary">There are no document-specific checks. Review the case requirements below and resolve any listed issues.</p>}
                 </div>
-                {applicantCheckFields.length ? <details className="mt-4 rounded-2xl border border-outline-variant/15 p-4"><summary className="cursor-pointer list-inside text-sm font-bold text-primary">Additional applicant and case checks <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs">{applicantCheckFields.length}</span><span className="mt-1 block pl-5 text-xs font-normal text-secondary">These are additional checks about the applicant and case. Complete them before deciding.</span></summary><div className="mt-4 space-y-4">{applicantCheckFields.map(renderCheckCard)}</div></details> : null}
+                {applicantCheckFields.length ? <details className="mt-4 rounded-lg border border-outline-variant/15 p-4"><summary className="cursor-pointer list-inside text-sm font-bold text-primary">Additional applicant and case checks <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs">{applicantCheckFields.length}</span><span className="mt-1 block pl-5 text-xs font-normal text-secondary">These are additional checks about the applicant and case. Complete them before deciding.</span></summary><div className="mt-4 space-y-4">{applicantCheckFields.map(renderCheckCard)}</div></details> : null}
                 {!fields.length && !malformedCheckList ? <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-secondary">No approval checks are available. Refresh the case before making a decision.</p> : null}
-                <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-outline-variant/10 pt-4">
-                  {canReview ? <Button type="button" disabled={approvalDisabledReasons.length > 0} onClick={() => void runProtected('approve')}>Approve KYC after confirming with your authenticator app</Button> : null}
-                  {approvalDisabledReasons.length ? <ul role="status" className="space-y-1 text-xs text-secondary">{approvalDisabledReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p role="status" className="text-xs text-secondary">All required checks are filled. Your decision will be checked again before it is saved.</p>}
-                </div>
-              </section> : detail.state === 'submitted' ? <section className="rounded-3xl border border-indigo-200 bg-indigo-50 p-5 shadow-sm md:p-6">
+              </section> : detail.state === 'submitted' ? <section className="rounded-xl border border-indigo-200 bg-indigo-50 p-5 shadow-sm md:p-6">
                 <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Claim required</p>
                 <h3 className="mt-1 text-lg font-extrabold text-primary">Start the review before completing checks</h3>
                 <p className="mt-2 max-w-3xl text-sm leading-5 text-secondary">This case has not been assigned to a reviewer yet. Claim it first. The review checklist will appear once the case is assigned.</p>
                 {canReview ? <Button type="button" className="mt-4" disabled={claiming || stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void runProtected('claim')}>{claiming ? 'Claiming case…' : 'Claim case to begin review'}</Button> : <p role="status" className="mt-4 text-sm text-secondary">This staff profile can read cases but cannot claim or review them.</p>}
-              </section> : <section role="status" className="rounded-3xl border border-outline-variant/15 bg-slate-50 p-5 shadow-sm md:p-6">
+              </section> : <section role="status" className="rounded-xl border border-outline-variant/15 bg-slate-50 p-5 shadow-sm md:p-6">
                 <p className="text-xs font-bold uppercase tracking-wide text-secondary">Review checklist unavailable</p>
                 <h3 className="mt-1 text-lg font-extrabold text-primary">This case is {humanize(detail.state).toLowerCase()}</h3>
                 <p className="mt-2 text-sm leading-5 text-secondary">The checklist and decision buttons appear only while you are reviewing the case.</p>
               </section>}
 
-              {canReview && detail.state === 'under_review' ? <section className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
-                <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Case decision</p><h3 className="mt-1 text-lg font-extrabold text-primary">Reject this case</h3><p className="mt-1 text-sm text-secondary">Sensitive decisions need a fresh two-step confirmation. Your access and case assignment are checked before you decide.</p></div>
-                <div className="mt-4 flex flex-wrap items-end gap-3"><label className="text-sm font-semibold text-primary">Rejection reason<select aria-label="Rejection reason" value={reasonCode} onChange={(event) => setReasonCode(event.target.value as 'DOCUMENT_UNREADABLE')} className="mt-1 block rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-normal"><option value="DOCUMENT_UNREADABLE">Document is unreadable</option></select></label><Button type="button" variant="secondary" disabled={detail.state !== 'under_review' || stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void runProtected('reject')}>Reject after confirming with your authenticator app</Button></div>
+              {canReview && detail.state === 'under_review' ? <section className="rounded-xl border border-outline-variant/15 bg-white p-4 shadow-sm sm:p-6">
+                <div><p className="text-xs font-semibold uppercase tracking-widest text-secondary">Final step</p><h3 className="mt-1 text-lg font-bold text-primary">Case decision</h3><p className="mt-1 text-sm text-secondary">Your access and the case assignment are checked again before a decision is saved.</p></div>
+                <div className="mt-4 rounded-lg bg-slate-50 p-4">
+                  <h4 className="text-sm font-semibold text-primary">Approval readiness</h4>
+                  {approvalDisabledReasons.length ? <ul role="status" className="mt-2 list-disc space-y-1 pl-5 text-sm text-secondary">{approvalDisabledReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p role="status" className="mt-2 text-sm text-secondary">All required checks are filled. Confirm with your authenticator to approve.</p>}
+                  <Button type="button" className="mt-3" disabled={approvalDisabledReasons.length > 0} onClick={() => void runProtected('approve')}>Approve KYC after confirming with your authenticator app</Button>
+                </div>
+                <div className="mt-4 border-t border-outline-variant/15 pt-4"><h4 className="text-sm font-semibold text-primary">Reject case</h4><div className="mt-2 flex flex-col items-start gap-3 sm:flex-row sm:items-end"><label className="w-full text-sm font-semibold text-primary sm:w-auto">Rejection reason<select aria-label="Rejection reason" value={reasonCode} onChange={(event) => setReasonCode(event.target.value as 'DOCUMENT_UNREADABLE')} className="mt-1 block w-full rounded-lg border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-normal"><option value="DOCUMENT_UNREADABLE">Document is unreadable</option></select></label><Button type="button" variant="secondary" disabled={detail.state !== 'under_review' || stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void runProtected('reject')}>Reject after confirming with your authenticator app</Button></div></div>
               </section> : null}
 
-              <section className="rounded-3xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Audit trail</p><h3 className="mt-1 text-lg font-extrabold text-primary">Case history</h3></div>
+              <section className="rounded-xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Audit trail</p><h3 className="mt-1 text-lg font-extrabold text-primary">Case history</h3></div>
                 <ol className="mt-4 space-y-3">{history?.events.map((event) => <li key={event.id} className="flex gap-3"><span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-indigo-500" aria-hidden="true" /><div className="min-w-0 flex-1 rounded-xl bg-slate-50 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-primary">{humanize(event.action)}</p><time className="text-xs text-secondary">{readableDate(event.at)}</time></div></div></li>)}{!history?.events.length ? <li className="text-sm text-secondary">No review history is available yet.</li> : null}</ol>
                 {history?.nextCursor ? <Button type="button" variant="secondary" className="mt-3" onClick={() => void loadMoreHistory()}>Load more history</Button> : null}
               </section>
@@ -606,7 +687,7 @@ const ManageKyc = () => {
         </div>
 
         <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={stepUp.cancel} onSubmit={completeProtected} />
-                {filePreview ? <ModalPortal><div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 p-3 sm:p-6"><section role="dialog" aria-modal="true" aria-label="Protected case evidence" className="flex h-[92vh] w-full max-w-6xl flex-col rounded-2xl bg-white p-4 shadow-2xl"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/10 pb-3"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Private document</p><h2 className="mt-1 font-bold text-primary">{filePreview.title}</h2><p className="mt-0.5 text-xs text-secondary">This file is available only to authorised reviewers.</p></div><Button type="button" variant="secondary" onClick={() => { URL.revokeObjectURL(filePreview.url); setFilePreview(null); }}>Close document</Button></div><div className="mt-3 min-h-0 flex-1"><AuthorizedFilePreview url={filePreview.url} mimeType={filePreview.mimeType} alt={filePreview.title} /></div></section></div></ModalPortal> : null}
+                {filePreview ? <ModalPortal><div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 p-3 sm:p-6"><section role="dialog" aria-modal="true" aria-label="Protected case evidence" className="flex h-[92vh] w-full max-w-6xl flex-col rounded-lg bg-white p-4 shadow-2xl"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/10 pb-3"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Private document</p><h2 className="mt-1 font-bold text-primary">{filePreview.title}</h2><p className="mt-0.5 text-xs text-secondary">This file is available only to authorised reviewers.</p></div><Button type="button" variant="secondary" onClick={() => { URL.revokeObjectURL(filePreview.url); setFilePreview(null); }}>Close document</Button></div><div className="mt-3 min-h-0 flex-1"><AuthorizedFilePreview url={filePreview.url} mimeType={filePreview.mimeType} alt={filePreview.title} /></div></section></div></ModalPortal> : null}
       </main>
     </AdminLayout>
   );

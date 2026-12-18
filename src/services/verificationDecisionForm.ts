@@ -1,4 +1,4 @@
-import { verificationDecisionSources, type VerificationCaseCheck, type VerificationDecisionSource } from './verificationCaseService';
+import { verificationDecisionSources, type StaffElectronicCheck, type VerificationCaseCheck, type VerificationDecisionSource } from './verificationCaseService';
 
 export { verificationDecisionSources };
 
@@ -14,9 +14,41 @@ export interface VerificationDecisionCheckDraft {
 export const isEvidenceDecisionCheck = (field: string): boolean => field.toLowerCase().startsWith('evidence.');
 
 export const isScumlDecisionCheck = (field: string): boolean => /scuml/i.test(field);
+export const isElectronicDecisionCheck = (field: string): boolean => /^electronic\.(bvn|nin)\./.test(field);
+
+export const electronicReviewReference = (item: StaffElectronicCheck): string =>
+  `REALTIQ electronic ${item.kind.toUpperCase()} check ${item.checkId}`;
+
+export const electronicDecisionForField = (field: string, checks: StaffElectronicCheck[] | undefined) => {
+  const matches = (Array.isArray(checks) ? checks : []).filter((item) => item?.acceptedDecision?.field === field);
+  if (matches.length !== 1) return undefined;
+  const item = matches[0];
+  const decision = item.acceptedDecision;
+  const format = decision?.referenceFormat;
+  if (item.status !== 'verified' || typeof item.checkId !== 'string' || !item.checkId.trim() || !item.reviewerAttestationRequired || !decision ||
+      decision.source !== 'approved_provider' || !format || format.type !== 'string' ||
+      !Number.isSafeInteger(format.minLength) || !Number.isSafeInteger(format.maxLength) ||
+      format.minLength < 1 || format.maxLength < format.minLength ||
+      (item.actionRequired !== null && item.actionRequired !== 'reviewer_attestation_before_approval')) return undefined;
+  return item;
+};
+
+export const buildCaseDecisionCheck = (field: string, draft: VerificationDecisionCheckDraft, electronicChecks?: StaffElectronicCheck[]) => {
+  if (!isElectronicDecisionCheck(field) && !electronicChecks?.some((item) => item?.acceptedDecision?.field === field)) return buildVerificationDecisionCheck(field, draft);
+  const decision = electronicDecisionForField(field, electronicChecks)?.acceptedDecision;
+  if (!decision) return { error: 'The electronic check needs resolution or updated case information.' };
+  const reference = draft.reference;
+  const format = decision.referenceFormat;
+  if (typeof reference !== 'string' || /[\u0000-\u001f]/.test(reference) ||
+      !reference.trim() || reference.length < format.minLength || reference.length > Math.min(1000, format.maxLength)) {
+    return { error: 'Enter a valid electronic review reference of up to 1,000 characters without control characters.' };
+  }
+  return { check: { field: decision.field, source: decision.source, reference: reference.trim() } as VerificationCaseCheck };
+};
 
 export const verificationSourcesForCheck = (field: string): readonly VerificationDecisionSource[] => {
   const normalized = field.toLowerCase();
+  if (normalized.startsWith('electronic.bvn.') || normalized.startsWith('electronic.nin.')) return ['approved_provider'];
   const isRegistrationOrProfessionalEvidence = isEvidenceDecisionCheck(field)
     && (normalized.includes('registration') || normalized.includes('professional'));
   return isRegistrationOrProfessionalEvidence

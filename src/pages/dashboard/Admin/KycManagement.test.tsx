@@ -70,7 +70,7 @@ const detail = {
 };
 
 const chooseCase = async () => {
-  await userEvent.click(await screen.findByRole('button', { name: /case-1/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /company buyer/i }));
   await screen.findByRole('heading', { name: 'Applicant information' });
 };
 
@@ -95,6 +95,48 @@ describe('ManageKyc current decision contract', () => {
     });
   });
 
+  it('renders safe electronic metadata and binds the entered reference to the returned decision', async () => {
+    const electronic = (kind: 'bvn' | 'nin', simulated: boolean) => ({
+      checkId: `${kind}-check`, kind, status: 'verified', simulated, completedAt: '2026-12-18T10:30:00Z',
+      reviewerAttestationRequired: true, furtherActionRequired: true, actionRequired: 'reviewer_attestation_before_approval',
+      acceptedDecision: { field: `electronic.${kind}.${kind}-check`, source: 'approved_provider', referenceFormat: {
+        type: 'string', minLength: 1, maxLength: 1000, nonWhitespaceRequired: true, controlCharactersAllowed: false,
+      } },
+    });
+    mocks.staffCase.mockResolvedValue({ ...detail, requiredChecks: ['electronic.bvn.bvn-check', 'electronic.nin.nin-check'],
+      electronicChecks: [{ ...electronic('bvn', false), number: 'private-number', dateOfBirth: 'private-birth', mobileNo: 'private-phone', providerDetails: 'private-response' }, electronic('nin', true)] });
+    render(<ManageKyc />);
+    await userEvent.click(await screen.findByRole('button', { name: /company buyer/i }));
+    expect(await screen.findByRole('heading', { name: 'Electronic identity checks' })).toBeInTheDocument();
+    expect(screen.getByText('Simulated test result')).toBeInTheDocument();
+    expect(screen.getByText('Live result')).toBeInTheDocument();
+    expect(screen.getAllByText('Completed')).toHaveLength(2);
+    for (const value of ['private-number', 'private-birth', 'private-phone', 'private-response']) expect(screen.queryByText(value)).not.toBeInTheDocument();
+    expect(screen.getByText('REALTIQ electronic BVN check bvn-check')).toBeInTheDocument();
+    expect(screen.getByText('REALTIQ electronic NIN check nin-check')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: /reviewed this BVN electronic result/i }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /reviewed this NIN simulated test result/i }));
+    await userEvent.click(screen.getByRole('button', { name: /Approve KYC/ }));
+    await waitFor(() => expect(mocks.begin).toHaveBeenCalledWith(expect.objectContaining({ body: {
+      expectedVersion: 4, decision: 'approved', checks: [
+        { field: 'electronic.bvn.bvn-check', source: 'approved_provider', reference: 'REALTIQ electronic BVN check bvn-check' },
+        { field: 'electronic.nin.nin-check', source: 'approved_provider', reference: 'REALTIQ electronic NIN check nin-check' },
+      ],
+    } })));
+  }, 15000);
+
+  it('blocks electronic attestation when the result is unavailable', async () => {
+    mocks.staffCase.mockResolvedValue({ ...detail, requiredChecks: ['electronic.bvn.check-1'], electronicChecks: [{
+      checkId: 'check-1', kind: 'bvn', status: 'unavailable', simulated: false, completedAt: null,
+      reviewerAttestationRequired: false, furtherActionRequired: true, actionRequired: 'resolve_electronic_identity_check', acceptedDecision: null,
+    } ] });
+    render(<ManageKyc />);
+    await userEvent.click(await screen.findByRole('button', { name: /company buyer/i }));
+    expect(await screen.findByText(/This electronic check needs resolution/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /reviewed this BVN/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Approve KYC/ })).toBeDisabled();
+  });
+
   it('uses fixed source choices, optional actual expiry, and server-required SCUML applicability in the bound decision body', async () => {
     render(<ManageKyc />);
     await chooseCase();
@@ -104,15 +146,15 @@ describe('ManageKyc current decision contract', () => {
     expect(within(sourceSelects[0]).getByRole('option', { name: 'Official registry' })).toBeInTheDocument();
     expect(within(sourceSelects[0]).getByRole('option', { name: 'Approved provider' })).toBeInTheDocument();
     await userEvent.selectOptions(sourceSelects[0], 'official_registry');
-    await userEvent.type(screen.getAllByLabelText(/Private supporting reference/)[0], 'registration-evidence-ref');
+    await userEvent.type(screen.getAllByLabelText(/Reference used for this decision/)[0], 'registration-evidence-ref');
 
     await userEvent.click(screen.getByText(/Additional applicant and case checks/));
     await userEvent.selectOptions(sourceSelects[1], 'original_document');
-    await userEvent.type(screen.getAllByLabelText(/Private supporting reference/)[1], 'scuml-certificate-ref');
-    await userEvent.selectOptions(screen.getByLabelText('SCUML applicability'), 'required');
-    expect(screen.getByText(/Both options require a private supporting reference/)).toBeInTheDocument();
+    await userEvent.type(screen.getAllByLabelText(/Reference used for this decision/)[1], 'scuml-certificate-ref');
+    await userEvent.selectOptions(screen.getByLabelText('SCUML certificate requirement'), 'required');
+    expect(screen.getByText(/Enter a reference for either answer/)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Approve KYC with authenticator' }));
+    await userEvent.click(screen.getByRole('button', { name: /Approve KYC/ }));
     const expectedBody = {
       expectedVersion: 4,
       decision: 'approved',
@@ -136,10 +178,10 @@ describe('ManageKyc current decision contract', () => {
     expect(screen.getByLabelText(/Document expiry date/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/non-expiring/i)).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText(/^Decision source for /), 'original_document');
-    await userEvent.type(screen.getByLabelText(/Private supporting reference/), 'nin-evidence-ref');
-    await userEvent.click(screen.getByRole('button', { name: 'Approve KYC with authenticator' }));
+    await userEvent.type(screen.getByLabelText(/Reference used for this decision/), 'nin-evidence-ref');
+    await userEvent.click(screen.getByRole('button', { name: /Approve KYC/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Complete decision step-up' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('No non-expiring exception is currently configured.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This document must have a future expiry date.');
   });
 
   it('shows applicant details and linked uploaded evidence in a readable form instead of raw JSON', async () => {
@@ -167,7 +209,7 @@ describe('ManageKyc current decision contract', () => {
 
     await waitFor(() => expect(mocks.staffEvidenceContent).toHaveBeenCalledWith('case-1', 'nin-evidence-1'));
     expect(await screen.findByRole('dialog', { name: 'Protected case evidence' })).toBeInTheDocument();
-    expect(screen.getByText('The content was retrieved through the authorized case evidence route.')).toBeInTheDocument();
+    expect(screen.getByText('This file is available only to authorised reviewers.')).toBeInTheDocument();
   });
 
   it('refreshes obsolete applicant-only checks and uses only the latest requiredChecks for approval', async () => {
@@ -192,9 +234,9 @@ describe('ManageKyc current decision contract', () => {
     expect(screen.queryByLabelText('Decision source for applicant.identity_route')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Decision source for applicant.country_of_residence')).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText(/^Decision source for /), 'original_document');
-    await userEvent.type(screen.getByLabelText(/Private supporting reference/), 'nin-evidence-reference');
+    await userEvent.type(screen.getByLabelText(/Reference used for this decision/), 'nin-evidence-reference');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Approve KYC with authenticator' }));
+    await userEvent.click(screen.getByRole('button', { name: /Approve KYC/ }));
     const expectedBody = {
       expectedVersion: 4,
       decision: 'approved',
@@ -221,11 +263,11 @@ describe('ManageKyc current decision contract', () => {
     await chooseCase();
 
     expect(mocks.staffCase).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('alert')).toHaveTextContent(/still contains applicant-only checks/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/checks that reviewers should not be asked to complete/);
     expect(screen.queryByLabelText('Decision source for countryOfResidence')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Decision source for applicant.identity_route')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Decision source for applicant.country_of_residence')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Approve KYC with authenticator' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Approve KYC/ })).toBeDisabled();
     expect(mocks.begin).not.toHaveBeenCalled();
   });
 
@@ -237,7 +279,7 @@ describe('ManageKyc current decision contract', () => {
     await chooseCase();
 
     expect(screen.queryByText('Reviewer checklist')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Approve KYC with authenticator' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Approve KYC/ })).not.toBeInTheDocument();
     expect(screen.getByText('Start the review before completing checks')).toBeInTheDocument();
     const claimButton = screen.getByRole('button', { name: 'Claim case to begin review' });
     expect(claimButton).toBeEnabled();
@@ -246,7 +288,7 @@ describe('ManageKyc current decision contract', () => {
     expect(mocks.begin).not.toHaveBeenCalled();
     expect(mocks.claimCase).toHaveBeenCalledWith('case-1', { expectedVersion: 4 });
     expect(await screen.findByRole('heading', { name: 'Review submitted documents' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Approve KYC with authenticator' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Approve KYC/ })).toBeDisabled();
   });
 
   it('explains when a document expiry entered by the reviewer is no longer in the future', async () => {
@@ -254,18 +296,18 @@ describe('ManageKyc current decision contract', () => {
     render(<ManageKyc />);
     await chooseCase();
     await userEvent.selectOptions(screen.getByLabelText(/^Decision source for /), 'original_document');
-    await userEvent.type(screen.getByLabelText(/Private supporting reference/), 'nin-reference');
+    await userEvent.type(screen.getByLabelText(/Reference used for this decision/), 'nin-reference');
     fireEvent.change(screen.getByLabelText(/Document expiry date/), { target: { value: '2000-01-01T12:12' } });
 
-    expect(screen.getByRole('button', { name: 'Approve KYC with authenticator' })).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Enter a future expiry date from the document for National identity number (NIN).');
+    expect(screen.getByRole('button', { name: /Approve KYC/ })).toBeDisabled();
+    expect(screen.getByText(/Enter a future expiry date from the document/)).toBeInTheDocument();
   });
 
   it('clears private case details and ignores a late response after the active staff profile changes', async () => {
     let resolveDetail: ((value: typeof detail) => void) | undefined;
     mocks.staffCase.mockImplementationOnce(() => new Promise((resolve) => { resolveDetail = resolve; }));
     const view = render(<ManageKyc />);
-    const caseButton = await screen.findByRole('button', { name: /case-1/ });
+    const caseButton = await screen.findByRole('button', { name: /company buyer/i });
     await userEvent.click(caseButton);
     await waitFor(() => expect(mocks.staffCase).toHaveBeenCalledWith('case-1'));
 

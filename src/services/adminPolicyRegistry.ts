@@ -111,14 +111,14 @@ const definitions = {
     fields: [b('email', 'Email channel'), b('sms', 'SMS channel'), b('whatsapp', 'WhatsApp channel'), b('push', 'Push channel'), n('maxAttempts', 'Maximum delivery attempts', 1, 20), retrySeconds(604800, 'Enter exactly one nondecreasing delay per attempt.', 'maxAttempts')],
   },
   company_verification: {
-    label: 'Identity verification policy', category: 'Verification, trust, and credentials', department: 'compliance_data_protection',
-    fields: [objectArray('internationalIds', 'International ID definitions', [
+    label: 'Accepted international identity documents', category: 'Identity and profiles', department: 'compliance_data_protection',
+    fields: [objectArray('internationalIds', 'Accepted documents', [
       s('country', 'Country code', { pattern: '^[A-Z]{2}$', patternMessage: 'Use an uppercase two-letter country code.' }),
       s('key', 'Identifier key', { pattern: keyPattern, patternMessage: 'Use a lowercase identifier beginning with a letter; letters, digits, and underscores are allowed.' }),
       s('label', 'Label', { minLength: 1, maxLength: 120 }),
     ], 0, 1000)],
-    note: 'Only international identity document choices can be changed here. Nigerian identity requirements remain available; international identity checks stay unavailable until their accepted documents are set up.',
-    unconfiguredNote: 'International identity document choices have not been set up yet. No choices are added automatically.',
+    note: 'Set the document types accepted for international identity routes. Nigerian BVN and NIN checks are managed separately. An empty list means no international identity document types are accepted.',
+    unconfiguredNote: 'International identity document choices have not been set up yet. An empty list accepts no international document types. No choices are added automatically.',
   },
   verification_expiry_reminders: {
     label: 'Verification expiry reminders', category: 'Verification, trust, and credentials',

@@ -53,6 +53,30 @@ export interface VerificationCaseDetail extends VerificationCase {
   snapshot?: unknown;
   requiredChecks?: unknown[];
   approvalBlockers?: unknown[];
+  electronicChecks?: StaffElectronicCheck[];
+}
+
+// Safe staff-only projection returned by the case detail route.
+export interface StaffElectronicCheck {
+  checkId: string;
+  kind: 'bvn' | 'nin';
+  status: string;
+  simulated: boolean;
+  completedAt: string | null;
+  reviewerAttestationRequired: boolean;
+  furtherActionRequired: boolean;
+  actionRequired: string | null;
+  acceptedDecision: {
+    field: string;
+    source: 'approved_provider';
+    referenceFormat: {
+      type: 'string';
+      minLength: number;
+      maxLength: number;
+      nonWhitespaceRequired: boolean;
+      controlCharactersAllowed: boolean;
+    };
+  } | null;
 }
 
 export interface VerificationCasePage {
@@ -72,7 +96,7 @@ export interface VerificationCaseSubmission {
   people: VerificationCasePersonRoute[];
   identityRoute?: 'nigerian' | 'international';
   identityCountry?: string;
-  identityEvidence?: Array<{ purpose: string; evidenceId: string }>;
+  identityEvidence?: Array<{ purpose: string; evidenceId: string } | { purpose: 'bvn' | 'nin'; verificationId: string }>;
 }
 
 export interface VerificationCaseHistoryPage {

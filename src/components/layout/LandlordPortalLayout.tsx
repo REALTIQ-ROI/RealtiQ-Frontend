@@ -79,7 +79,7 @@ const LandlordPortalLayout = ({ active, title, topLeft, topRight, children }: La
       <aside ref={sidebarRef} className={`h-screen w-64 fixed left-0 top-0 flex flex-col bg-slate-50 border-r border-slate-200 z-50 overflow-y-auto overscroll-contain transition-transform lg:translate-x-0 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="p-6">
           <h1 className="text-xl font-black text-slate-900 tracking-tight">REALTIQ</h1>
-          <p className="text-xs text-secondary font-medium uppercase tracking-widest mt-1">{isDeveloperProfile ? 'Developer Portal' : 'Seller Portal'}</p>
+          <p className="text-xs text-secondary font-medium uppercase tracking-widest mt-1">{isDeveloperProfile ? 'Developer Portal' : activeProfile?.kind === 'owner' ? 'Owner Portal' : 'Seller Portal'}</p>
         </div>
 
         <nav className="flex flex-col gap-2 px-4 pb-6">

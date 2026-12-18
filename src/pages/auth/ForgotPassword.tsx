@@ -105,7 +105,7 @@ const ForgotPassword = () => {
 
       <p className="mt-5 text-center text-sm text-secondary">
         <Link to="/auth/owner/login" className="font-semibold text-primary hover:underline">
-          Seller Portal
+          Owner Portal
         </Link>
       </p>
     </AuthLayout>

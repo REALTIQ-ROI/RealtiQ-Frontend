@@ -1124,9 +1124,9 @@ const AdminPolicies = () => {
 
   const canManagePolicy = (key: AdminPolicyKey) => {
     if (!canManagePolicies) return false;
-    if (key === 'retention' || key === 'data_protection_review') {
+    if (key === 'retention' || key === 'data_protection_review' || key === 'company_verification') {
       return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly &&
-        adminAccess.effectiveDepartments?.includes('compliance_data_protection') &&
+        (adminAccess.effectiveDepartments?.includes('compliance_data_protection') || (key === 'company_verification' && adminAccess.isExecutive)) &&
         hasAdminCapability(adminAccess, 'policies.manage'));
     }
     if (key === 'title_verification_state_bands') {
