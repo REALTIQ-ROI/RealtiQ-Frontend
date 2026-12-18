@@ -24,7 +24,6 @@ const navItems = [
   { to: '/dashboard/buyer/sale-negotiations', icon: 'handshake', label: 'Purchase Negotiations' },
   { to: '/messages', icon: 'chat', label: 'Messages' },
   { to: '/dashboard/notifications', icon: 'notifications', label: 'Notifications' },
-  { to: '/dashboard/trust', icon: 'verified_user', label: 'Account Trust' },
   { to: '/dashboard/profile-trust', icon: 'workspace_premium', label: 'Profile Trust' },
   { to: '/dashboard/verification', icon: 'fact_check', label: 'KYC & Verification' },
   { to: '/dashboard/organization', icon: 'groups', label: 'Organization Team' },

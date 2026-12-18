@@ -140,9 +140,7 @@ import Messages from '../pages/dashboard/Messages';
 import Personalisation from '../pages/dashboard/Personalisation';
 import Notifications from '../pages/dashboard/Notifications';
 import ValuationPage from '../pages/dashboard/ValuationPage';
-import TrustAccount from '../pages/dashboard/TrustAccount';
 import ProfileTrust from '../pages/dashboard/ProfileTrust';
-import TrustAppeals from '../pages/dashboard/Admin/TrustAppeals';
 import ProfileTrustAppeals from '../pages/dashboard/Admin/ProfileTrustAppeals';
 import Group07PartnerOperations from '../pages/dashboard/Admin/Group07PartnerOperations';
 import SocialModeration from '../pages/dashboard/Admin/SocialModeration';
@@ -258,7 +256,7 @@ const AppRoutes = () => {
           <Route path='/dashboard/community-tools' element={<CommunityGrowthTools />} />
           <Route path='/dashboard/partner-workspace' element={<PartnerWorkspace />} />
           <Route path='/dashboard/notifications' element={<Notifications />} />
-          <Route path='/dashboard/trust' element={<TrustAccount />} />
+          <Route path='/dashboard/trust' element={<Navigate to="/dashboard/profile-trust" replace />} />
           <Route path='/dashboard/profile-trust' element={<ProfileTrust />} />
           <Route path='/dashboard/organization' element={<OrganizationManagement />} />
           <Route path='/dashboard/billing' element={<ProfileBilling />} />
@@ -350,7 +348,7 @@ const AppRoutes = () => {
         <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
           <Route element={<AdminAccessRoute />}>
             <Route path="/asdfghjkl;mnbvcxz" element={adminPage('audit.read', <Suspense fallback={<div className="p-12 text-center" role="status">Opening audit reader…</div>}><AuditReader /></Suspense>, true)} />
-            <Route path='/dashboard/admin/trust-appeals' element={adminPage('trust.read', <TrustAppeals />)} />
+            <Route path='/dashboard/admin/trust-appeals' element={<Navigate to="/dashboard/admin/profile-trust-appeals" replace />} />
             <Route path='/dashboard/admin/profile-trust-appeals' element={adminPage('trust.read', <ProfileTrustAppeals />, true)} />
             <Route path='/dashboard/admin/partner-operations' element={adminPage('network.read', <Group07PartnerOperations />)} />
             <Route path='/dashboard/admin/social-moderation' element={adminPage('moderation.manage', <SocialModeration />)} />

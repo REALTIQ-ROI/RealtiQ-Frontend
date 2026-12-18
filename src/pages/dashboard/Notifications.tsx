@@ -163,7 +163,7 @@ const NotificationsContent = () => {
           {realtime.notificationsLoading && !visibleNotifications.length ? <p role='status' className='mb-3 text-sm text-slate-500'>Loading notifications…</p> : null}
           <div className='space-y-3' aria-label='Notification centre'>
             {visibleNotifications.length === 0 && !realtime.notificationsLoading && !realtime.notificationError ? <div className='grid min-h-64 place-items-center rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center'><div><span className='material-symbols-outlined mb-3 text-5xl text-slate-300'>{filter === 'unread' ? 'done_all' : 'notifications_none'}</span><h3 className='font-bold text-slate-800'>{filter === 'unread' ? 'You are all caught up' : 'No notifications yet'}</h3><p className='mt-1 text-sm text-slate-500'>{filter === 'unread' ? 'There are no unread notifications in this category.' : 'New account activity will appear here.'}</p></div></div> : visibleNotifications.map((item) => {
-              const meta = categoryMeta[item.category];
+              const meta = categoryMeta[item.category] ?? { label: 'Verification', icon: 'verified_user', tone: 'text-indigo-700 bg-indigo-50' };
               const route = safeNotificationRoute(item);
               return <article key={item.id} className={`group relative overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${item.readAt ? 'border-slate-200' : 'border-emerald-200'}`}>
                 {!item.readAt && <span className='absolute left-0 top-0 h-full w-1 bg-emerald-600' />}

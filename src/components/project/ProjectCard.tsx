@@ -1,3 +1,4 @@
+import ProfileTrustBadge from '../trust/ProfileTrustBadge';
 import FollowButton from '../ui/FollowButton';
 import { Link, useLocation } from 'react-router-dom';
 import type { ProjectCard as ProjectCardType } from '../../types';
@@ -109,7 +110,7 @@ const ProjectCard = ({ project, requirePublishedToView = false, horizontal = fal
 
         {horizontal && canViewProject ? <Link to={`/projects/${project.slug || project._id}/properties${location.search}`} state={navigationState} className="inline-flex min-h-11 items-center rounded-lg border border-outline-variant/30 px-3 py-2 text-sm font-bold">{typeof project.matchingUnitCount === 'number' ? 'View Matching Units' : 'View Available Units'}</Link> : null}
         <div className="flex items-center justify-between gap-3 border-t border-outline-variant/10 pt-4">
-          {project.developer?.name ? <div className="min-w-0 text-xs text-secondary"><p className="font-bold">Developer project</p><p className="mt-1 truncate">{project.developer.name}</p></div> : <span />}
+          {project.developer?.name ? <div className="min-w-0 text-xs text-secondary"><p className="font-bold">Developer project</p><p className="mt-1 truncate">{project.developer.name}</p><ProfileTrustBadge trust={project.developer.trust} kind="developer" /></div> : <span />}
           {canViewProject ? (
             <Link to={path} state={navigationState} className="text-sm font-bold text-primary hover:underline">{horizontal ? 'Open Project Page' : 'View project'}</Link>
           ) : (

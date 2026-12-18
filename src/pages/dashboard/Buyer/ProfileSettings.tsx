@@ -51,7 +51,6 @@ const ProfileSettings = () => {
           </div>
           <dl className="grid gap-x-8 gap-y-4 border-t border-outline-variant/20 px-5 py-5 text-sm sm:grid-cols-3 sm:px-7">
             <div><dt className="text-secondary">Phone</dt><dd className="mt-1 font-semibold">{account?.phoneVerified ? 'Verified' : 'Not verified'}</dd></div>
-            <div><dt className="text-secondary">Trust badge</dt><dd className="mt-1 font-semibold">{formatLabel(account?.trustBadge)}</dd></div>
             <div><dt className="text-secondary">Account role</dt><dd className="mt-1 font-semibold">{formatLabel(account?.role)}</dd></div>
           </dl>
           <details className="border-t border-outline-variant/20 px-5 py-4 sm:px-7">

@@ -1,3 +1,4 @@
+import ProfileTrustBadge from '../../components/trust/ProfileTrustBadge';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import PublicLayout from '../../components/layout/PublicLayout';
 import ProjectMediaGallery from '../../components/project/ProjectMediaGallery';
@@ -125,6 +126,7 @@ const ProjectDetails = () => {
                 <div>
                   <p className="text-xs font-bold uppercase tracking-widest text-secondary">Developer</p>
                   <p className="mt-1 font-black">{project.developer?.name || project.owner?.name || 'Not provided'}</p>
+                  <ProfileTrustBadge trust={project.developer?.trust} kind="developer" />
                 </div>
                 {project.launchDate ? <div>
                   <p className="text-xs font-bold uppercase tracking-widest text-secondary">Launch</p>

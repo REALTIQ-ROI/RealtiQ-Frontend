@@ -125,7 +125,6 @@ const LandlordSettings = () => {
             <summary className="cursor-pointer font-semibold text-primary">More account details</summary>
             <dl className="mt-4 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
               <div><dt className="text-secondary">Account role</dt><dd className="mt-1 font-semibold">{formatLabel(account?.role)}</dd></div>
-              <div><dt className="text-secondary">Trust badge</dt><dd className="mt-1 font-semibold">{formatLabel(account?.trustBadge)}</dd></div>
               <div><dt className="text-secondary">Verification reviewed</dt><dd className="mt-1 font-semibold">{formatDate(account?.kyc?.reviewedAt)}</dd></div>
               <div><dt className="text-secondary">Average rating</dt><dd className="mt-1 font-semibold">{typeof account?.ratingAverage === 'number' ? account.ratingAverage.toFixed(1) : '0.0'}</dd></div>
               <div><dt className="text-secondary">Ratings received</dt><dd className="mt-1 font-semibold">{account?.ratingCount ?? 0}</dd></div>

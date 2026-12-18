@@ -1,3 +1,4 @@
+import ProfileTrustBadge from '../trust/ProfileTrustBadge';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -205,6 +206,7 @@ const PropertyCard = ({
             </span>
           ) : null}
         </div>
+        <ProfileTrustBadge trust={property.ownerProfile?.trust} kind={property.ownerProfile?.kind} />
         <PaymentTypeBadges paymentTypes={paymentTypes} />
 
         <div className="flex flex-wrap items-center gap-3 text-xs text-on-surface-variant pt-3 border-t border-outline-variant/20">

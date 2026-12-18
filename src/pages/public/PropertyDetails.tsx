@@ -1,3 +1,4 @@
+import ProfileTrustBadge from '../../components/trust/ProfileTrustBadge';
 import ModalPortal from '../../components/ui/ModalPortal';
 import {
   useCallback,
@@ -26,7 +27,6 @@ import PublicLayout from '../../components/layout/PublicLayout';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import PropertyFxAgreement from '../../components/billing/PropertyFxAgreement';
-import SellerTrustBadge from '../../components/trust/SellerTrustBadge';
 import LoadingState from '../../components/ui/LoadingState';
 import { useAuth } from '../../contexts/AuthContext';
 import FavouriteButton from '../../components/phase2/FavouriteButton';
@@ -44,7 +44,6 @@ import {
   propertyService,
   type NearbyPropertySummary,
 } from '../../services/propertyService';
-import { userService } from '../../services/userService';
 import { tourService } from '../../services/tourService';
 import { titleVerificationService } from '../../services/titleVerificationService';
 import {
@@ -172,7 +171,6 @@ const PropertyDetails = () => {
   const [nearbyMapOpen, setNearbyMapOpen] = useState(false);
   const [activeMediaIndex, setActiveMediaIndex] = useState(0);
   const [showStickySummary, setShowStickySummary] = useState(false);
-  const [ownerTrustBadge, setOwnerTrustBadge] = useState<import('../../types/phase45').TrustBadge | null>(null);
   const mediaSectionRef = useRef<HTMLDivElement>(null);
   const propertyReference = property ? propertyRouteReference(property) : '';
   const gallerySlideCount = propertyGallerySlideCount(property);
@@ -349,13 +347,6 @@ const PropertyDetails = () => {
         : null),
     [property],
   );
-  useEffect(() => {
-    const ownerId = owner?._id ?? (property && typeof property.ownerId === 'string' ? property.ownerId : '');
-    if (!ownerId || !isAuthenticated) { setOwnerTrustBadge(null); return; }
-    let active = true;
-    userService.fetchUserById(ownerId).then((profile) => { if (active) setOwnerTrustBadge((profile.trustBadge as import('../../types/phase45').TrustBadge) || 'none'); }).catch(() => { if (active) setOwnerTrustBadge(null); });
-    return () => { active = false; };
-  }, [isAuthenticated, owner?._id, property]);
   const canPurchase = Boolean(
     property &&
     property.status === 'available' &&
@@ -1445,7 +1436,7 @@ const PropertyDetails = () => {
                     </span>
                   </div>
                   <div>
-                    <div className='flex flex-wrap items-center gap-2'><p className='font-bold text-sm'>{ownerName}</p><SellerTrustBadge badge={owner?.trustBadge ?? ownerTrustBadge} compact /></div>
+                    <div className='flex flex-wrap items-center gap-2'><p className='font-bold text-sm'>{ownerName}</p><ProfileTrustBadge trust={property?.ownerProfile?.trust} kind={property?.ownerProfile?.kind} /></div>
                   </div>
                 </div>
               </div>

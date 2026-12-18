@@ -30,7 +30,7 @@ describe('Manage Owners', () => {
     expect(screen.getByText('No email on file')).toBeInTheDocument();
   });
 
-  it('shows property counts, owner verification, contact details, and trust badge', async () => {
+  it('shows account details and verification without an account trust badge', async () => {
     vi.mocked(userService.fetchOwners).mockResolvedValue([
       {
         _id: 'owner-2',
@@ -42,7 +42,6 @@ describe('Manage Owners', () => {
         emailVerified: true,
         propertyCount: 6,
         ownerVerified: true,
-        trustBadge: 'gold',
       },
     ]);
 
@@ -58,7 +57,7 @@ describe('Manage Owners', () => {
     expect(screen.getByText('active')).toBeInTheDocument();
     expect(screen.getByText('Email verified')).toBeInTheDocument();
     expect(screen.getAllByText('Owner verified').length).toBeGreaterThan(0);
-    expect(screen.getByLabelText('gold RealtIQ trust badge')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/profile trust tier|RealtIQ trust badge/i)).not.toBeInTheDocument();
     expect(screen.getAllByText('6')).toHaveLength(2);
   });
 });

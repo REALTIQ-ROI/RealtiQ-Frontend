@@ -8,8 +8,13 @@ const followedUpdateTypes = new Set([
   'following.show_home',
   'following.social_post',
 ]);
+const verificationLifecycleTypes = new Set([
+  'verification_submitted', 'verification_claimed', 'verification_approved', 'verification_rejected',
+  'verification_superseded', 'verification_withdrawn', 'verification_review_reminder',
+  'verification_document_replaced', 'verification_expiry_reminder', 'verification_expired',
+]);
 export const isDisplayableNotification = (notification: RealtiqNotification) =>
-  allowedCategories.has(notification.category)
+  (allowedCategories.has(notification.category) || verificationLifecycleTypes.has(notification.type.replaceAll('.', '_')))
   && (notification.category !== 'followed_updates' || followedUpdateTypes.has(notification.type))
   && Boolean(notification.id && notification.title?.trim() && notification.body?.trim());
 

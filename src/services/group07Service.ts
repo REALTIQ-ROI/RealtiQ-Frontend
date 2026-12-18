@@ -4,19 +4,7 @@ const privateRead = { headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache'
 const enc = (value: string) => encodeURIComponent(value);
 
 export interface Group07Page<T> { items: T[]; nextCursor: string | null }
-export interface Group07Trust {
-  state: 'new' | 'established' | 'unavailable';
-  tier: string | null;
-  score: number | null;
-  components?: Record<string, { score: number | null; available?: boolean; count?: number | null }>;
-  sourceCounts?: Record<string, number | null>;
-  rating?: { average: number | null; qualifyingReviewCount: number } | null;
-  policyRevisions?: Record<string, number>;
-  unavailableCode?: string;
-  unavailableSignals?: string[];
-  evidenceFingerprint?: string;
-  adjustment?: { state: 'staff_adjusted'; decidedAt: string; reviewAt: string };
-}
+export type Group07Trust = import('../types/profileTrust').ProfileTrust;
 export interface Group07PublicReview {
   id: string; rating?: number; comment?: string; createdAt: string;
   reply?: { text: string; createdAt: string } | null; version?: number;
@@ -80,6 +68,7 @@ export interface Group07ProfileTrustAppeal {
   initialScore: number; initialTier: string; reason: string; state: string; version: number;
   adjustedScore: number | null; adjustedTier: string | null; decidedAt: string | null; expiresAt: string | null;
   outcomeDocument: { id: string; state: string; contentPath: string | null; issuanceErrorCode?: string } | null;
+  issuanceErrorCode?: string | null;
   createdAt: string; updatedAt: string; decisionReason?: string;
 }
 export interface Group07PrivatePost {
@@ -91,7 +80,7 @@ export interface Group07PrivatePost {
   reviewReason?: string | null; createdAt: string; updatedAt: string;
 }
 export interface Group07PublicPost {
-  id: string; author: { profileId?: string; name: string; roleLabel?: string; verified?: boolean; trustTier?: string | null };
+  id: string; author: { profileId?: string; name: string; roleLabel?: string; verified?: boolean; kind?: string; trust?: Group07Trust | null; trustTier?: string | null };
   caption: string; contentKind: string; hashtags: string[]; topic?: string; media: Array<{ id: string; kind: string; mimeType: string; url: string; coverUrl?: string | null; durationSeconds?: number; captionText?: string; cover?: unknown }>;
   tag?: { kind: string; id: string; title?: string; route?: string } | null; commentsEnabled: boolean; publishedAt: string;
   sponsored?: boolean; sponsorship?: { label: 'Sponsored'; clickPath: string };

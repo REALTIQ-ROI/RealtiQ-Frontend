@@ -95,9 +95,10 @@ const contract = {
 };
 
 const submitSelectedPrivateEvidence = async () => {
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload a document' })).toBeEnabled());
   await userEvent.click(screen.getByRole('button', { name: 'Upload a document' }));
-  await userEvent.selectOptions(screen.getByLabelText('Purpose'), 'nin');
-  await userEvent.selectOptions(screen.getByLabelText('Subject'), 'self');
+  await userEvent.selectOptions(screen.getByLabelText('Document needed for'), 'nin');
+  await userEvent.selectOptions(screen.getByLabelText('Who is this document for?'), 'self');
   const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
   if (!fileInput) throw new Error('Evidence file input was not rendered.');
   await userEvent.upload(fileInput, new File(['valid supported file bytes'], 'nin.pdf', { type: 'application/pdf' }));
@@ -106,6 +107,40 @@ const submitSelectedPrivateEvidence = async () => {
 };
 
 describe('landlord profile verification loading', () => {
+  it('saves a replacement separately without automatically submitting a new case', async () => {
+    const old = { id: 'old', profileId: 'profile-1', purpose: 'nin', subject: 'self', documentKind: 'nin', version: 1, previousEvidenceId: null, mimeType: 'application/pdf', size: 100, state: 'available', errorCode: null, contentValidatedAt: null, createdAt: '2026-11-01T10:00:00Z' };
+    const replacement = { ...old, id: 'new', version: 2, previousEvidenceId: 'old', createdAt: '2026-11-02T10:00:00Z' };
+    const rejected = { id: 'rejected', profileId: 'profile-1', kind: 'owner', structure: 'individual', draftVersion: 1, state: 'rejected', version: 3, rejectionCodes: ['DOCUMENT_UNREADABLE'], submittedAt: null, reviewedAt: null, expiresAt: null,
+      documentReview: [{ evidenceId: 'old', purpose: 'nin', documentKind: 'nin', version: 1, status: 'needs_update', reasonCode: 'DOCUMENT_UNREADABLE' }] };
+    let records: Array<typeof old | typeof replacement> = [old];
+    mocks.evidence.mockImplementation(async () => ({ evidence: records, nextCursor: null }));
+    mocks.cases.mockResolvedValue({ cases: [rejected], nextCursor: null });
+    mocks.uploadEvidence.mockImplementation(async () => { records = [replacement, old]; return replacement; });
+    mocks.updateOnboarding.mockResolvedValue({ ...draft, version: 2 });
+    render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
+    await submitSelectedPrivateEvidence();
+    const save = await screen.findByRole('button', { name: 'Save replacement to draft' });
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(mocks.createHolderCase).not.toHaveBeenCalled();
+    await userEvent.click(save);
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
+    await waitFor(() => expect(mocks.updateOnboarding).toHaveBeenCalledWith({ expectedVersion: 1, values: {} }, 'profile-1', expect.any(String)));
+    expect(mocks.createHolderCase).not.toHaveBeenCalled();
+  }, 15000);
+  it('keeps an unchanged approved response approved instead of announcing a new review', async () => {
+    mocks.profileKind = 'buyer';
+    mocks.profileStructure = 'company';
+    mocks.current.mockResolvedValue({ profile: { ...profile, kind: 'buyer', structure: 'company' } });
+    const approved = { id: 'approved-case', profileId: 'profile-1', kind: 'buyer', structure: 'company', draftVersion: 3, state: 'approved', version: 3, rejectionCodes: [], submittedAt: null, reviewedAt: null, expiresAt: null };
+    mocks.onboarding.mockResolvedValue({ ...draft, kind: 'buyer', structure: 'company', version: 3, values: { companyName: 'Example Ltd' } });
+    mocks.createHolderCase.mockResolvedValue(approved);
+    mocks.getHolderCase.mockResolvedValue(approved);
+    render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit saved draft for verification' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith('Your current verification remains approved.'));
+    expect(mocks.toastSuccess).not.toHaveBeenCalledWith(expect.stringContaining('submitted for review'));
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.profileId = 'profile-1';
@@ -155,11 +190,11 @@ describe('landlord profile verification loading', () => {
     expect(await screen.findByRole('heading', { name: 'Example Landlord' })).toBeInTheDocument();
     expect(await screen.findByRole('alert')).toHaveTextContent(/Private evidence did not load before the request timed out/i);
     expect(screen.getByRole('alert')).toHaveTextContent(/read-only request; no KYC submission or change was made/i);
-    expect(screen.getByText('No verification cases returned for this profile.')).toBeInTheDocument();
+    expect(screen.getByText('You have not sent a verification request for this profile yet.')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry evidence' }));
     await waitFor(() => expect(mocks.evidence).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText('No evidence records returned for this profile.')).toBeInTheDocument();
+    expect(await screen.findByText('You have not added any verification documents to this profile yet.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Example Landlord' })).toBeInTheDocument();
   }, 15000);
 
@@ -245,26 +280,25 @@ describe('landlord profile verification loading', () => {
     expect(await screen.findByRole('heading', { name: 'Example Landlord' })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('Identity documents'), 'nigerian');
 
-    expect(screen.getByLabelText('Evidence for nin')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Evidence for bvn')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Evidence for additional government id')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Evidence for proof of address')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Document for Nin')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Document for Bvn')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Document for Additional Government Id')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Document for Proof Of Address')).not.toBeInTheDocument();
     expect(screen.getByText(/No available bvn evidence has been uploaded/i)).toBeInTheDocument();
     expect(screen.getByText(/No available additional government id evidence has been uploaded/i)).toBeInTheDocument();
     expect(screen.getByText(/No available proof of address evidence has been uploaded/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Upload BVN evidence' }));
     expect(screen.getByRole('dialog', { name: 'Upload private evidence' })).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Upload private evidence' }).parentElement?.parentElement).toBe(document.body);
-    expect(screen.getByText('Document: BVN · For you')).toBeInTheDocument();
+    expect(screen.getByText('Document: BVN · You')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.getByRole('option', { name: /nin slip · version 1/i })).toHaveValue('evidence-nin-1');
+    expect(screen.getByRole('option', { name: /nin slip · Added/i })).toHaveValue('evidence-nin-1');
 
-    await userEvent.selectOptions(screen.getByLabelText('Evidence for nin'), 'evidence-nin-1');
+    await userEvent.selectOptions(screen.getByLabelText('Document for Nin'), 'evidence-nin-1');
     expect(screen.getByLabelText('Identity country')).toHaveValue('NG');
     expect(screen.getByLabelText('Identity country')).toHaveAttribute('readonly');
-    await userEvent.click(screen.getByRole('button', { name: 'Submit saved draft for verification' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/evidence is required for each configured identity purpose/i);
-    expect(screen.getByRole('alert')).toHaveTextContent(/bvn, additional government id, proof of address/i);
+    expect(screen.getByRole('button', { name: 'Submit saved draft for verification' })).toBeDisabled();
+
   });
 
   it('blocks individual international KYC when the backend accepted-ID list is empty', async () => {
@@ -309,10 +343,10 @@ describe('landlord profile verification loading', () => {
     await screen.findByRole('heading', { name: 'Example Landlord' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Upload a document' }));
-    await userEvent.selectOptions(screen.getByLabelText('Purpose'), 'nin');
-    await userEvent.selectOptions(screen.getByLabelText('Subject'), 'self');
-    expect(screen.getByText(/Replacing the latest evidence record · Version 4/i)).toBeInTheDocument();
-    expect(screen.getByText(/Current file state: Deleted/i)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Document needed for'), 'nin');
+    await userEvent.selectOptions(screen.getByLabelText('Who is this document for?'), 'self');
+    expect(screen.getByText(/This will replace your most recent NIN document/i)).toBeInTheDocument();
+    expect(screen.getByText(/Current document status: Removed/i)).toBeInTheDocument();
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error('Evidence file input was not rendered.');
     const selectedFile = new File(['private evidence'], 'nin.pdf', { type: 'application/pdf' });
@@ -328,7 +362,7 @@ describe('landlord profile verification loading', () => {
     await userEvent.click(verifyButton);
 
     await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(
-      'Private evidence uploaded successfully and is available for selection. KYC approval is a separate step.',
+      'Replacement uploaded. Save the updated draft, then submit it for review.',
     ));
     expect(mocks.uploadEvidence).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Not Submitted/i)).toBeInTheDocument();
@@ -346,9 +380,9 @@ describe('landlord profile verification loading', () => {
     expect(uploadForm.getAll('file')).toHaveLength(1);
     expect(screen.queryByRole('dialog', { name: 'Upload private evidence' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Upload a document' }));
-    expect(screen.getByLabelText('Purpose')).toHaveValue('');
-    expect(screen.getByLabelText('Subject')).toHaveValue('');
-    expect(screen.getByLabelText('Document kind')).toHaveValue('');
+    expect(screen.getByLabelText('Document needed for')).toHaveValue('');
+    expect(screen.getByLabelText('Who is this document for?')).toHaveValue('');
+    expect(screen.getByLabelText('Document type')).toHaveValue('');
     expect(document.querySelector<HTMLInputElement>('input[type="file"]')).toHaveValue('');
   }, 15000);
 
@@ -361,8 +395,8 @@ describe('landlord profile verification loading', () => {
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Example Landlord' });
     await userEvent.click(screen.getByRole('button', { name: 'Upload a document' }));
-    await userEvent.selectOptions(screen.getByLabelText('Purpose'), 'nin');
-    await userEvent.selectOptions(screen.getByLabelText('Subject'), 'self');
+    await userEvent.selectOptions(screen.getByLabelText('Document needed for'), 'nin');
+    await userEvent.selectOptions(screen.getByLabelText('Who is this document for?'), 'self');
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error('Evidence file input was not rendered.');
     await userEvent.upload(fileInput, new File(['first private evidence'], 'nin.pdf', { type: 'application/pdf' }));
@@ -389,9 +423,9 @@ describe('landlord profile verification loading', () => {
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Example Landlord' });
     await userEvent.click(screen.getByRole('button', { name: 'Upload a document' }));
-    await userEvent.selectOptions(screen.getByLabelText('Purpose'), 'nin');
-    await userEvent.selectOptions(screen.getByLabelText('Subject'), 'self');
-    await userEvent.selectOptions(screen.getByLabelText('Document kind'), 'nin_slip');
+    await userEvent.selectOptions(screen.getByLabelText('Document needed for'), 'nin');
+    await userEvent.selectOptions(screen.getByLabelText('Who is this document for?'), 'self');
+    await userEvent.selectOptions(screen.getByLabelText('Document type'), 'nin_slip');
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error('Evidence file input was not rendered.');
     const selectedFile = new File(['replacement evidence'], 'nin.pdf', { type: 'application/pdf' });
@@ -415,7 +449,7 @@ describe('landlord profile verification loading', () => {
     expect(upload.get('documentKind')).toBe('nin_slip');
     expect(upload.get('previousEvidenceId')).toBe('latest-nin');
     expect(upload.get('__stepUpFileSha256')).toBe(digest);
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(expect.stringContaining('uploaded successfully'));
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(expect.stringContaining('Replacement uploaded'));
   }, 15000);
 
   it('refreshes a version conflict and requires confirmation before rebasing with a new operation key', async () => {
@@ -429,17 +463,17 @@ describe('landlord profile verification loading', () => {
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Example Landlord' });
     await userEvent.click(screen.getByRole('button', { name: 'Upload a document' }));
-    await userEvent.selectOptions(screen.getByLabelText('Purpose'), 'nin');
-    await userEvent.selectOptions(screen.getByLabelText('Subject'), 'self');
+    await userEvent.selectOptions(screen.getByLabelText('Document needed for'), 'nin');
+    await userEvent.selectOptions(screen.getByLabelText('Who is this document for?'), 'self');
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error('Evidence file input was not rendered.');
     await userEvent.upload(fileInput, new File(['same private evidence'], 'nin.pdf', { type: 'application/pdf' }));
     await userEvent.click(screen.getByRole('button', { name: 'Continue with authenticator' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
 
-    expect(await screen.findByRole('button', { name: 'Confirm current version' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Use latest document' })).toBeInTheDocument();
     expect(mocks.uploadEvidence).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm current version' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use latest document' }));
     expect(document.querySelector<HTMLInputElement>('input[type="file"]')?.files?.[0]?.name).toBe('nin.pdf');
     await userEvent.click(screen.getByRole('button', { name: 'Continue with authenticator' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
@@ -467,8 +501,8 @@ describe('landlord profile verification loading', () => {
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Example Landlord' });
     await userEvent.click(screen.getByRole('button', { name: 'Upload a document' }));
-    await userEvent.selectOptions(screen.getByLabelText('Purpose'), 'nin');
-    await userEvent.selectOptions(screen.getByLabelText('Subject'), 'self');
+    await userEvent.selectOptions(screen.getByLabelText('Document needed for'), 'nin');
+    await userEvent.selectOptions(screen.getByLabelText('Who is this document for?'), 'self');
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error('Evidence file input was not rendered.');
     await userEvent.upload(fileInput, new File(['unchanged payload'], 'nin.pdf', { type: 'application/pdf' }));
@@ -516,8 +550,8 @@ describe('landlord profile verification loading', () => {
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Example Landlord' });
     await userEvent.click(screen.getByRole('button', { name: 'Upload a document' }));
-    await userEvent.selectOptions(screen.getByLabelText('Purpose'), 'nin');
-    await userEvent.selectOptions(screen.getByLabelText('Subject'), 'self');
+    await userEvent.selectOptions(screen.getByLabelText('Document needed for'), 'nin');
+    await userEvent.selectOptions(screen.getByLabelText('Who is this document for?'), 'self');
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error('Evidence file input was not rendered.');
     await userEvent.upload(fileInput, new File(['valid supported file bytes'], 'nin.pdf', { type: 'application/pdf' }));
@@ -566,8 +600,8 @@ describe('landlord profile verification loading', () => {
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Example Landlord' });
     await userEvent.click(screen.getByRole('button', { name: 'Upload a document' }));
-    await userEvent.selectOptions(screen.getByLabelText('Purpose'), 'nin');
-    await userEvent.selectOptions(screen.getByLabelText('Subject'), 'self');
+    await userEvent.selectOptions(screen.getByLabelText('Document needed for'), 'nin');
+    await userEvent.selectOptions(screen.getByLabelText('Who is this document for?'), 'self');
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error('Evidence file input was not rendered.');
     const firstFile = new File(['first file bytes'], 'nin.pdf', { type: 'application/pdf' });
@@ -578,7 +612,7 @@ describe('landlord profile verification loading', () => {
 
     const changedFile = new File(['different file bytes'], 'nin-replacement.pdf', { type: 'application/pdf' });
     await userEvent.upload(fileInput, changedFile);
-    await userEvent.selectOptions(screen.getByLabelText('Purpose'), 'bvn');
+    await userEvent.selectOptions(screen.getByLabelText('Document needed for'), 'bvn');
     await userEvent.click(screen.getByRole('button', { name: 'Continue with authenticator' }));
     await waitFor(() => expect(mocks.stepUpStart).toHaveBeenCalledTimes(2));
     const changedBody = mocks.stepUpStart.mock.calls[1][2] as Record<string, unknown>;
@@ -620,15 +654,15 @@ describe('landlord profile verification loading', () => {
     await userEvent.type(country, 'NG');
     await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
 
+    expect(mocks.stepUpStart).toHaveBeenCalledWith('PATCH', '/api/profiles/current/onboarding', { expectedVersion: 0, values: { countryOfResidence: 'NG' } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
     await waitFor(() => expect(mocks.updateOnboarding).toHaveBeenCalledWith(
-      { expectedVersion: 0, values: { countryOfResidence: 'NG' } },
-      'profile-1',
+      { expectedVersion: 0, values: { countryOfResidence: 'NG' } }, 'profile-1', 'challenge-patch-1',
     ));
-    expect(mocks.stepUpStart).not.toHaveBeenCalled();
     expect(await screen.findByText('Saved · version 1')).toBeInTheDocument();
   }, 15000);
 
-  it('saves edits without step-up, blocks submission while saving, then submits the returned version with a POST challenge', async () => {
+  it('confirms draft edits and submission with separate bound challenges', async () => {
     mocks.profileKind = 'buyer';
     mocks.profileStructure = 'company';
     mocks.current.mockResolvedValue({ profile: { ...profile, kind: 'buyer', structure: 'company' } });
@@ -650,8 +684,9 @@ describe('landlord profile verification loading', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(editor).toBeDisabled();
     const updateBody = { expectedVersion: 3, values: { companyName: 'Updated Ltd' } };
-    await waitFor(() => expect(mocks.updateOnboarding).toHaveBeenCalledWith(updateBody, 'profile-1'));
-    expect(mocks.stepUpStart).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
+    await waitFor(() => expect(mocks.updateOnboarding).toHaveBeenCalledWith(updateBody, 'profile-1', 'challenge-patch-1'));
+    expect(mocks.stepUpStart).toHaveBeenCalledTimes(1);
     expect(submitButton).toBeDisabled();
 
     resolvePatch?.(savedDraft);
@@ -663,7 +698,7 @@ describe('landlord profile verification loading', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
 
     await waitFor(() => expect(mocks.createHolderCase).toHaveBeenCalledTimes(1));
-    const submission = mocks.stepUpStart.mock.calls[0];
+    const submission = mocks.stepUpStart.mock.calls[1];
     expect(submission[0]).toBe('POST');
     expect(submission[1]).toBe('/api/profiles/current/verification-cases');
     expect(submission[2]).toMatchObject({ expectedDraftVersion: 4, people: [] });
@@ -671,10 +706,10 @@ describe('landlord profile verification loading', () => {
     expect(submission[2]).not.toHaveProperty('identityCountry');
     expect(submission[2]).not.toHaveProperty('identityEvidence');
     expect(submission[2]).toHaveProperty('operationKey');
-    expect(mocks.stepUpVerify).toHaveBeenCalledTimes(1);
-    expect(mocks.stepUpVerify).toHaveBeenCalledWith('challenge-post-1', '123456');
+    expect(mocks.stepUpVerify).toHaveBeenCalledTimes(2);
+    expect(mocks.stepUpVerify).toHaveBeenCalledWith('challenge-post-2', '123456');
     expect(mocks.updateOnboarding).toHaveBeenCalledTimes(1);
-    expect(mocks.createHolderCase).toHaveBeenCalledWith(submission[2], 'challenge-post-1');
+    expect(mocks.createHolderCase).toHaveBeenCalledWith(submission[2], 'challenge-post-2');
   });
 
   it('preserves local edits and requires review after a draft version conflict', async () => {
@@ -688,6 +723,7 @@ describe('landlord profile verification loading', () => {
     fireEvent.change(editor, { target: { value: 'CA' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
 
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify and continue' }));
     expect(await screen.findByText(/draft changed elsewhere/i)).toBeInTheDocument();
     expect(editor).toHaveValue('CA');
     expect(screen.getByText(/latest saved draft is version 4/i)).toBeInTheDocument();
@@ -732,7 +768,7 @@ describe('landlord profile verification loading', () => {
 
     render(<MemoryRouter><LandlordVerification /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Example Landlord' });
-    await userEvent.click(await screen.findByRole('button', { name: 'Retry content validation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Check this file again' }));
 
     expect(mocks.retryEvidence).toHaveBeenCalledWith('evidence-retry', { expectedVersion: 3 });
     expect(mocks.stepUpStart).not.toHaveBeenCalled();

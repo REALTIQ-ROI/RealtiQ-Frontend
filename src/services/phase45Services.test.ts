@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../lib/axios";
 import { avmService } from "./avmService";
-import { trustService } from "./trustService";
+import { group07Service } from "./group07Service";
 import { phase45Cache } from "../features/phase45/cache";
 vi.mock("../lib/axios", () => ({
   default: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
@@ -74,45 +74,19 @@ describe("Phase 4–5 services", () => {
     );
     expect(result.pagination.total).toBe(1);
   });
-  it("keeps user appeals and admin queues in separate stores", async () => {
-    vi.mocked(api.get)
-      .mockResolvedValueOnce({ data: { appeals: [] } })
-      .mockResolvedValueOnce({
-        data: {
-          appeals: [],
-          pagination: { page: 1, limit: 20, total: 0, pages: 0 },
-        },
-      });
-    await trustService.appeals(true);
-    await trustService.adminQueue({ page: 1, limit: 20, status: "open" });
-    expect(api.get).toHaveBeenNthCalledWith(1, "/trust/v1/appeals");
-    expect(api.get).toHaveBeenNthCalledWith(2, "/trust/v1/admin/appeals", {
-      params: { page: 1, limit: 20, status: "open" },
-    });
+  it("uses private profile trust and appeal routes", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { profileId: "profile", trust: { state: "new", tier: "new", score: null }, appeals: [], nextCursor: null } });
+    await group07Service.trustProfile();
+    await group07Service.trustAppeals();
+    await group07Service.adminProfileAppeals("open");
+    expect(api.get).toHaveBeenCalledWith("/trust/v1/profile/me", expect.objectContaining({ headers: expect.objectContaining({ "Cache-Control": "no-store" }) }));
+    expect(api.get).toHaveBeenCalledWith("/trust/v1/profile/appeals", expect.anything());
+    expect(api.get).toHaveBeenCalledWith("/trust/v1/admin/profile-appeals", expect.anything());
   });
-  it("binds trust-appeal decisions to the documented PATCH body and TOTP challenge", async () => {
-    const result = { appeal: { publicReference: "RTQ-APPEAL-1" }, decision: { publicReference: "RTQ-TRUST-1" } };
-    const body = { action: "upheld" as const, reason: "Evidence reviewed" };
-    vi.mocked(api.patch).mockResolvedValueOnce({ data: result } as never);
-    await expect(trustService.resolveAppeal("appeal-1", body, "challenge-1")).resolves.toEqual(result);
-    expect(api.patch).toHaveBeenCalledWith("/trust/v1/admin/appeals/appeal-1", body, { headers: { "X-Step-Up-Challenge": "challenge-1" } });
-  });
-  it("uses only the current-user trust endpoint", async () => {
-    vi.mocked(api.get).mockResolvedValue({
-      data: {
-        trust: {
-          publicReference: "RTQ-TRUST-1",
-          policyVersion: "v1",
-          score: 0,
-          band: "insufficient",
-          badge: "none",
-          components: {},
-          insufficientHistory: true,
-        },
-      },
-    });
-    const result = await trustService.mine(true);
-    expect(api.get).toHaveBeenCalledWith("/trust/v1/me");
-    expect(result.insufficientHistory).toBe(true);
+  it("sends profile appeal decisions with the bound challenge", async () => {
+    const body = { decision: "dismissed", expectedVersion: 0, reason: "Evidence reviewed" };
+    vi.mocked(api.patch).mockResolvedValue({ data: { appeal: { state: "dismissed" } } });
+    await group07Service.decideProfileAppeal("appeal-1", body, "challenge-1");
+    expect(api.patch).toHaveBeenCalledWith("/trust/v1/admin/profile-appeals/appeal-1", body, { headers: { "X-Step-Up-Challenge": "challenge-1", "Cache-Control": "no-store" } });
   });
 });

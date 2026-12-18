@@ -4,7 +4,6 @@ import ErrorState from '../../../components/ui/ErrorState';
 import LoadingState from '../../../components/ui/LoadingState';
 import { useAsync } from '../../../hooks/useAsync';
 import { userService } from '../../../services/userService';
-import SellerTrustBadge from '../../../components/trust/SellerTrustBadge';
 import { isUserVerified } from '../../../utils/userVerification';
 
 const formatDate = (date?: string) =>
@@ -45,7 +44,7 @@ const LandlordDetails = () => {
               <span className="material-symbols-outlined text-sm">chevron_right</span>
               <span className="text-on-background font-medium">{user ? displayName(user.name) : 'Profile'}</span>
             </nav>
-            <h1 className="flex flex-wrap items-center gap-3 font-headline text-5xl font-extrabold tracking-tighter">{user ? displayName(user.name) : 'Owner Profile'}{user?.role === 'owner' ? <SellerTrustBadge badge={user?.trustBadge as import('../../../types/phase45').TrustBadge} /> : null}</h1>
+            <h1 className="flex flex-wrap items-center gap-3 font-headline text-5xl font-extrabold tracking-tighter">{user ? displayName(user.name) : 'Owner Profile'}</h1>
             <p className="text-secondary mt-2 text-lg">User profile and account details</p>
           </div>
         </div>
@@ -66,7 +65,7 @@ const LandlordDetails = () => {
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <h3 className="font-bold text-xl">{displayName(user.name)}</h3>
-                    {user.role === 'owner' ? <SellerTrustBadge badge={user.trustBadge as import('../../../types/phase45').TrustBadge} compact /> : null}
+
                     {isUserVerified(user) ? (
                       <span className="material-symbols-outlined text-blue-500 text-sm" style={{ fontVariationSettings: "'FILL' 1" }}>
                         verified
@@ -133,7 +132,6 @@ const LandlordDetails = () => {
                   <p><strong>Account status:</strong> {user.accountStatus ?? 'not provided'}</p>
                   <p><strong>Email verification:</strong> {user.emailVerified === true ? 'Verified' : user.emailVerified === false ? 'Unverified' : 'not provided'}</p>
                   {user.role === 'owner' ? <p><strong>Owner verification:</strong> {user.ownerVerified === true ? 'Verified' : user.ownerVerified === false ? 'Unverified' : 'not provided'}</p> : <p><strong>Verification:</strong> {isUserVerified(user) ? 'Verified' : 'Unverified'}</p>}
-                  {user.role === 'owner' ? <p><strong>Trust badge:</strong> {user.trustBadge ?? 'none'}</p> : null}
                   <p><strong>Email:</strong> {user.email || 'No email on file'}</p>
                   <p><strong>Phone:</strong> {user.phone || 'No phone on file'}</p>
                 </div>

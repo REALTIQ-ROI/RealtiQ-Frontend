@@ -4,7 +4,6 @@ import ErrorState from '../../../components/ui/ErrorState';
 import LoadingState from '../../../components/ui/LoadingState';
 import { useAsync } from '../../../hooks/useAsync';
 import { userService } from '../../../services/userService';
-import SellerTrustBadge from '../../../components/trust/SellerTrustBadge';
 import { isUserVerified } from '../../../utils/userVerification';
 
 const formatDate = (date?: string) =>
@@ -47,7 +46,7 @@ const UserDetails = () => {
                   {initials(user.name)}
                 </div>
                 <div>
-                  <h2 className="flex flex-wrap items-center gap-2 text-2xl font-extrabold">{user.name}{user.role === 'owner' ? <SellerTrustBadge badge={user.trustBadge as import('../../../types/phase45').TrustBadge} compact /> : null}</h2>
+                  <h2 className="flex flex-wrap items-center gap-2 text-2xl font-extrabold">{user.name}</h2>
                   <p className="text-secondary">{user.email}</p>
                 </div>
               </div>

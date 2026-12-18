@@ -10,7 +10,7 @@ describe('userService owner account APIs', () => {
 
   it('loads the canonical owner directory without joining another endpoint', async () => {
     const owners = [
-      { _id: 'owner-1', name: 'Ada Example', email: 'ada@example.test', phone: '+2348000000000', role: 'owner', propertyCount: 6, ownerVerified: true, trustBadge: 'gold' },
+      { _id: 'owner-1', name: 'Ada Example', email: 'ada@example.test', phone: '+2348000000000', role: 'owner', propertyCount: 6, ownerVerified: true },
     ] as User[];
     vi.mocked(api.get).mockResolvedValueOnce({ data: owners } as never);
 
@@ -22,7 +22,7 @@ describe('userService owner account APIs', () => {
   it('loads an owner detail from the authorized account route', async () => {
     const owner = {
       _id: 'owner-1', name: 'Ada Example', email: 'ada@example.test', phone: '+2348000000000', role: 'owner',
-      propertyCount: 6, ownerVerified: true, trustBadge: 'gold', accountStatus: 'active', emailVerified: true,
+      propertyCount: 6, ownerVerified: true, accountStatus: 'active', emailVerified: true,
     } as User;
     vi.mocked(api.get).mockResolvedValueOnce({ data: owner } as never);
 

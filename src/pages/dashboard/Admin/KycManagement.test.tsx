@@ -37,6 +37,7 @@ vi.mock('../../../hooks/useBoundStepUp', () => ({ useBoundStepUp: () => ({
 vi.mock('../../../components/auth/StepUpDialog', () => ({ default: ({ onSubmit }: { onSubmit: (code: string) => Promise<boolean> }) => <button type="button" onClick={() => void onSubmit('123456')}>Complete decision step-up</button> }));
 vi.mock('../../../services/verificationCaseService', () => ({
   verificationDecisionSources: ['original_document', 'official_registry', 'approved_provider'],
+  documentFindingReasons: ['DOCUMENT_UNREADABLE', 'DOCUMENT_EXPIRED', 'DOCUMENT_MISMATCH', 'DOCUMENT_INCOMPLETE', 'DOCUMENT_INVALID', 'DOCUMENT_NOT_CURRENT', 'DOCUMENT_WRONG_TYPE', 'DOCUMENT_NOT_VERIFIABLE', 'DOCUMENT_EXPIRY_REACHED', 'DOCUMENT_EXPIRY_APPROACHING'],
   verificationCaseService: {
     staffQueue: mocks.staffQueue,
     staffCase: mocks.staffCase,
@@ -75,6 +76,31 @@ const chooseCase = async () => {
 };
 
 describe('ManageKyc current decision contract', () => {
+  it('submits only the document findings the reviewer actually checked', async () => {
+    const base = { purpose: 'proof_of_address', documentKind: 'utility_bill', version: 1, status: 'not_reviewed', reasonCode: null, message: null, checkedAt: null, expiresAt: null, expiryPassed: false, expiryMessage: null };
+    mocks.staffCase.mockResolvedValue({ ...detail, documentReview: [
+      { ...base, evidenceId: 'a' }, { ...base, evidenceId: 'b', purpose: 'additional_government_id' }, { ...base, evidenceId: 'c' },
+    ] });
+    render(<ManageKyc />);
+    await chooseCase();
+    const groups = screen.getAllByRole('group');
+    const first = groups.find((group) => within(group).queryByLabelText('Review outcome'))!;
+    const second = groups.filter((group) => within(group).queryByLabelText('Review outcome'))[1];
+    fireEvent.change(within(first).getByLabelText('Review outcome'), { target: { value: 'needs_update' } });
+    fireEvent.change(within(first).getByLabelText('Reason'), { target: { value: 'DOCUMENT_UNREADABLE' } });
+    fireEvent.change(within(first).getByLabelText('Review source'), { target: { value: 'original_document' } });
+    fireEvent.change(within(first).getByLabelText('Private review note'), { target: { value: 'Blurred scan' } });
+    fireEvent.change(within(second).getByLabelText('Review outcome'), { target: { value: 'passed' } });
+    fireEvent.change(within(second).getByLabelText('Review source'), { target: { value: 'approved_provider' } });
+    fireEvent.change(within(second).getByLabelText('Private review note'), { target: { value: 'Confirmed' } });
+    await userEvent.click(screen.getByRole('button', { name: /Reject after confirming/ }));
+    await waitFor(() => expect(mocks.begin).toHaveBeenCalledWith(expect.objectContaining({ body: {
+      expectedVersion: 4, decision: 'rejected', reasonCodes: ['DOCUMENT_UNREADABLE'], documentFindings: [
+        { evidenceId: 'a', outcome: 'needs_update', reasonCode: 'DOCUMENT_UNREADABLE', source: 'original_document', reference: 'Blurred scan' },
+        { evidenceId: 'b', outcome: 'passed', source: 'approved_provider', reference: 'Confirmed' },
+      ],
+    } })));
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.profileId = 'staff-profile-1';

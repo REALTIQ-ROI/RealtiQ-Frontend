@@ -1,3 +1,6 @@
+import DocumentFindingEditor from '../../../components/verification/DocumentFindingEditor';
+import VerificationDocumentResults from '../../../components/verification/VerificationDocumentResults';
+import { buildDocumentFindings, historyDetails, verificationErrorDetails, verificationLabel, type FindingDraft } from '../../../utils/verificationLifecycle';
 import ModalPortal from '../../../components/ui/ModalPortal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AdminLayout from '../../../components/layout/AdminLayout';
@@ -177,7 +180,7 @@ const ManageKyc = () => {
   const [openingEvidenceId, setOpeningEvidenceId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filePreview, setFilePreview] = useState<{ url: string; mimeType: string; title: string } | null>(null);
-  const [reasonCode, setReasonCode] = useState<'DOCUMENT_UNREADABLE'>('DOCUMENT_UNREADABLE');
+  const [findingDrafts, setFindingDrafts] = useState<Record<string, FindingDraft>>({});
   const [checkInputs, setCheckInputs] = useState<Record<string, Partial<VerificationCaseCheck>>>({});
   const stepUp = useBoundStepUp<VerificationCaseDetail>();
   const cancelStepUp = stepUp.cancel;
@@ -197,6 +200,7 @@ const ManageKyc = () => {
     setDetail(null);
     setHistory(null);
     setCheckInputs({});
+    setFindingDrafts({});
     setOpeningEvidenceId(null);
     setQueueLoading(false);
     setDetailLoading(false);
@@ -248,6 +252,7 @@ const ManageKyc = () => {
     }
     const requestId = ++detailRequest.current;
     setSelectedId(id);
+    setFindingDrafts({});
     setDetail(null);
     setHistory(null);
     setFilePreview((current) => {
@@ -363,6 +368,10 @@ const ManageKyc = () => {
           if (requestedProfileId) {
             try { await refreshAdminAccess(requestedProfileId); } catch { /* The access context clears stale privileges on failure. */ }
           }
+        } else if (!(raw instanceof ApiRequestError) || !raw.status || raw.status >= 500) {
+          await loadCase(detail.id);
+          await loadQueue();
+          setError('The claim outcome could not be confirmed. Review the refreshed case before trying again.');
         } else {
           setError(unexpectedStepUpRequiredMessage(raw, 'Claiming this verification case') ?? (raw instanceof Error ? raw.message : 'Unable to claim this verification case.'));
         }
@@ -371,25 +380,24 @@ const ManageKyc = () => {
       }
       return;
     }
-    if (kind === 'approve') {
+    if (kind === 'approve' || kind === 'reject') {
       const requestedProfileId = profileId;
       try {
         const latest = await verificationCaseService.staffCase(detail.id);
         if (!requestedProfileId || profileIdRef.current !== requestedProfileId || adminAccess?.profileId !== requestedProfileId) return;
-        if (hasRemovedApplicantOnlyChecks(latest.requiredChecks)) {
+        if (kind === 'approve' && hasRemovedApplicantOnlyChecks(latest.requiredChecks)) {
           await loadCase(detail.id);
           setError('This case still includes checks that reviewers should not be asked to complete. The latest case is loaded; review it again before continuing.');
           return;
         }
-        const latestFields = requiredCheckFields(latest.requiredChecks);
         const sameRequiredChecks = JSON.stringify(latest.requiredChecks ?? []) === JSON.stringify(detail.requiredChecks ?? []);
         const sameElectronicChecks = JSON.stringify(latest.electronicChecks ?? []) === JSON.stringify(detail.electronicChecks ?? []);
+        const sameDocuments = JSON.stringify(latest.documentReview ?? []) === JSON.stringify(detail.documentReview ?? []);
         if (latest.version !== detail.version
           || latest.state !== detail.state
-          || !sameRequiredChecks || !sameElectronicChecks) {
-          setDetail(latest);
-          setCheckInputs(Object.fromEntries(latestFields.map((field) => [field, { field }])));
-          setError('This case changed since it was loaded. The latest case details and review checklist are shown; review them before approving.');
+          || !sameRequiredChecks || !sameElectronicChecks || !sameDocuments) {
+          await loadCase(latest.id);
+          setError('This case changed since it was loaded. Review the latest case details and checklist before deciding.');
           return;
         }
         decisionDetail = latest;
@@ -408,7 +416,11 @@ const ManageKyc = () => {
     }
     const path = `/api/admin/verification-cases/${encodeURIComponent(decisionDetail.id)}/decision`;
     let body: VerificationCaseDecision;
-    if (kind === 'reject') body = { expectedVersion: decisionDetail.version, decision: 'rejected', reasonCodes: [reasonCode] };
+    if (kind === 'reject') {
+      const result = buildDocumentFindings(decisionDetail.documentReview ?? [], findingDrafts);
+      if (result.error) { setError(result.error); return; }
+      body = { expectedVersion: decisionDetail.version, decision: 'rejected', reasonCodes: result.reasonCodes, documentFindings: result.findings };
+    }
     else {
       if (!fields.length || malformedCheckList) { setError('The review checklist is incomplete. Refresh this case before deciding.'); return; }
       if (decisionDetail.approvalBlockers?.length) { setError('There are approval blockers. Resolve them and refresh this case before deciding.'); return; }
@@ -421,7 +433,7 @@ const ManageKyc = () => {
       }
       body = { expectedVersion: decisionDetail.version, decision: 'approved', checks };
     }
-    await stepUp.begin({
+    const started = await stepUp.begin({
       method: 'POST', path, body,
       label: `${kind === 'approve' ? 'Approve' : 'Decline'} this verification request`,
       execute: async (challengeId, exactBody) => {
@@ -438,6 +450,7 @@ const ManageKyc = () => {
         }
       },
     });
+    if (!started) setError(verificationErrorDetails(stepUp.getError?.() ?? 'Security confirmation could not start.', stepUp.getErrorCode?.(), stepUp.getErrorRequestId?.()));
   };
 
   const completeProtected = async (code: string) => {
@@ -445,17 +458,21 @@ const ManageKyc = () => {
     const result = await stepUp.complete(code);
     if (!requestedProfileId || profileIdRef.current !== requestedProfileId) return false;
     if (!result.ok) {
-      if (['AUTH_REQUIRED', 'AUTH_SESSION_REVOKED', 'PERMISSION_REQUIRED', 'PERMISSION_DEPARTMENT_REQUIRED', 'PERMISSION_READ_ONLY', 'PERMISSION_STAFF_ROUTE_UNMAPPED'].includes(result.code ?? '')) {
+      if (['AUTH_REQUIRED', 'AUTH_SESSION_REVOKED', 'PERMISSION_REQUIRED', 'PERMISSION_DEPARTMENT_REQUIRED', 'PERMISSION_READ_ONLY', 'PERMISSION_STAFF_ROUTE_UNMAPPED', 'PERMISSION_SEPARATION_OF_DUTIES'].includes(result.code ?? '')) {
         clearReviewData(result.error ?? 'Staff authority changed. The case review data has been cleared.');
         try { await refreshAdminAccess(requestedProfileId); } catch { /* The access context clears stale privileges on failure. */ }
         return false;
       }
       const errorCode = stepUp.errorCode ?? result.error?.match(/\(([A-Z][A-Z0-9_]+)\)$/)?.[1];
+      if (result.code === 'PERMISSION_CASE_REVIEWER_REQUIRED' && detail) {
+        await loadCase(detail.id);
+        await loadQueue();
+      }
       if (errorCode === 'REVIEW_VERIFICATION_EXPIRY_REQUIRED') {
         setError('This document must have a future expiry date. Enter the date shown on it and try again.');
       } else if (errorCode === 'FEATURE_POLICY_UNCONFIGURED') {
         setError(`${result.error ?? 'A required verification rule is not set up yet.'} The decision was not confirmed. Ask an administrator to review the setup, then refresh this case.`);
-      } else if (result.error) setError(result.error);
+      } else if (result.error) setError(verificationErrorDetails(result.error, result.code, stepUp.getErrorRequestId?.()));
       return false;
     }
     if (adminAccess?.profileId !== requestedProfileId) return false;
@@ -650,6 +667,7 @@ const ManageKyc = () => {
               {detail.state === 'under_review' ? <section className="rounded-xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6">
                 <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Reviewer checklist</p><h3 className="mt-1 text-lg font-extrabold text-primary">Review submitted documents</h3><p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">The document checklist is built from the evidence submitted for this case. The applicant’s documents and the case requirements are listed separately below.</p></div>
                 {malformedCheckList ? <p role="status" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">This case includes a checklist item we cannot display. Refresh the case before making a decision.</p> : null}
+                <VerificationDocumentResults documents={detail.documentReview ?? []} />
                 {detail.approvalBlockers?.length ? <div role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4"><h4 className="font-bold text-amber-950">Approval cannot proceed yet</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">{detail.approvalBlockers.map((blocker, index) => <li key={`${formatBlocker(blocker)}-${index}`}>{formatBlocker(blocker)}</li>)}</ul><p className="mt-2 text-xs text-amber-900">These checks are required for this case. Complete them and refresh before making a decision.</p></div> : null}
                 <div className="mt-5 rounded-lg border border-outline-variant/15 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-bold text-primary">Document checks</h4><p className="mt-1 text-sm text-secondary">Review only documents submitted and referenced in this case.</p></div><span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-800">{documentFields.length} {documentFields.length === 1 ? 'document' : 'documents'}</span></div>
@@ -675,11 +693,17 @@ const ManageKyc = () => {
                   {approvalDisabledReasons.length ? <ul role="status" className="mt-2 list-disc space-y-1 pl-5 text-sm text-secondary">{approvalDisabledReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p role="status" className="mt-2 text-sm text-secondary">All required checks are filled. Confirm with your authenticator to approve.</p>}
                   <Button type="button" className="mt-3" disabled={approvalDisabledReasons.length > 0} onClick={() => void runProtected('approve')}>Approve KYC after confirming with your authenticator app</Button>
                 </div>
-                <div className="mt-4 border-t border-outline-variant/15 pt-4"><h4 className="text-sm font-semibold text-primary">Reject case</h4><div className="mt-2 flex flex-col items-start gap-3 sm:flex-row sm:items-end"><label className="w-full text-sm font-semibold text-primary sm:w-auto">Rejection reason<select aria-label="Rejection reason" value={reasonCode} onChange={(event) => setReasonCode(event.target.value as 'DOCUMENT_UNREADABLE')} className="mt-1 block w-full rounded-lg border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-normal"><option value="DOCUMENT_UNREADABLE">Document is unreadable</option></select></label><Button type="button" variant="secondary" disabled={detail.state !== 'under_review' || stepUp.busy || Boolean(stepUp.challenge)} onClick={() => void runProtected('reject')}>Reject after confirming with your authenticator app</Button></div></div>
+                <div className="mt-4 border-t border-outline-variant/15 pt-4">
+                  <h4 className="text-sm font-semibold text-primary">Reject case</h4>
+                  <DocumentFindingEditor documents={detail.documentReview ?? []} drafts={findingDrafts}
+                    onChange={(id, draft) => { setError(null); setFindingDrafts((current) => ({ ...current, [id]: draft })); }}
+                    onPreview={(document) => void openEvidence({ id: document.evidenceId, purpose: document.purpose })} />
+                  <Button type="button" variant="secondary" className="mt-3" disabled={detail.state !== 'under_review' || stepUp.busy || Boolean(stepUp.challenge) || !Object.values(findingDrafts).some((draft) => draft.outcome === 'needs_update')} onClick={() => void runProtected('reject')}>Reject after confirming with your authenticator app</Button>
+                </div>
               </section> : null}
 
               <section className="rounded-xl border border-outline-variant/15 bg-white p-5 shadow-sm md:p-6"><div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Audit trail</p><h3 className="mt-1 text-lg font-extrabold text-primary">Case history</h3></div>
-                <ol className="mt-4 space-y-3">{history?.events.map((event) => <li key={event.id} className="flex gap-3"><span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-indigo-500" aria-hidden="true" /><div className="min-w-0 flex-1 rounded-xl bg-slate-50 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-primary">{humanize(event.action)}</p><time className="text-xs text-secondary">{readableDate(event.at)}</time></div></div></li>)}{!history?.events.length ? <li className="text-sm text-secondary">No review history is available yet.</li> : null}</ol>
+                <ol className="mt-4 space-y-3">{history?.events.map((event) => <li key={event.id} className="flex gap-3"><span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-indigo-500" aria-hidden="true" /><div className="min-w-0 flex-1 rounded-xl bg-slate-50 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-primary">{humanize(event.action)}</p><time className="text-xs text-secondary">{readableDate(event.at)}</time></div>{historyDetails(event).message ? <p className="mt-1 text-sm text-secondary">{historyDetails(event).message}</p> : null}{historyDetails(event).documents.map((document) => <p key={document.evidenceId} className="mt-1 text-sm text-secondary">{verificationLabel(document.purpose)} · {verificationLabel(document.status)}{document.reasonCode ? ` · ${verificationLabel(document.reasonCode)}` : ''}</p>)}</div></li>)}{!history?.events.length ? <li className="text-sm text-secondary">No review history is available yet.</li> : null}</ol>
                 {history?.nextCursor ? <Button type="button" variant="secondary" className="mt-3" onClick={() => void loadMoreHistory()}>Load more history</Button> : null}
               </section>
             </> : null}

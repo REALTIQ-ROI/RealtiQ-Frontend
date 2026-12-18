@@ -1,7 +1,7 @@
+import ProfileTrustBadge from '../../../components/trust/ProfileTrustBadge';
 ﻿import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import AdminLayout from '../../../components/layout/AdminLayout';
-import SellerTrustBadge from '../../../components/trust/SellerTrustBadge';
 import MediaPreview from '../../../components/property/MediaPreview';
 import TitleVerificationBadge from '../../../components/title/TitleVerificationBadge';
 import TitleDocumentManagement from '../../../components/title/TitleDocumentManagement';
@@ -252,7 +252,7 @@ const AdminPropertyDetails = () => {
                 </div>
                 <div>
                   <span className="block font-bold text-primary">
-                    <span className="inline-flex flex-wrap items-center gap-2">{ownerName}<SellerTrustBadge badge={owner?.trustBadge} compact /></span>
+                    <span className="inline-flex flex-wrap items-center gap-2">{ownerName}<ProfileTrustBadge trust={property?.ownerProfile?.trust} kind={property?.ownerProfile?.kind} /></span>
                   </span>
                   <span className="text-xs text-secondary">
                     {owner?.email || (ownerId ? `...${ownerId.slice(-10)}` : 'Unknown')}

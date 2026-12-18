@@ -74,17 +74,22 @@ export const useBoundStepUp = <T,>() => {
   const errorRequestIdRef = useRef<string | null>(null);
   const stepUpStartedAt = useRef<number | null>(null);
   const stepUpAction = useRef<{ path: string; method: BoundAction<object, T>['method']; context?: DataProtectionDiagnosticContext } | null>(null);
+  const diagnosticAccessRef = useRef(adminAccess);
+  const diagnosticProfileRef = useRef(profileId);
+  diagnosticAccessRef.current = adminAccess;
+  diagnosticProfileRef.current = profileId;
   const diagnosticsContext = useCallback((extra?: DataProtectionDiagnosticContext): DataProtectionDiagnosticContext => {
+    const adminAccess = diagnosticAccessRef.current;
     const staff: DataProtectionStaffDiagnostics | undefined = adminAccess ? {
       isAdmin: true,
-      hasComplianceDataProtection: adminAccess.effectiveDepartments.includes('compliance_data_protection'),
+      hasComplianceDataProtection: adminAccess.effectiveDepartments?.includes('compliance_data_protection') ?? false,
       isInternalAudit: adminAccess.isInternalAudit,
       readOnly: adminAccess.readOnly,
       isExecutive: adminAccess.isExecutive,
       ...(extra?.staff?.reviewerAssignmentMatchesActor !== undefined ? { reviewerAssignmentMatchesActor: extra.staff.reviewerAssignmentMatchesActor } : {}),
     } : undefined;
-    return { selectedProfileId: extra?.selectedProfileId ?? profileId, ...(staff ? { staff } : extra?.staff ? { staff: extra.staff } : {}) };
-  }, [adminAccess, profileId]);
+    return { selectedProfileId: extra?.selectedProfileId ?? diagnosticProfileRef.current, ...(staff ? { staff } : extra?.staff ? { staff: extra.staff } : {}) };
+  }, []);
 
   const logStepUpState = useCallback((state: DataProtectionStepUpState, details: { status?: number; code?: string | null; requestId?: string | null; stepUpHeaderPresent?: boolean } = {}) => {
     const action = stepUpAction.current;

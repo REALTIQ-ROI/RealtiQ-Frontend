@@ -33,7 +33,6 @@ const navLinks = [
   { to: '/admin/proxy-inspections', label: 'Inspection Partner Jobs', icon: 'fact_check', capability: 'network.read' },
   { to: '/dashboard/admin/virtual-tours', label: 'Virtual Tours', icon: 'view_in_ar', capability: 'virtual_tours.manage' },
   { to: '/dashboard/admin/title-verifications', label: 'Title Review', icon: 'verified', capability: 'title_verification.read' },
-  { to: '/dashboard/admin/trust-appeals', label: 'Trust Appeals', icon: 'balance', capability: 'trust.read' },
   { to: '/dashboard/admin/profile-trust-appeals', label: 'Profile Trust Appeals', icon: 'verified_user', capability: 'trust.read' },
   { to: '/dashboard/admin/partner-operations', label: 'Partner Operations', icon: 'handshake', capability: 'network.read' },
   { to: '/dashboard/admin/social-moderation', label: 'Social Moderation', icon: 'forum', capability: 'moderation.manage' },

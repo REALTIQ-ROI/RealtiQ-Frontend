@@ -50,7 +50,6 @@ const navItems: Array<{ key: LandlordNavKey; to: string; icon: string; label: st
   { key: 'community', to: '/dashboard/community', icon: 'forum', label: 'Community' },
   { key: 'messages', to: '/messages', icon: 'chat', label: 'Messages' },
   { key: 'notifications', to: '/dashboard/notifications', icon: 'notifications', label: 'Notifications' },
-  { key: 'trust', to: '/dashboard/trust', icon: 'workspace_premium', label: 'Trust & Badge' },
   { key: 'profile-trust', to: '/dashboard/profile-trust', icon: 'workspace_premium', label: 'Profile Trust' },
   { key: 'organization', to: '/dashboard/organization', icon: 'groups', label: 'Organization Team' },
   { key: 'billing', to: '/dashboard/billing', icon: 'receipt_long', label: 'Billing' },

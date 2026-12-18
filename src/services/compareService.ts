@@ -45,7 +45,7 @@ export interface CompareItem {
   priceLastChangedAt: string | null;
   freshness: Record<string, unknown>;
   titleVerification: { status: string; provenance: Record<string, unknown> | null };
-  trust: { platformVerifiedListing: boolean; badge: string | null; tier: string | null };
+  trust: { platformVerifiedListing: boolean };
   coordinates: { lng: number; lat: number } | null;
   project?: Record<string, unknown>;
   freshnessNotice: 'needs_confirmation' | 'reminder' | null;

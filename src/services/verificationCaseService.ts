@@ -43,6 +43,22 @@ export interface VerificationCase {
   submittedAt: string | null;
   reviewedAt: string | null;
   expiresAt: string | null;
+  documentReview?: VerificationDocumentReview[];
+  relatedCaseId?: string | null;
+}
+
+export interface VerificationDocumentReview {
+  evidenceId: string;
+  purpose: string;
+  documentKind: string;
+  version: number;
+  status: 'passed' | 'needs_update' | 'not_reviewed';
+  reasonCode: string | null;
+  message: string | null;
+  checkedAt: string | null;
+  expiresAt: string | null;
+  expiryPassed: boolean;
+  expiryMessage: string | null;
 }
 
 export interface VerificationCaseDetail extends VerificationCase {
@@ -130,6 +146,20 @@ export const verificationDecisionSources = [
 
 export type VerificationDecisionSource = (typeof verificationDecisionSources)[number];
 
+export const documentFindingReasons = [
+  'DOCUMENT_EXPIRED', 'DOCUMENT_UNREADABLE', 'DOCUMENT_MISMATCH', 'DOCUMENT_INCOMPLETE',
+  'DOCUMENT_INVALID', 'DOCUMENT_NOT_CURRENT', 'DOCUMENT_WRONG_TYPE', 'DOCUMENT_NOT_VERIFIABLE',
+  'DOCUMENT_EXPIRY_REACHED', 'DOCUMENT_EXPIRY_APPROACHING',
+] as const;
+export type DocumentFindingReason = (typeof documentFindingReasons)[number];
+export interface VerificationDocumentFinding {
+  evidenceId: string;
+  outcome: 'passed' | 'needs_update';
+  reasonCode?: DocumentFindingReason;
+  source: VerificationDecisionSource;
+  reference: string;
+}
+
 export interface VerificationCaseCheck {
   field: string;
   source: VerificationDecisionSource;
@@ -145,6 +175,7 @@ export interface VerificationCaseDecision {
   decision: 'approved' | 'rejected';
   checks?: VerificationCaseCheck[];
   reasonCodes?: string[];
+  documentFindings?: VerificationDocumentFinding[];
 }
 
 const holderBase = '/profiles/current';

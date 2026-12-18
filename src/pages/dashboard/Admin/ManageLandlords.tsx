@@ -5,7 +5,6 @@ import Button from '../../../components/ui/Button';
 import ErrorState from '../../../components/ui/ErrorState';
 import Input from '../../../components/ui/Input';
 import LoadingState from '../../../components/ui/LoadingState';
-import SellerTrustBadge from '../../../components/trust/SellerTrustBadge';
 import { useAsync } from '../../../hooks/useAsync';
 import { userService } from '../../../services/userService';
 import type { User } from '../../../types';
@@ -38,7 +37,7 @@ const OwnerRow = ({ owner }: { owner: User }) => (
           <Link className="font-bold text-primary group-hover:underline underline-offset-4" to={`/dashboard/admin/owners/${owner._id}`}>
             {displayName(owner)}
           </Link>
-          {owner.role === 'owner' ? <SellerTrustBadge badge={owner.trustBadge} compact /> : null}
+
           <div className="text-[10px] text-secondary font-bold tracking-tighter uppercase">
             ID: {owner._id.slice(-8).toUpperCase()}
           </div>

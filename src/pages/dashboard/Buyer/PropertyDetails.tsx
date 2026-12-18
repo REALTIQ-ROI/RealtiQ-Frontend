@@ -1,10 +1,10 @@
+import ProfileTrustBadge from '../../../components/trust/ProfileTrustBadge';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import BuyerPortalLayout from '../../../components/layout/BuyerPortalLayout';
 import OffPlanBadges from '../../../components/property/OffPlanBadges';
 import PaymentTypeBadges from '../../../components/property/PaymentTypeBadges';
-import SellerTrustBadge from '../../../components/trust/SellerTrustBadge';
 import PropertyGallery from '../../../components/property/PropertyGallery';
 import PropertyMeta from '../../../components/property/PropertyMeta';
 import VirtualTourExperience from '../../../components/virtualTour/VirtualTourExperience';
@@ -303,7 +303,7 @@ const PropertyDetails = () => {
                       (typeof property.ownerId === 'object'
                         ? property.ownerId.name
                         : 'Not provided')}
-                  </p><SellerTrustBadge badge={property.owner?.trustBadge ?? (typeof property.ownerId === 'object' ? property.ownerId.trustBadge : undefined)} compact /></div>
+                  </p><ProfileTrustBadge trust={property.ownerProfile?.trust} kind={property.ownerProfile?.kind} /></div>
                 </div>
                 <div>
                   <p className='text-xs font-bold uppercase tracking-wider text-slate-400'>

@@ -26,7 +26,6 @@ describe('OwnerDetails', () => {
       emailVerified: true,
       propertyCount: 4,
       ownerVerified: true,
-      trustBadge: 'gold',
     } as User);
 
     render(

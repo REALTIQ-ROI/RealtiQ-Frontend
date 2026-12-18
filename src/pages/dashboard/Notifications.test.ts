@@ -5,6 +5,12 @@ const notification = (type: string, category: RealtiqNotification['category']): 
   id: 'n1', profileId: 'p1', type, category, title: 'New conversation', body: 'A buyer started a conversation.', readAt: null, createdAt: '2026-08-27T09:00:00.000Z',
 });
 describe('notification visibility', () => {
+  it('shows verification expiry notices using the server-provided navigation', () => {
+    const notice = { ...notification('verification_expiry_reminder', 'legal'), category: 'verification' as RealtiqNotification['category'], navigation: { route: '/dashboard/verification' } };
+    expect(isDisplayableNotification(notice)).toBe(true);
+    expect(safeNotificationRoute(notice)).toBe('/dashboard/verification');
+    expect(isDisplayableNotification({ ...notice, type: 'verification.unknown' })).toBe(false);
+  });
   it('shows backend conversation.created notifications', () => {
     expect(isDisplayableNotification(notification('conversation.created', 'messages'))).toBe(true);
   });

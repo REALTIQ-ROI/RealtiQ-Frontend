@@ -99,9 +99,9 @@ export const profileService = {
     return data;
   },
 
-  async updateOnboarding(payload: ProfileOnboardingUpdate, profileId: string): Promise<ProfileOnboardingDraft> {
+  async updateOnboarding(payload: ProfileOnboardingUpdate, profileId: string, challengeId: string): Promise<ProfileOnboardingDraft> {
     const { data } = await api.patch<ProfileOnboardingDraft>('/profiles/current/onboarding', payload, {
-      headers: { 'X-Profile-ID': profileId },
+      headers: { 'X-Profile-ID': profileId, 'X-Step-Up-Challenge': challengeId },
     });
     return data;
   },

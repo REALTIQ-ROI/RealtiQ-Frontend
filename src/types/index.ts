@@ -189,7 +189,7 @@ export interface ProjectCard extends ProjectSummary {
   availableUnits: number;
   soldUnits?: number;
   isFeatured: boolean;
-  developer?: { name?: string };
+  developer?: { name?: string; kind?: string; trust?: import('./profileTrust').ProfileTrust | null };
   offPlanSummary?: {
     totalOffPlanUnits: number;
     availableOffPlanUnits: number;
@@ -245,7 +245,6 @@ export interface ProjectOwnerSummary {
   name?: string;
   ownerVerified?: boolean;
   ratingAverage?: number;
-  trustBadge?: import('./phase45').TrustBadge;
 }
 
 export interface ProjectDetail extends ProjectCard {
@@ -409,7 +408,6 @@ export interface PropertyOwner {
   selfieUrl?: string;
   ownerVerified?: boolean;
   ratingAverage?: number;
-  trustBadge?: import('./phase45').TrustBadge;
 }
 
 export type KycStatus = 'pending' | 'approved' | 'rejected' | string;
@@ -473,6 +471,7 @@ export interface Property {
   titleVerificationLookupId?: string | null;
   titleDocumentReferences?: TitleDocumentReference[];
   owner?: PropertyOwner;
+  ownerProfile?: { kind?: string; name?: string; trust?: import('./profileTrust').ProfileTrust | null } | null;
   previousPrice?: number;
   priceLastChangedAt?: string;
   priceChangePercentage?: number;
@@ -532,7 +531,6 @@ export interface User {
   phoneVerified?: boolean;
   accountStatus?: string;
   ownerVerified?: boolean;
-  trustBadge?: import('./phase45').TrustBadge;
   favourites?: string[];
   ratingAverage?: number;
   ratingCount?: number;
