@@ -5,6 +5,7 @@ import { ApiRequestError } from '../../lib/axios';
 import { propertyService } from '../../services/propertyService';
 import { projectService } from '../../services/projectService';
 import { tourService, type TourCalendarScope, type TourCalendarUpdate, type ViewingAssignee } from '../../services/tourService';
+import { canManageSellerViewings } from '../../utils/viewingPermissions';
 import type { LiveVideoReadiness, ProjectCard, Property, TourCalendarDto, TourCalendarScopeKind } from '../../types';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
@@ -34,7 +35,7 @@ const liveVideoStatusLabel = (state: string) => ({
 }[state] ?? 'Live video availability is being checked.');
 const scopeLabel = (scope?: TourCalendarScopeKind | null) => scope === 'profile' ? 'your profile' : scope === 'project' ? 'the project' : scope === 'unit_type' ? 'the unit type' : 'the property';
 
-const SellerViewingCalendar = () => {
+const SellerCalendarEditor = () => {
   const { activeProfile } = useAuth();
   const profileId = activeProfile?.id ?? '';
   const [scopeKind, setScopeKind] = useState<TourCalendarScopeKind>('profile');
@@ -229,6 +230,11 @@ const SellerViewingCalendar = () => {
       {conflict ? <Button type="button" variant="secondary" disabled={loading || saving} onClick={() => void load({ preserveDraft: true })}>Check latest saved calendar</Button> : null}
     </> : null}
   </Card>;
+};
+
+const SellerViewingCalendar = () => {
+  const { activeProfile } = useAuth();
+  return canManageSellerViewings(activeProfile) ? <SellerCalendarEditor key={activeProfile?.id} /> : null;
 };
 
 export default SellerViewingCalendar;

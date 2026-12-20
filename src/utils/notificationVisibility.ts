@@ -39,7 +39,12 @@ export const safeNotificationRoute = (notification: RealtiqNotification): string
   if (route && route.startsWith('/') && !route.startsWith('//') && !route.includes('\\') && !hasControlCharacter) {
     try {
       const parsed = new URL(route, 'https://realtiq.invalid');
-      if (parsed.origin === 'https://realtiq.invalid') return route;
+      const path = parsed.pathname.replace(/\/+$/, '') || '/';
+      const overviewRoutes = new Set([
+        '/', '/dashboard', '/dashboard/buyer', '/dashboard/landlord', '/dashboard/admin', '/dashboard/notifications',
+        '/dashboard/buyer/inquiry-details', '/dashboard/landlord/inquiry-details', '/dashboard/buyer/payment-details',
+      ]);
+      if (parsed.origin === 'https://realtiq.invalid' && !overviewRoutes.has(path)) return route;
     } catch {
       return null;
     }

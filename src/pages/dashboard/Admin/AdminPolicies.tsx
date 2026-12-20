@@ -6,6 +6,8 @@ import FeeScheduleEditor from '../../../components/admin/FeeScheduleEditor';
 import NigeriaGazetteerCandidateSetup from '../../../components/admin/NigeriaGazetteerCandidateSetup';
 import TitleVerificationStateBandsEditor from '../../../components/admin/TitleVerificationStateBandsEditor';
 import PartnerServiceTermsEditor from '../../../components/admin/PartnerServiceTermsEditor';
+import ProfileTrustScoringEditor from '../../../components/admin/ProfileTrustScoringEditor';
+import { createTrustScoringDraft, serializeTrustScoringDraft } from '../../../services/profileTrustScoringForm';
 import AdminLayout from '../../../components/layout/AdminLayout';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
 import Button from '../../../components/ui/Button';
@@ -218,7 +220,9 @@ const effectiveRetentionPeriodsReady = (periods: EffectiveRetentionPeriod[] | un
   });
 
 const createPolicyEditorDraft = (policyKey: AdminPolicyKey, fields: ReturnType<typeof getAdminPolicyMetadata>['fields'], policy?: AdminPolicySnapshot): EditorDraft => {
-  const value: Record<string, unknown> = policyKey === 'fee_schedule'
+  const value: Record<string, unknown> = policyKey === 'profile_trust_scoring'
+    ? createTrustScoringDraft(policy?.value)
+    : policyKey === 'fee_schedule'
     ? createFeeScheduleDraft(policy?.value ?? null)
     : policyKey === 'partner_service_terms' && policy?.value == null
       ? createBlankPartnerServiceTermsValue()
@@ -652,6 +656,14 @@ const PolicyEditor = ({
   ])), [recipientDirectoryRecords]);
 
   const parseValue = (): AdminPolicyValue | null => {
+    if (policyKey === 'profile_trust_scoring') {
+      const result = serializeTrustScoringDraft(draft.value);
+      if (result.errors.length || result.value === null) {
+        setFormError(result.errors.join(' '));
+        return null;
+      }
+      return result.value;
+    }
     if (policyKey === 'fee_schedule') {
       const result = serializeFeeScheduleDraft(draft.value);
       if (result.errors.length || result.value === null) {
@@ -918,7 +930,9 @@ const PolicyEditor = ({
         </section> : null}
         {policyKey === 'title_verification_state_bands' && gazetteerReady && !policyUsesCurrentGazetteer ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">This policy uses an earlier approved location dataset. The saved values are preserved for review, but they cannot be changed until the state mapping is reviewed against the current dataset.</p> : null}
         {policyKey === 'title_verification_state_bands' && gazetteerReady && !titleDraftReady ? <p role="status">Preparing the 37 state rows from the approved list…</p> : null}
-        {policyKey === 'fee_schedule'
+        {policyKey === 'profile_trust_scoring'
+          ? <ProfileTrustScoringEditor value={draft.value} onChange={updateValue} disabled={protectedBusy || !schemaAvailable} />
+          : policyKey === 'fee_schedule'
           ? <FeeScheduleEditor value={draft.value} onChange={(next) => updateValue(['entries'], next.entries)} disabled={protectedBusy || !schemaAvailable} />
           : policyKey === 'partner_service_terms'
             ? <><div className="max-w-3xl rounded-xl border border-outline-variant/20 bg-white p-4 sm:p-5">
@@ -1137,6 +1151,11 @@ const AdminPolicies = () => {
     if (key === 'partner_service_terms') {
       return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly
         && (adminAccess.isExecutive || adminAccess.effectiveDepartments.includes('third_party_network'))
+        && hasAdminCapability(adminAccess, 'policies.manage'));
+    }
+    if (key === 'profile_trust_scoring') {
+      return Boolean(adminAccess && !adminAccess.isInternalAudit && !adminAccess.readOnly
+        && (adminAccess.isExecutive || adminAccess.effectiveDepartments.includes('trust_safety'))
         && hasAdminCapability(adminAccess, 'policies.manage'));
     }
     if (key !== 'map_display_provider') return true;

@@ -7,7 +7,7 @@ export interface ProfileTrust {
   components?: Record<string, number | null | { score: number | null; count?: number | null; available?: boolean }> | null;
   sourceCounts?: Record<string, number | null> | null;
   rating?: { average: number | null; qualifyingReviewCount: number | null } | null;
-  policyRevisions?: { scoring: number; tiers: number } | null;
+  policyRevisions?: { scoring: number | null; tiers: number | null } | null;
   evidenceFingerprint?: string | null;
   unavailableCode?: string | null;
   unavailableSignals?: string[] | null;

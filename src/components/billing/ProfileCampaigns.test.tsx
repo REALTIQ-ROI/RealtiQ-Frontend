@@ -6,7 +6,8 @@ import { useBoundStepUp } from '../../hooks/useBoundStepUp';
 import { promotionCampaignService, type PromotionCampaign, type PromotionEntry } from '../../services/promotionCampaignService';
 import { propertyService } from '../../services/propertyService';
 
-vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ activeProfile: { id: 'seller-profile', permissions: ['listing.boost'] } }) }));
+const auth = vi.hoisted(() => ({ profile: { id: 'seller-profile', kind: 'owner', permissions: ['listing.boost'] } }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ activeProfile: auth.profile }) }));
 vi.mock('../../hooks/useBoundStepUp', () => ({ useBoundStepUp: vi.fn() }));
 vi.mock('../../services/promotionCampaignService', () => ({ promotionCampaignService: { list: vi.fn(), get: vi.fn(), ledger: vi.fn(), eligiblePlacements: vi.fn(), create: vi.fn(), topUp: vi.fn(), end: vi.fn() } }));
 vi.mock('../../services/propertyService', () => ({ propertyService: { getMyProperties: vi.fn() } }));
@@ -24,6 +25,7 @@ const entry = (id: string, campaignId: string): PromotionEntry => ({ id, campaig
 
 describe('profile campaign budgets', () => {
   beforeEach(() => {
+    auth.profile = { id: 'seller-profile', kind: 'owner', permissions: ['listing.boost'] };
     vi.restoreAllMocks(); vi.clearAllMocks(); sessionStorage.clear(); localStorage.setItem('activeProfileId', 'seller-profile');
     vi.mocked(useBoundStepUp).mockReturnValue({ begin, challenge: null, busy: false, error: null, cancel: vi.fn(), complete: vi.fn() } as unknown as ReturnType<typeof useBoundStepUp>);
     vi.mocked(promotionCampaignService.list).mockResolvedValue({ campaigns: [campaign('one'), campaign('two')], nextCursor: null });
@@ -33,12 +35,27 @@ describe('profile campaign budgets', () => {
     vi.mocked(promotionCampaignService.eligiblePlacements).mockResolvedValue({ state: 'ready', property: { id: '66a000000000000000000001', title: 'Example home', publicReference: 'RTQ-ABC123' }, placements: [{ placementId: 'home_top', label: 'home_top' }], billingEvents: ['click', 'enquiry'], currencyRules: [{ currency: 'NGN', minimumBidMinor: 2500, state: 'available', reasonCode: null }], initialBudgetMinor: { minimum: 1, maximum: Number.MAX_SAFE_INTEGER, unit: 'minor', integerOnly: true, additionalLimit: 'Server limit' }, providerAvailability: { state: 'available', reasonCode: null } });
   });
 
+  it('never loads or displays campaigns for a buyer even with boost permission', () => {
+    auth.profile = { id: 'buyer-profile', kind: 'buyer', permissions: ['listing.boost'] };
+    render(<ProfileCampaigns />);
+    expect(screen.queryByText('Create Sponsored campaign')).not.toBeInTheDocument();
+    expect(promotionCampaignService.list).not.toHaveBeenCalled();
+    expect(propertyService.getMyProperties).not.toHaveBeenCalled();
+  });
+
+  it('hides campaigns for a seller without boost permission', () => {
+    auth.profile = { id: 'seller-profile', kind: 'owner', permissions: [] };
+    render(<ProfileCampaigns />);
+    expect(screen.queryByText('Create Sponsored campaign')).not.toBeInTheDocument();
+    expect(promotionCampaignService.list).not.toHaveBeenCalled();
+  });
+
   it('binds the exact selected campaign and integer minor-unit top-up', async () => {
     const user = userEvent.setup();
     render(<ProfileCampaigns />);
-    await user.click(await screen.findByRole('button', { name: 'Campaign for property property-one' }));
+    await user.click((await screen.findAllByRole('button', { name: 'Sponsored listing campaign' }))[0]);
     await user.type(await screen.findByLabelText('Top-up amount (NGN, whole units)'), '50');
-    await user.click(screen.getByRole('button', { name: 'Top up with authenticator' }));
+    await user.click(screen.getByRole('button', { name: 'Add funds with authenticator' }));
     expect(begin).toHaveBeenCalledWith(expect.objectContaining({
       method: 'POST', path: '/api/profiles/current/promotion-campaigns/one/top-ups',
       body: { budgetMinor: 5000, operationKey: expect.stringMatching(/^campaign_/) },
@@ -52,10 +69,10 @@ describe('profile campaign budgets', () => {
       id === 'one' && params?.before ? oldPage : { entries: [entry(`entry-${id}`, id)], nextCursor: id === 'one' ? 'next-page' : null });
     const user = userEvent.setup();
     render(<ProfileCampaigns />);
-    await user.click(await screen.findByRole('button', { name: 'Campaign for property property-one' }));
-    await user.click(await screen.findByRole('button', { name: 'Load more entries' }));
+    await user.click((await screen.findAllByRole('button', { name: 'Sponsored listing campaign' }))[0]);
+    await user.click(await screen.findByRole('button', { name: 'Show older activity' }));
     await waitFor(() => expect(promotionCampaignService.ledger).toHaveBeenCalledWith('one', { before: 'next-page', limit: 25 }));
-    await user.click(screen.getByRole('button', { name: 'Campaign for property property-two' }));
+    await user.click(screen.getAllByRole('button', { name: 'Sponsored listing campaign' })[1]);
     expect(await screen.findByText(/entry-two/)).toBeInTheDocument();
     resolveOldPage({ entries: [entry('stale-entry', 'one')], nextCursor: null });
     await waitFor(() => expect(screen.queryByText(/stale-entry/)).not.toBeInTheDocument());
@@ -68,7 +85,7 @@ describe('profile campaign budgets', () => {
     await user.selectOptions(await screen.findByLabelText('Your listing'), '66a000000000000000000001');
     await waitFor(() => expect(promotionCampaignService.eligiblePlacements).toHaveBeenCalledWith('66a000000000000000000001'));
     await user.selectOptions(await screen.findByLabelText('Placement'), 'home_top');
-    await user.selectOptions(screen.getByLabelText('Billing event'), 'click');
+    await user.selectOptions(screen.getByLabelText('Charge when'), 'click');
     await user.selectOptions(screen.getByLabelText('Currency'), 'NGN');
     await user.type(screen.getByLabelText(/Bid per event \(NGN\)/), '25');
     await user.type(screen.getByLabelText('Initial budget (NGN)'), '5000');
@@ -108,7 +125,7 @@ describe('profile campaign budgets', () => {
     const user = userEvent.setup();
     render(<ProfileCampaigns />);
     await user.selectOptions(await screen.findByLabelText('Your listing'), '66a000000000000000000001');
-    expect(await screen.findByText(/Campaign creation is provider unavailable/)).toBeInTheDocument();
+    expect(await screen.findByText(/Campaign creation is unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create with authenticator' })).not.toBeInTheDocument();
     expect(begin).not.toHaveBeenCalled();
   });

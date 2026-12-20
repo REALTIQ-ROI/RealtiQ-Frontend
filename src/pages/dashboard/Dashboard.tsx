@@ -2,25 +2,28 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 
 const Dashboard = () => {
-  const { user } = useAuth();
+  const { user, activeProfile } = useAuth();
 
   if (!user) {
     return <Navigate to="/login" replace />;
   }
 
-  if (user.role === 'admin') {
+  const kind = activeProfile?.kind ?? user.role;
+
+  if (kind === 'staff' || (!activeProfile && user.role === 'admin')) {
     return <Navigate to="/dashboard/admin" replace />;
   }
 
-  if (user.role === 'owner') {
+  if (kind === 'owner' || kind === 'agency' || kind === 'developer') {
     return <Navigate to="/dashboard/landlord" replace />;
   }
 
-  if (user.role === 'proxy_inspector') {
+  if (kind === 'proxy_inspector') {
     return <Navigate to="/proxy/tasks" replace />;
   }
 
-  return <Navigate to="/dashboard/buyer" replace />;
+  if (kind === 'buyer') return <Navigate to="/dashboard/buyer" replace />;
+  return <Navigate to="/dashboard/partner-workspace" replace />;
 };
 
 export default Dashboard;

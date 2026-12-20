@@ -14,6 +14,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBoundStepUp } from '../../hooks/useBoundStepUp';
 import { ApiRequestError } from '../../lib/axios';
 import { tourService } from '../../services/tourService';
+import { canManageSellerViewings } from '../../utils/viewingPermissions';
 import type { Tour, TourStatus, TourVideoSession } from '../../types';
 
 const statusClasses: Record<TourStatus, string> = {
@@ -112,8 +113,7 @@ const Tours = () => {
   const [error, setError] = useState<string | null>(null);
   const [statusUpdates, setStatusUpdates] = useState<Record<string, Exclude<TourStatus, 'cancelled'>>>({});
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const profilePermissions = Array.isArray(activeProfile?.permissions) ? activeProfile.permissions : [];
-  const canManage = profilePermissions.includes('viewing.manage');
+  const canManage = canManageSellerViewings(activeProfile);
   const staffCanRead = adminAccess?.capabilities.includes('support.read') || adminAccess?.capabilities.includes('support.manage');
 
   const load = useCallback(async () => {

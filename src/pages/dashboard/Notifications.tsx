@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import PortalShell from '../../components/phase2/PortalShell';
+import NotificationDetailsDialog from '../../components/notifications/NotificationDetailsDialog';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRealtime } from '../../contexts/RealtimeContext';
 import { notificationService, type NotificationDelivery } from '../../services/notificationService';
@@ -65,6 +66,7 @@ const NotificationsContent = () => {
   const [deliveries, setDeliveries] = useState<NotificationDelivery[] | null>(null);
   const [deliveryLoading, setDeliveryLoading] = useState(false);
   const [deliveryError, setDeliveryError] = useState('');
+  const [detailNotification, setDetailNotification] = useState<RealtiqNotification | null>(null);
   const deliveryRequestRef = useRef(0);
   const loadPreferences = useCallback(async () => {
     setPreferencesLoading(true);
@@ -139,11 +141,20 @@ const NotificationsContent = () => {
     catch (raw) { if (request === deliveryRequestRef.current) setDeliveryError(raw instanceof Error ? raw.message : 'Unable to load delivery status.'); }
     finally { if (request === deliveryRequestRef.current) setDeliveryLoading(false); }
   };
-  const openNotification = async (item: RealtiqNotification) => {
+  const openNotification = (item: RealtiqNotification) => {
     const route = safeNotificationRoute(item);
-    try { if (!item.readAt) await notificationService.markRead(item.id); await realtime.refreshNotifications(); if (route) navigate(route); else if (item.navigation) setError('This notification destination is unavailable or not supported.'); }
-    catch (nextError) { setError(nextError instanceof Error ? nextError.message : 'Unable to open notification.'); }
+    if (route) navigate(route);
+    else setDetailNotification(item);
+    if (!item.readAt) {
+      void notificationService.markRead(item.id)
+        .then(() => realtime.refreshNotifications())
+        .catch(() => toast.error('Could not mark this notification as read.'));
+    }
   };
+
+  const renderDelivery = (id: string) => deliveryFor === id ? <div className='mt-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700'>
+    {deliveryLoading ? <p role='status'>Checking delivery…</p> : deliveryError ? <p role='alert'>{deliveryError} <button type='button' className='font-semibold underline' onClick={() => void loadDeliveries(id, true)}>Try again</button></p> : deliveries?.length ? <ul className='space-y-2'>{deliveries.map((delivery) => <li key={delivery.id}><strong className='capitalize'>{delivery.channel === 'inApp' ? 'In app' : delivery.channel}:</strong> {notificationDeliveryLabel(delivery)}{delivery.receiptAt ? ` · ${new Date(delivery.receiptAt).toLocaleString()}` : ''}</li>)}</ul> : <p>No delivery updates are available yet.</p>}
+  </div> : null;
 
   return <PortalShell>
     <main className='mx-auto max-w-6xl p-4 md:p-8'>
@@ -164,14 +175,13 @@ const NotificationsContent = () => {
           <div className='space-y-3' aria-label='Notification centre'>
             {visibleNotifications.length === 0 && !realtime.notificationsLoading && !realtime.notificationError ? <div className='grid min-h-64 place-items-center rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center'><div><span className='material-symbols-outlined mb-3 text-5xl text-slate-300'>{filter === 'unread' ? 'done_all' : 'notifications_none'}</span><h3 className='font-bold text-slate-800'>{filter === 'unread' ? 'You are all caught up' : 'No notifications yet'}</h3><p className='mt-1 text-sm text-slate-500'>{filter === 'unread' ? 'There are no unread notifications in this category.' : 'New account activity will appear here.'}</p></div></div> : visibleNotifications.map((item) => {
               const meta = categoryMeta[item.category] ?? { label: 'Verification', icon: 'verified_user', tone: 'text-indigo-700 bg-indigo-50' };
-              const route = safeNotificationRoute(item);
-              return <article key={item.id} className={`group relative overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${item.readAt ? 'border-slate-200' : 'border-emerald-200'}`}>
+              return <article key={item.id} onClick={(event) => {
+                if (!(event.target as HTMLElement).closest('button, a, [role="alert"]')) openNotification(item);
+              }} className={`group relative cursor-pointer overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${item.readAt ? 'border-slate-200' : 'border-emerald-200'}`}>
                 {!item.readAt && <span className='absolute left-0 top-0 h-full w-1 bg-emerald-600' />}
-                <div className='flex gap-4'><span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${meta.tone}`}><span className='material-symbols-outlined' aria-hidden='true'>{meta.icon}</span></span><button className='min-w-0 flex-1 text-left' onClick={() => void openNotification(item)}><span className='flex flex-wrap items-center gap-2'><span className='font-extrabold text-slate-950'>{item.title}</span>{!item.readAt && <span className='rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-emerald-700'>New</span>}</span><span className='mt-1 block text-sm leading-6 text-slate-600'>{item.body}</span><span className='mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400'><span className='font-semibold text-slate-500'>{meta.label}</span><span>·</span><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>{route && <><span>·</span><span className='font-bold text-primary'>View details</span></>}</span></button><button className='grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-400 opacity-100 transition hover:bg-slate-100 hover:text-red-700 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100' aria-label={`Archive ${item.title}`} onClick={() => void notificationService.archive(item.id).then(realtime.refreshNotifications).catch((nextError: Error) => setError(nextError.message))}><span className='material-symbols-outlined text-xl'>archive</span></button></div>
+                <div className='flex gap-4'><span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${meta.tone}`}><span className='material-symbols-outlined' aria-hidden='true'>{meta.icon}</span></span><button className='min-w-0 flex-1 text-left' onClick={() => void openNotification(item)}><span className='flex flex-wrap items-center gap-2'><span className='font-extrabold text-slate-950'>{item.title}</span>{!item.readAt && <span className='rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-emerald-700'>New</span>}</span><span className='mt-1 block text-sm leading-6 text-slate-600'>{item.body}</span><span className='mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400'><span className='font-semibold text-slate-500'>{meta.label}</span><span>·</span><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>{<><span>·</span><span className='font-bold text-primary'>View details</span></>}</span></button><button className='grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-400 opacity-100 transition hover:bg-slate-100 hover:text-red-700 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100' aria-label={`Archive ${item.title}`} onClick={() => void notificationService.archive(item.id).then(realtime.refreshNotifications).catch((nextError: Error) => setError(nextError.message))}><span className='material-symbols-outlined text-xl'>archive</span></button></div>
                 <button type='button' className='mt-3 text-xs font-semibold text-primary underline' aria-expanded={deliveryFor === item.id} onClick={() => void loadDeliveries(item.id)}>{deliveryFor === item.id ? 'Hide delivery status' : 'Check delivery status'}</button>
-                {deliveryFor === item.id ? <div className='mt-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700'>
-                  {deliveryLoading ? <p role='status'>Checking delivery…</p> : deliveryError ? <p role='alert'>{deliveryError} <button type='button' className='font-semibold underline' onClick={() => void loadDeliveries(item.id, true)}>Try again</button></p> : deliveries?.length ? <ul className='space-y-2'>{deliveries.map((delivery) => <li key={delivery.id}><strong className='capitalize'>{delivery.channel === 'inApp' ? 'In app' : delivery.channel}:</strong> {notificationDeliveryLabel(delivery)}{delivery.receiptAt ? ` · ${new Date(delivery.receiptAt).toLocaleString()}` : ''}</li>)}</ul> : <p>No delivery updates are available yet.</p>}
-                </div> : null}
+                {renderDelivery(item.id)}
               </article>;
             })}
           </div>
@@ -187,6 +197,12 @@ const NotificationsContent = () => {
           <div className='mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3'><div className='flex gap-2'><span className='material-symbols-outlined text-lg text-amber-700'>verified_user</span><div><p className='text-sm font-bold text-amber-900'>Delivery settings</p><p className='mt-1 text-xs leading-5 text-amber-800'>Security, payment and legal notices cannot be disabled. SMS, WhatsApp, push and email updates are sent only when the service is available and your contact details are current.</p>{mandatory.length > 0 && <p className='mt-1 text-[11px] font-semibold uppercase tracking-wide text-amber-700'>{mandatory.join(' · ')}</p>}</div></div></div>
         </aside>
       </div>
+      {detailNotification ? <NotificationDetailsDialog notification={detailNotification} onClose={() => setDetailNotification(null)}>
+        <button type="button" className="text-sm font-bold text-primary underline" aria-expanded={deliveryFor === detailNotification.id} onClick={() => void loadDeliveries(detailNotification.id)}>
+          {deliveryFor === detailNotification.id ? 'Hide delivery status' : 'Check delivery status'}
+        </button>
+        {renderDelivery(detailNotification.id)}
+      </NotificationDetailsDialog> : null}
     </main>
   </PortalShell>;
 };

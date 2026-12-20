@@ -1,4 +1,5 @@
 ﻿import { useState, type FormEvent } from 'react';
+import { useEffect } from 'react';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import type { CreateInquiryPayload } from '../../types';
@@ -10,9 +11,10 @@ interface InquiryFormProps {
   onSubmitInquiry: (payload: CreateInquiryPayload) => Promise<unknown>;
   allowLeadUpdatesOptIn?: boolean;
   allowComparisonContextOptIn?: boolean;
+  submitDisabled?: boolean;
 }
 
-const InquiryForm = ({ propertyId, propertyIds, onSubmitInquiry, allowLeadUpdatesOptIn = false, allowComparisonContextOptIn = false }: InquiryFormProps) => {
+const InquiryForm = ({ propertyId, propertyIds, onSubmitInquiry, allowLeadUpdatesOptIn = false, allowComparisonContextOptIn = false, submitDisabled = false }: InquiryFormProps) => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -23,8 +25,11 @@ const InquiryForm = ({ propertyId, propertyIds, onSubmitInquiry, allowLeadUpdate
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => { setLeadUpdatesOptIn(false); setComparisonContextOptIn(false); }, [propertyId]);
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitDisabled || loading) return;
     setError(null);
 
     if (!propertyId && !propertyIds?.length) {
@@ -109,7 +114,7 @@ const InquiryForm = ({ propertyId, propertyIds, onSubmitInquiry, allowLeadUpdate
 
       {error ? <p className="text-error text-sm">{error}</p> : null}
 
-      <Button fullWidth type="submit" disabled={loading}>
+      <Button fullWidth type="submit" disabled={loading || submitDisabled || (!propertyId && !propertyIds?.length)}>
         {loading ? 'Submitting...' : 'Submit Inquiry'}
       </Button>
     </form>

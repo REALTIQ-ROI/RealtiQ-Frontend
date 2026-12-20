@@ -10,7 +10,7 @@ interface ProtectedRouteProps {
 }
 
 const ProtectedRoute = ({ allowedRoles }: ProtectedRouteProps) => {
-  const { user, isAuthenticated, isLoading, profileError, refreshProfiles } = useAuth();
+  const { user, activeProfile, isAuthenticated, isLoading, profileError, refreshProfiles } = useAuth();
   const location = useLocation();
   const [retryingProfiles, setRetryingProfiles] = useState(false);
 
@@ -41,7 +41,13 @@ const ProtectedRoute = ({ allowedRoles }: ProtectedRouteProps) => {
     return <Navigate to={marketAuthPath(marketRedirect ? '/register' : '/login', marketRedirect)} replace state={{ from: location }} />;
   }
 
-  if (allowedRoles && user && !allowedRoles.includes(user.role)) {
+  const profileRole = activeProfile?.kind === 'staff' ? (user?.role === 'admin' ? 'admin' : null)
+    : activeProfile?.kind === 'buyer' ? 'buyer'
+      : ['owner', 'agency', 'developer'].includes(activeProfile?.kind ?? '') ? 'owner'
+        : activeProfile?.kind === 'proxy_inspector' ? 'proxy_inspector'
+          : activeProfile ? null : user?.role;
+
+  if (allowedRoles && user && (!profileRole || !allowedRoles.includes(profileRole))) {
     return <Navigate to="/dashboard" replace />;
   }
 

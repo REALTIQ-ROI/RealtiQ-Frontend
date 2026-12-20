@@ -6,7 +6,8 @@ import ProfileTrust from './ProfileTrust';
 import { group07Service } from '../../services/group07Service';
 import { ApiRequestError } from '../../lib/axios';
 
-vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ activeProfile: { id: 'profile-1', kind: 'owner', name: 'Owner' } }) }));
+const auth = vi.hoisted(() => ({ profile: { id: 'profile-1', kind: 'owner', name: 'Owner' } }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ activeProfile: auth.profile }) }));
 vi.mock('../../components/layout/PublicLayout', () => ({ default: ({ children }: { children: ReactNode }) => children }));
 vi.mock('../../services/group07Service', () => ({ group07Service: { trustProfile: vi.fn(), trustAppeals: vi.fn(), createTrustAppeal: vi.fn() } }));
 vi.mock('../../services/documentManagerService', () => ({ documentManagerService: { getContent: vi.fn() } }));
@@ -14,7 +15,31 @@ vi.mock('../../services/documentManagerService', () => ({ documentManagerService
 describe('selected profile trust', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    auth.profile = { id: 'profile-1', kind: 'owner', name: 'Owner' };
     vi.mocked(group07Service.trustAppeals).mockResolvedValue({ appeals: [], nextCursor: null });
+  });
+  it('clears old trust and ignores a late response after switching profiles', async () => {
+    let resolveOld!: (value: Awaited<ReturnType<typeof group07Service.trustProfile>>) => void;
+    vi.mocked(group07Service.trustProfile)
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValueOnce({ profileId: 'profile-2', trust: { state: 'new', tier: 'new', score: null } });
+    const view = render(<ProfileTrust />);
+    auth.profile = { id: 'profile-2', kind: 'owner', name: 'Second owner' };
+    view.rerender(<ProfileTrust />);
+    expect(await screen.findByText('New to REALTIQ')).toBeInTheDocument();
+    resolveOld({ profileId: 'profile-1', trust: { state: 'established', tier: 'gold', score: 90 } });
+    await waitFor(() => expect(screen.queryByText('Gold trust tier')).not.toBeInTheDocument());
+  });
+  it('shows the specific missing scoring policy without a tier', async () => {
+    vi.mocked(group07Service.trustProfile).mockResolvedValue({ profileId: 'profile-1', trust: { state: 'unavailable', unavailableCode: 'FEATURE_PROFILE_TRUST_POLICY_UNCONFIGURED' } });
+    render(<ProfileTrust />);
+    expect(await screen.findByText('Profile trust scoring has not been configured yet.')).toBeInTheDocument();
+  });
+  it('shows a returned score for a new tier without inferring a higher tier', async () => {
+    vi.mocked(group07Service.trustProfile).mockResolvedValue({ profileId: 'profile-1', trust: { state: 'new', tier: 'new', score: 22, components: { identity: 20 } } });
+    render(<ProfileTrust />);
+    expect(await screen.findByText('Trust score: 22')).toBeInTheDocument();
+    expect(screen.getByText('20')).toBeInTheDocument();
   });
   it('only offers appeals for established trust with current evidence', async () => {
     vi.mocked(group07Service.trustProfile).mockResolvedValue({ profileId: 'profile-1', trust: { state: 'new', tier: 'new', score: null } });

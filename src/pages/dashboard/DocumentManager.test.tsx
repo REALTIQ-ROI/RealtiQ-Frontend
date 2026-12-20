@@ -39,6 +39,35 @@ describe('Document Manager', () => {
     vi.mocked(documentManagerService.getHistory).mockResolvedValue({ events: [], views: [], nextCursor: null });
   });
 
+  it.each(['owner', 'buyer', 'agency', 'developer', 'legal_partner'])('shows only issuing availability and size for %s', async (kind) => {
+    vi.mocked(useAuth).mockReturnValue({ user: { _id: 'user-1', role: kind }, activeProfile: { ...profile, kind }, profiles: [{ ...profile, kind }], adminAccess: null } as ReturnType<typeof useAuth>);
+    render(<DocumentManager />);
+    expect(await screen.findByText('Documents can be issued')).toBeInTheDocument();
+    expect(screen.getByText('Maximum file size: 5 MB')).toBeInTheDocument();
+    expect(screen.queryByText(/Permission:|Sign-off:|Document authenticity check|Verification link:|Secure document protection|Secure file storage|actual file operation|This status can change/)).not.toBeInTheDocument();
+  });
+
+  it('shows unavailable issuance without technical service details', async () => {
+    vi.mocked(documentManagerService.getReadiness).mockResolvedValue({ authority: { state: 'authorized' }, qrSigning: { state: 'configured' }, verificationOrigin: { state: 'configured' }, privateEnvelope: { state: 'unavailable' }, privateStorage: { state: 'unavailable' }, maxIssuedBytes: 5242880, issuance: { state: 'unavailable', usableNow: false, reasonCodes: ['FEATURE_MEDIA_STORAGE_UNCONFIGURED'] } });
+    render(<DocumentManager />);
+    expect(await screen.findByText('Documents can’t be issued right now')).toBeInTheDocument();
+    expect(screen.getByText('Maximum file size: 5 MB')).toBeInTheDocument();
+    expect(screen.queryByText(/Secure file storage|platform administrator/)).not.toBeInTheDocument();
+  });
+
+  it('opens issuing document details even when activity cannot be loaded', async () => {
+    const document = { id: 'doc-issuing', issuerProfileId: 'profile-1', recipientProfileIds: [], title: 'Test Document', documentType: 'notice', state: 'issuing', version: 2, requiresWetInk: false, createdAt: '', updatedAt: '', body: 'Document contents' };
+    vi.mocked(documentManagerService.listDocuments).mockResolvedValue({ items: [document], nextCursor: null });
+    vi.mocked(documentManagerService.getDocument).mockResolvedValue(document);
+    vi.mocked(documentManagerService.getHistory).mockRejectedValueOnce(new Error('History unavailable'));
+    render(<DocumentManager />);
+    await userEvent.click(await screen.findByRole('button', { name: /Test Document/ }));
+    expect(screen.getByRole('heading', { name: 'Selected document' })).toHaveFocus();
+    expect(await screen.findByText('Document contents')).toBeInTheDocument();
+    expect(screen.getByText('Recent activity couldn’t be loaded.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh document status' })).toBeInTheDocument();
+  });
+
   it('creates a draft from accessible form fields and does not mark it issued', async () => {
     render(<DocumentManager />);
     await screen.findByText(/No documents are available/);
@@ -46,13 +75,13 @@ describe('Document Manager', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }));
     expect(screen.getByRole('dialog', { name: 'Create document draft' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Document title'), { target: { value: 'Offer letter' } });
-    fireEvent.change(screen.getByLabelText('Document type'), { target: { value: 'offer' } });
+    await userEvent.selectOptions(screen.getByLabelText('Document category'), 'offer_letter');
     await userEvent.type(screen.getByRole('textbox', { name: 'Document body' }), 'Draft terms');
     await userEvent.click(screen.getByRole('button', { name: 'Close Create document draft' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }));
     expect(screen.getByLabelText('Document title')).toHaveValue('Offer letter');
     await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
-    await waitFor(() => expect(documentManagerService.createDocument).toHaveBeenCalledWith(expect.objectContaining({ title: 'Offer letter', documentType: 'offer', bodyFormat: 'rich_text_v2', requiresWetInk: false })));
+    await waitFor(() => expect(documentManagerService.createDocument).toHaveBeenCalledWith(expect.objectContaining({ title: 'Offer letter', documentType: 'offer_letter', bodyFormat: 'rich_text_v2', requiresWetInk: false })));
     expect(JSON.parse(vi.mocked(documentManagerService.createDocument).mock.calls[0][0].body ?? '').content[0].content[0].text).toBe('Draft terms');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create document draft' })).not.toBeInTheDocument());
     expect(await screen.findByText(/Draft · Document update 0/)).toBeInTheDocument();
@@ -86,7 +115,7 @@ describe('Document Manager', () => {
     render(<DocumentManager />);
     await screen.findByText(/No documents are available/);
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }));
-    await screen.findByRole('option', { name: 'Letter · letter' });
+    await screen.findByRole('option', { name: 'Letter · Letter' });
     await userEvent.selectOptions(screen.getByLabelText('Start from an active template'), 'template-1');
     await userEvent.type(screen.getByLabelText('Recipient Name'), 'Ada');
     await userEvent.type(screen.getByLabelText('Amount'), '500');
@@ -102,14 +131,14 @@ describe('Document Manager', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create template' }));
     expect(screen.getByRole('dialog', { name: 'Create template' })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Title'), 'Test template');
-    await userEvent.type(screen.getByLabelText('Document type'), 'test_notice');
+    await userEvent.selectOptions(screen.getByLabelText('Document category'), 'notice');
     await userEvent.type(screen.getByRole('textbox', { name: 'Template body' }), 'Example body');
     await userEvent.click(screen.getByRole('button', { name: 'Close Create template' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create template' }));
     expect(screen.getByRole('textbox', { name: 'Template body' })).toHaveTextContent('Example body');
     await userEvent.click(screen.getByRole('button', { name: 'Save template' }));
     await waitFor(() => expect(documentManagerService.createTemplate).toHaveBeenCalledWith(expect.objectContaining({
-      title: 'Test template', documentType: 'test_notice', bodyFormat: 'rich_text_v2', requiresWetInk: false,
+      title: 'Test template', documentType: 'notice', bodyFormat: 'rich_text_v2', requiresWetInk: false,
     })));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create template' })).not.toBeInTheDocument());
   });

@@ -1,5 +1,6 @@
 import { FEE_PRODUCTS, FEE_PAYER_OPTIONS } from './feeScheduleCatalog';
 import { PARTNER_PAYMENT_TERMS, PARTNER_SERVICE_DEFINITIONS, PARTNER_SERVICE_KEYS, PARTNER_SERVICE_KINDS, PARTNER_SPECIALTIES } from './partnerServiceTermsCatalog';
+import { trustRoleFields, trustRoleKinds } from './profileTrustScoringForm';
 
 /**
  * Single frontend schema registry for the mounted Console policy routes.
@@ -154,6 +155,18 @@ const definitions = {
   listing_verification: {
     label: 'Listing verification', category: 'Verification, trust, and credentials', department: 'listings_quality',
     fields: [s('policyReference', 'Policy reference', { minLength: 1, maxLength: 160 }), s('policyPath', 'Policy path', { pattern: '^/verification-policy/[A-Za-z0-9_-]{1,80}$' }), n('minimumPhotos', 'Minimum photos', 1, 20), arr('completedShotTypes', 'Completed shot types', enumItem(['exterior', 'living_area', 'kitchen', 'bedroom_or_main_room']), 1, 4, { unique: true }), n('offPlanRenderMinimum', 'Off-plan render minimum', 1, 20), n('offPlanSitePhotoMinimum', 'Off-plan site-photo minimum', 1, 20), arr('approvedSources', 'Approved evidence sources', enumItem(sourceOptions), 1, 3, { unique: true })],
+  },
+  profile_trust_scoring: {
+    label: 'Profile trust scoring', category: 'Verification, trust, and credentials', department: 'trust_safety',
+    fields: [objectArray('roles', 'Profile types', [
+      e('kind', 'Profile type', trustRoleKinds),
+      ...trustRoleFields.map(({ key, label, min, max }) => key === 'disputeDecayDays'
+        ? nullable(key, label, 'number', { min, max, integer: true })
+        : n(key, label, min, max)),
+      obj('weights', 'Signal weights', ['identity', 'transactions', 'ratings', 'responsiveness', 'disputes', 'titleQuality', 'handoverRecord', 'reportAcceptance', 'turnaround', 'deals', 'dealTurnaround'].map((key) => n(key, key, 0, 100, { required: false }))),
+    ], 1, 10)],
+    note: 'Scoring rules determine eligibility and signal weights. Trust tier thresholds separately classify the resulting score.',
+    unconfiguredNote: 'No scoring rules are approved yet. Enter the approved rules for each supported profile type you intend to score.',
   },
   trust_tier_thresholds: {
     label: 'Trust tier thresholds', category: 'Verification, trust, and credentials', department: 'data_market_intelligence',

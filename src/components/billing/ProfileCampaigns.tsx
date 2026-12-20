@@ -10,6 +10,7 @@ import type { EligibleCampaignPlacements } from '../../services/promotionCampaig
 import { formatMoneyMinor } from '../../utils/moneyMinor';
 import { apiErrorMessage } from '../../utils/apiErrorMessage';
 import { confirmAction } from '../../utils/appDialog';
+import { canManageListingCampaigns } from '../../utils/campaignEligibility';
 
 type CampaignMutation = { kind: 'funding' | 'create'; result: PromotionFundingResult } | { kind: 'end'; result: Awaited<ReturnType<typeof promotionCampaignService.end>> };
 const campaignStateLabel = (value: string) => ({ draft: 'Draft', pending_approval: 'Waiting for approval', active: 'Active', paused: 'Paused', completed: 'Completed', cancelled: 'Ended', ended: 'Ended', refunded: 'Refunded', transfer_pending: 'Transfer in progress' }[value] ?? 'Status unavailable');
@@ -26,11 +27,11 @@ const propertyId = (property: Property): string | null => {
   return id && /^[0-9a-f]{24}$/i.test(id) ? id : null;
 };
 
-const ProfileCampaigns = () => {
+const CampaignManager = () => {
   const { activeProfile } = useAuth();
   const profileId = activeProfile?.id;
   const operationStorageKey = profileId ? `realtiq.campaignOperation:${profileId}` : '';
-  const canManage = Array.isArray(activeProfile?.permissions) && activeProfile.permissions.includes('listing.boost');
+  const canManage = canManageListingCampaigns(activeProfile);
   const [campaigns, setCampaigns] = useState<PromotionCampaign[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState('');
@@ -239,6 +240,11 @@ const ProfileCampaigns = () => {
     </div> : null}
     <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={stepUp.cancel} onSubmit={complete} />
   </section>;
+};
+
+const ProfileCampaigns = () => {
+  const { activeProfile } = useAuth();
+  return canManageListingCampaigns(activeProfile) ? <CampaignManager key={activeProfile?.id} /> : null;
 };
 
 export default ProfileCampaigns;
