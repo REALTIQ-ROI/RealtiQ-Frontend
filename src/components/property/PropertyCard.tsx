@@ -252,16 +252,17 @@ const PropertyCard = ({
           </span>
         </div>
 
-        {showCompareAction ? <CompareToggle property={property} /> : null}
-
-        {routeReference ? (
-          <Link to={`/properties/${routeReference}`} state={{ from: `${location.pathname}${location.search}`, discoveryFrom: (location.state as { discoveryFrom?: string } | null)?.discoveryFrom }} className="inline-flex items-center gap-1 text-primary font-bold text-sm hover:underline underline-offset-4">
-            View details
-            <span className="material-symbols-outlined text-base">arrow_forward</span>
-          </Link>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-sm font-bold text-secondary">Reference pending</span>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pt-2">
+          {showCompareAction ? <CompareToggle property={property} /> : null}
+          {routeReference ? (
+            <Link to={`/properties/${routeReference}`} state={{ from: `${location.pathname}${location.search}`, discoveryFrom: (location.state as { discoveryFrom?: string } | null)?.discoveryFrom }} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg text-sm font-bold text-primary underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              View details
+              <span aria-hidden="true" className="material-symbols-outlined text-base">arrow_forward</span>
+            </Link>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-sm font-bold text-secondary">Reference pending</span>
+          )}
+        </div>
       </div>
     </article>
   );

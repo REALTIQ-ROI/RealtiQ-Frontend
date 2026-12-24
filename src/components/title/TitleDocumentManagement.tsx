@@ -8,7 +8,6 @@ import { useTitleUploadCooldown } from '../../hooks/useTitleUploadCooldown';
 import { titleUploadError } from '../../utils/titleUploadError';
 import { useTitleUploadContract, titleUploadBlocker } from '../../hooks/useTitleUploadContract';
 import { formatTitleUploadLimit, titleUploadMimeLabels } from '../../utils/titleUploadLimits';
-import { TitleDocumentStaging } from './TitleDocumentStaging';
 import { TitleVerificationSubmit } from './TitleVerificationSubmit';
 import StepUpDialog from '../auth/StepUpDialog';
 import { RequiredMark } from '../ui/RequiredMark';
@@ -26,14 +25,14 @@ import Button from '../ui/Button';
 interface TitleDocumentManagementProps {
   propertyId: string;
   sold: boolean;
+  onDocumentsChange?: (documents: ManagedTitleDocument[] | null) => void;
 }
 
-const ignoreStagingChange = () => {};
 const activeStatuses = new Set(['pending', 'under_review', 'approved', 'published']);
 const formatNaira = (amount: number) =>
   new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(amount);
 
-const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementProps) => {
+const TitleDocumentManagement = ({ propertyId, sold, onDocumentsChange }: TitleDocumentManagementProps) => {
   const navigate = useNavigate();
   const [documents, setDocuments] = useState<ManagedTitleDocument[]>([]);
   const [accessRequests, setAccessRequests] = useState<TitleDocumentAccessRequest[]>([]);
@@ -52,6 +51,8 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
   const [uploadOutcomeUnknown, setUploadOutcomeUnknown] = useState(false);
   const [vaultReviewed, setVaultReviewed] = useState(false);
   const scope = useRef('');
+  const documentsChangeRef = useRef(onDocumentsChange);
+  documentsChangeRef.current = onDocumentsChange;
   const cooldown = useTitleUploadCooldown();
   const uploadStepUp = useBoundStepUp<Awaited<ReturnType<typeof titleDocumentService.upload>>>();
   const policyStepUp = useBoundStepUp<Awaited<ReturnType<typeof titleDocumentService.updatePolicy>>>();
@@ -79,8 +80,8 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
       titleDocumentService.listAccessRequests(propertyId, { page: 1, limit: 50 }),
     ]);
     if (scope.current !== requestedScope) return false;
-    if (documentResult.status === 'fulfilled') setDocuments(documentResult.value);
-    else toast.error(documentResult.reason instanceof Error ? documentResult.reason.message : 'Unable to load title-document management.');
+    if (documentResult.status === 'fulfilled') { setDocuments(documentResult.value); documentsChangeRef.current?.(documentResult.value); }
+    else { documentsChangeRef.current?.(null); toast.error(documentResult.reason instanceof Error ? documentResult.reason.message : 'Unable to load title-document management.'); }
     if (requestResult.status === 'fulfilled') { setAccessRequests(requestResult.value.requests); setRequestPage(1); setRequestPages(requestResult.value.pagination?.pages ?? 1); setAccessRequestError(''); }
     else { setAccessRequests([]); setAccessRequestError(requestResult.reason instanceof Error ? requestResult.reason.message : 'Access-request review is unavailable for this profile.'); }
     setLoading(false);
@@ -310,7 +311,9 @@ const TitleDocumentManagement = ({ propertyId, sold }: TitleDocumentManagementPr
       ) : null}
 
       {!sold && capability?.available ? <div className="mt-5">
-        <TitleDocumentStaging key={profileId + ':' + propertyId} propertyId={propertyId} unavailableTypes={unavailableTypes} onChange={ignoreStagingChange} onAttached={() => void refresh()} />
+        <Link className="text-sm font-bold text-primary underline" to={`/dashboard/landlord/edit-property/${encodeURIComponent(propertyId)}`}>
+          Add staged documents when editing this listing
+        </Link>
       </div> : null}
       {loading ? <p className="mt-6 text-sm text-secondary">Loading vault records…</p> : null}
       {!loading && documents.length === 0 ? <p className="mt-6 rounded-lg border border-dashed p-5 text-sm text-secondary">No title documents have been submitted.</p> : null}

@@ -25,6 +25,7 @@ import VerificationPolicy from '../pages/public/VerificationPolicy';
 import Projects from '../pages/public/Projects';
 import ProjectDetails from '../pages/public/ProjectDetails';
 import ComparePage from '../pages/public/ComparePage';
+import CompareWorkspacePage from '../pages/public/CompareWorkspacePage';
 import PartnerDirectory from '../pages/public/PartnerDirectory';
 import PublicProfile from '../pages/public/PublicProfile';
 import Community from '../pages/dashboard/Community';
@@ -186,7 +187,8 @@ const AppRoutes = () => {
         <Route path="/projects/map" element={<ProjectsMap />} />
         <Route path="/projects/:slug" element={<ProjectDetails />} />
         <Route path="/projects/:slug/properties" element={<ProjectProperties />} />
-        <Route path="/compare" element={<ComparePage />} />
+        <Route path="/compare" element={<CompareWorkspacePage />} />
+        <Route path="/compare/tools" element={<ComparePage />} />
         <Route path="/partners" element={<PartnerDirectory />} />
         <Route path="/partners/:profileId" element={<PublicProfile />} />
         <Route path="/profiles/:profileId" element={<PublicProfile />} />

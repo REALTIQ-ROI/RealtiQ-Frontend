@@ -5,6 +5,13 @@ export type TransactionFeePayer = typeof transactionFeePayers[number];
 export const isTransactionFeePayer = (value: unknown): value is TransactionFeePayer =>
   typeof value === 'string' && (transactionFeePayers as readonly string[]).includes(value);
 
+// Saved canonical values may include the split percentage alongside the payer.
+export const readTransactionFeePayer = (value: unknown): TransactionFeePayer | '' => {
+  const payer = value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as { payer?: unknown }).payer : value;
+  return isTransactionFeePayer(payer) ? payer : '';
+};
+
 export type ListingBlocker = { field: string; code?: string };
 const readBlockers = (value: unknown): ListingBlocker[] => Array.isArray(value) ? value.flatMap(item =>
   item && typeof item === 'object' && typeof item.field === 'string'

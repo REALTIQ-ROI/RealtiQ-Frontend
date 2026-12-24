@@ -103,7 +103,14 @@
       "use": "Kitchen"
     }
   ],
-  "privateTitleDocuments": [],
+  "privateTitleDocuments": [
+    {
+      "file": "sample-occupancy.pdf",
+      "documentType": "c_of_o",
+      "title": "Sample occupancy record",
+      "accessPolicy": "private"
+    }
+  ],
   "dropdownLabels": {
     "category": "Houses",
     "propertyType": "Detached Bungalow",
@@ -115,7 +122,7 @@
     "location": "Select state and LGA from the directory if available. Enter the area and street as shown. Directory IDs are not supplied.",
     "conditionalFields": "Ready standalone listing. Leave off-plan and project fields unused.",
     "media": "AI generated sample photos. Upload the cover first.",
-    "documents": "No title documents supplied.",
+    "documents": "Fictional sample PDF for upload testing only. It has no legal validity.",
     "publicationAction": "submit_for_review"
   }
 }

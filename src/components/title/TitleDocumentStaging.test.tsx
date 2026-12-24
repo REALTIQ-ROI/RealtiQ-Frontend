@@ -91,4 +91,16 @@ describe('title document staging', () => {
     await screen.findByText(/Staged · title.pdf/);
     expect(titleUploadService.stage).toHaveBeenCalledTimes(1);
   });
+  it('removes consumed assets from the staged list after reconciliation', async () => {
+    vi.mocked(titleUploadService.stage).mockResolvedValue(asset);
+    const change = vi.fn();
+    const { rerender } = render(<TitleDocumentStaging onChange={change} />);
+    select();
+    fireEvent.click(screen.getByRole('button', { name: 'Stage securely' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    await screen.findByText(/Staged · title.pdf/);
+    rerender(<TitleDocumentStaging onChange={change} recovery={{ availableAssetIds: [], revision: 1 }} />);
+    await waitFor(() => expect(change).toHaveBeenLastCalledWith([], false));
+    expect(screen.queryByText(/Staged · title.pdf/)).not.toBeInTheDocument();
+  });
 });

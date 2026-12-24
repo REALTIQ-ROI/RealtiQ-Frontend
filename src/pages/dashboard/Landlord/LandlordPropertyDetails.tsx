@@ -1,9 +1,12 @@
 import { Link, useParams } from 'react-router-dom';
+import { useState } from 'react';
+import type { ManagedTitleDocument } from '../../../types';
 import LandlordPortalLayout from '../../../components/layout/LandlordPortalLayout';
 import PropertyGallery from '../../../components/property/PropertyGallery';
 import OwnerPropertyDetailsSkeleton from '../../../components/property/OwnerPropertyDetailsSkeleton';
 import TitleVerificationBadge from '../../../components/title/TitleVerificationBadge';
 import TitleDocumentManagement from '../../../components/title/TitleDocumentManagement';
+import { AttachedTitleDocuments } from '../../../components/title/AttachedTitleDocuments';
 import ProtectedMediaSection from '../../../components/media/ProtectedMediaSection';
 import PaymentTypeBadges from '../../../components/property/PaymentTypeBadges';
 import ConstructionUpdateManager from '../../../components/property/ConstructionUpdateManager';
@@ -28,6 +31,8 @@ const formatRelativeDate = (date?: string) => {
 
 const LandlordPropertyDetailsContent = ({ id }: { id?: string }) => {
   const { activeProfile } = useAuth();
+  const [managedTitles, setManagedTitles] = useState<{ scope: string; documents: ManagedTitleDocument[] | null } | null>(null);
+  const titleScope = `${activeProfile?.id ?? ''}:${id ?? ''}`;
   const { data: ownerDetail, loading: propertyLoading, error: propertyError, execute: refreshProperty } = useAsync(
     () => id ? propertyService.getPropertyOwnerDetail(id) : Promise.reject(new Error('Missing property reference.')),
     Boolean(id),
@@ -77,7 +82,9 @@ const LandlordPropertyDetailsContent = ({ id }: { id?: string }) => {
                 {property?.status === 'available' ? 'Active' : property?.status ?? 'Not Found'}
               </span>
               <span className="text-secondary text-sm font-medium">Private owner details</span>
-              <TitleVerificationBadge summary={property?.titleVerification} context="owner" />
+              <TitleVerificationBadge summary={property?.titleVerification} fallbackStatus={property?.titleDocumentStatus} context="owner"
+                attachedDocumentCount={ownerDetail?.titleDocuments?.length}
+                documents={managedTitles?.scope === titleScope ? managedTitles.documents ?? undefined : undefined} />
             </div>
             <h1 className="text-4xl font-extrabold tracking-tighter text-slate-900 mb-2">
               {property?.title ?? 'Property not found'}
@@ -263,7 +270,9 @@ const LandlordPropertyDetailsContent = ({ id }: { id?: string }) => {
         </div>
         {property ? <ConstructionUpdateManager property={property} /> : null}
         {property ? <VirtualTourManagement propertyId={propertyReference} summary={property.virtualTour} providerOverride={property.virtualTourProviderOverride} version={property.version} onUpdated={() => { void refreshProperty(); }} /> : null}
-        {property ? <TitleDocumentManagement propertyId={propertyReference} sold={property.status === 'sold'} /> : null}
+        <AttachedTitleDocuments documents={ownerDetail?.titleDocuments} />
+        {property ? <TitleDocumentManagement propertyId={propertyReference} sold={property.status === 'sold'}
+          onDocumentsChange={documents => setManagedTitles({ scope: titleScope, documents })} /> : null}
         {property ? (
           <div className="mt-8 sm:mt-10">
             <ProtectedMediaSection resourceKind="property" resourceId={property._id} title={property.title ?? 'This property'} sellerMode property={property} onPropertyUpdated={() => { void refreshProperty(); }} />
@@ -277,7 +286,8 @@ const LandlordPropertyDetailsContent = ({ id }: { id?: string }) => {
 
 const LandlordPropertyDetails = () => {
   const { id } = useParams<{ id: string }>();
-  return <LandlordPropertyDetailsContent key={id ?? ''} id={id} />;
+  const { activeProfile } = useAuth();
+  return <LandlordPropertyDetailsContent key={`${activeProfile?.id ?? ''}:${id ?? ''}`} id={id} />;
 };
 
 export default LandlordPropertyDetails;

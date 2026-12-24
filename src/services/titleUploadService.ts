@@ -3,6 +3,8 @@ import api from '../lib/axios';
 export interface TitleUploadContract {
   currentProfile: { id: string; kind: string; structure: string };
   stagedUpload: {
+    method?: 'POST';
+    endpoint?: string;
     available: boolean;
     blockingReasons: string[];
     requiresStepUp: boolean;
@@ -13,6 +15,8 @@ export interface TitleUploadContract {
     accessPolicy: { default: string; allowedModes: string[] };
     privateStorage: { configured: boolean; connectivityChecked: boolean };
   };
+  attachToNewProperty?: { method: 'POST'; endpoint: string; field: 'titleDocuments'; itemFields: string[] };
+  attachToExistingProperty?: { method: 'PATCH'; endpoint: string; field: 'titleDocuments'; itemFields: string[]; requiresStepUp: boolean; addsDocumentsOnly: boolean };
 }
 export interface TitleAsset {
   assetId: string;
@@ -38,10 +42,5 @@ export const titleUploadService = {
     return (await api.post<{ titleDocumentAsset: TitleAsset }>('/documents/title-asset-upload', form, {
       headers: { 'X-Profile-ID': profileId, 'X-Step-Up-Challenge': challengeId },
     })).data.titleDocumentAsset;
-  },
-  async attach(body: object, challengeId: string, profileId: string) {
-    return (await api.post<import('./documentService').TitleDocumentUploadResponse>('/documents', body, {
-      headers: { 'X-Profile-ID': profileId, 'X-Step-Up-Challenge': challengeId },
-    })).data;
   },
 };

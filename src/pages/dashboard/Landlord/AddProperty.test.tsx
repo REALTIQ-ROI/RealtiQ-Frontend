@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,16 +7,18 @@ import AddProperty from './AddProperty';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ApiRequestError } from '../../../lib/axios';
 
-const mocks = vi.hoisted(() => ({ addProperty: vi.fn(), begin: vi.fn() }));
+const mocks = vi.hoisted(() => ({ addProperty: vi.fn(), begin: vi.fn(), ownerDetail: vi.fn(), assets: vi.fn(), refreshProperties: vi.fn() }));
+vi.mock('../../../services/propertyService', () => ({ propertyService: { getPropertyOwnerDetail: mocks.ownerDetail } }));
+vi.mock('../../../services/titleUploadService', () => ({ titleUploadService: { assets: mocks.assets } }));
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: vi.fn() }));
-vi.mock('../../../contexts/PropertiesContext', () => ({ useProperties: () => ({ addProperty: mocks.addProperty }) }));
+vi.mock('../../../contexts/PropertiesContext', () => ({ useProperties: () => ({ addProperty: mocks.addProperty, refreshProperties: mocks.refreshProperties }) }));
 vi.mock('../../../hooks/useBoundStepUp', () => ({
   useBoundStepUp: () => ({ challenge: null, busy: false, error: null, begin: mocks.begin, complete: vi.fn(), cancel: vi.fn() }),
 }));
 vi.mock('../../../components/auth/StepUpDialog', () => ({ default: () => null }));
 vi.mock('../../../components/layout/LandlordPortalLayout', () => ({ default: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
-vi.mock('../../../components/property/PropertyForm', () => ({ default: ({ onSubmit }: { onSubmit: (payload: { publicationAction: 'save_draft' | 'submit_for_review'; canonicalFields: { headline: string } }) => Promise<unknown> }) => <><form aria-label="Property form" /><button type="button" onClick={() => void onSubmit({ publicationAction: 'save_draft', canonicalFields: { headline: 'Draft headline' } })}>Mock save draft</button><button type="button" onClick={() => void onSubmit({ publicationAction: 'submit_for_review', canonicalFields: { headline: 'Review headline' } })}>Mock submit for review</button></> }));
+vi.mock('../../../components/property/PropertyForm', () => ({ default: ({ onSubmit }: { onSubmit: (payload: object) => Promise<unknown> }) => <><form aria-label="Property form" /><button type="button" onClick={() => void onSubmit({ publicationAction: 'save_draft', canonicalFields: { headline: 'Draft headline' } })}>Mock save draft</button><button type="button" onClick={() => void onSubmit({ publicationAction: 'submit_for_review', canonicalFields: { headline: 'Review headline' } })}>Mock submit for review</button><button type="button" onClick={() => void onSubmit({ publicationAction: 'save_draft', titleDocuments: [{ assetId: 'asset-1', documentType: 'registered_survey', accessPolicy: { mode: 'private' } }] })}>Save with document</button></> }));
 
 const mockedUseAuth = vi.mocked(useAuth);
 
@@ -77,5 +79,29 @@ describe('AddProperty landlord verification gate', () => {
       path: '/api/properties',
       body: { canonicalFields: { headline: 'Review headline' } },
     }));
+  });
+
+  it('confirms staged documents before creating even a draft and refreshes owner detail', async () => {
+    renderAddProperty(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Save with document' }));
+    const action = mocks.begin.mock.calls[0][0];
+    expect(action).toMatchObject({ method: 'POST', path: '/api/properties', body: {
+      publicationAction: 'save_draft', titleDocuments: [{ assetId: 'asset-1', documentType: 'registered_survey', accessPolicy: { mode: 'private' } }],
+    } });
+    expect(mocks.addProperty).not.toHaveBeenCalled();
+    await act(async () => { await action.execute('verified', action.body); });
+    expect(mocks.addProperty).toHaveBeenCalledWith('landlord-1', action.body, 'verified');
+    expect(mocks.ownerDetail).toHaveBeenCalledWith('property-1');
+  });
+
+  it('refreshes staged assets after an unavailable-asset response', async () => {
+    mocks.addProperty.mockRejectedValueOnce(new ApiRequestError('Unavailable', { status: 409, code: 'CONFLICT_DOCUMENT_ASSET_UNAVAILABLE' }));
+    mocks.assets.mockResolvedValue({ assets: [], truncated: false });
+    renderAddProperty(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Save with document' }));
+    const action = mocks.begin.mock.calls[0][0];
+    await act(async () => { await expect(action.execute('verified', action.body)).rejects.toThrow(); });
+    expect(mocks.assets).toHaveBeenCalledWith('landlord-profile');
+    expect(screen.getByRole('button', { name: 'Use refreshed document list' })).toBeInTheDocument();
   });
 });

@@ -433,7 +433,7 @@ const Listings = () => {
                   Refresh
                 </button>
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-3"><CatalogueSort value={searchParams.get('sort') ?? 'recommended'} onChange={(sort) => handleApplyFilters({ sort })}/><button className="hidden min-h-11 rounded-lg border px-4 py-2 text-sm font-bold md:block" onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide Map' : 'Show Map'}</button><Link to="/compare#compare-suggestions" className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm font-bold">Compare Top Matches</Link></div>
+              <div className="mt-3 flex flex-wrap items-center gap-3"><CatalogueSort value={searchParams.get('sort') ?? 'recommended'} onChange={(sort) => handleApplyFilters({ sort })}/><button className="hidden min-h-11 rounded-lg border px-4 py-2 text-sm font-bold md:block" onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide Map' : 'Show Map'}</button><Link to="/compare#compare-listings" className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm font-bold">Choose properties to compare</Link><Link to="/compare#compare-suggestions" className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm font-bold">Suggested properties</Link></div>
               <details className="mt-2 text-xs"><summary className="cursor-pointer font-semibold">Display currency &amp; exchange rate</summary><FxDisplayControl className="mt-2" /></details>
             </header>
             {notices.length > 0 ? <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900" role="status">

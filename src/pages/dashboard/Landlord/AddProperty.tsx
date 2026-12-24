@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
@@ -14,6 +14,9 @@ import { useProperties } from '../../../contexts/PropertiesContext';
 import type { CreatePropertyRequest, CreatePropertyResponse } from '../../../services/propertyService';
 import { listingMediaReferences } from '../../../utils/listingMedia';
 import type { Property } from '../../../types';
+import { propertyService } from '../../../services/propertyService';
+import { titleUploadService } from '../../../services/titleUploadService';
+import type { TitleStagingRecovery } from '../../../components/title/TitleDocumentStaging';
 import { isVerifiedOwner } from '../../../utils/landlordPropertyAccess';
 
 const AddProperty = () => {
@@ -24,11 +27,32 @@ const AddProperty = () => {
   const canAddProperty = isProjectUnit ? activeProfile?.kind === 'developer' : isVerifiedOwner(user, activeProfile);
   const { addProperty, refreshProperties } = useProperties();
   const [creationUncertain, setCreationUncertain] = useState(false);
+  const [titleRecoveryState, setTitleRecoveryState] = useState<'loading' | 'ready' | 'error' | null>(null);
+  const [pendingRecovery, setPendingRecovery] = useState<TitleStagingRecovery>();
+  const [titleRecovery, setTitleRecovery] = useState<TitleStagingRecovery>();
   const [submissionError, setSubmissionError] = useState<ApiRequestError | null>(null);
+  const profileRef = useRef(activeProfile?.id);
+  profileRef.current = activeProfile?.id;
+  useEffect(() => {
+    setCreationUncertain(false); setTitleRecoveryState(null); setPendingRecovery(undefined); setTitleRecovery(undefined); setSubmissionError(null);
+  }, [activeProfile?.id]);
   const [stepUpPhase, setStepUpPhase] = useState<'requesting' | 'starting' | 'checking' | null>(null);
   const [mediaIssues, setMediaIssues] = useState<{ scope?: string; issues: Array<{ field: string; code?: string }> }>();
   const navigate = useNavigate();
   const stepUp = useBoundStepUp<CreatePropertyResponse>();
+
+  const refreshTitleRecovery = async () => {
+    const profileId = activeProfile?.id;
+    if (!profileId) return;
+    setTitleRecoveryState('loading');
+    try {
+      const result = await titleUploadService.assets(profileId);
+      if (profileRef.current !== profileId) return;
+      if (result.truncated) { setTitleRecoveryState('error'); return; }
+      setPendingRecovery({ availableAssetIds: result.assets.filter(a => a.contentValidation?.state === 'valid' && Date.parse(a.expiresAt) > Date.now()).map(a => a.assetId), revision: Date.now() });
+      setTitleRecoveryState('ready');
+    } catch { if (profileRef.current === profileId) setTitleRecoveryState('error'); }
+  };
 
   const toCreateRequest = (payload: PropertyFormPayload & { status?: string }): CreatePropertyRequest => {
     const { publicationAction, status: _status, media, ...fields } = payload;
@@ -45,6 +69,7 @@ const AddProperty = () => {
   const createSafely = async (ownerId: string, body: CreatePropertyRequest, challengeId?: string) => {
     try { return await (challengeId ? addProperty(ownerId, body, challengeId) : addProperty(ownerId, body)); }
     catch (error) {
+      if (profileRef.current !== activeProfile?.id) throw error;
       if (error instanceof ApiRequestError && error.code !== 'AUTH_STEP_UP_REQUIRED') setSubmissionError(error);
       if (error instanceof ApiRequestError && error.invalidFieldIssues?.length) {
         setMediaIssues({ scope: localDraftScope, issues: error.invalidFieldIssues });
@@ -52,12 +77,16 @@ const AddProperty = () => {
       if (!(error instanceof ApiRequestError) || !error.status || error.status >= 500) {
         setCreationUncertain(true);
         await refreshProperties();
+      } else if (body.titleDocuments?.length && ['CONFLICT_DOCUMENT_ASSET_UNAVAILABLE', 'CONFLICT_DOCUMENT_ASSET_REUSED',
+        'CONFLICT_TITLE_DOCUMENT_TYPE_DUPLICATE', 'TITLE_SUBMISSION_CONFLICT'].includes(error.code ?? '')) {
+        await refreshTitleRecovery();
       }
       throw error;
     }
   };
 
-  const finishCreation = (response: CreatePropertyResponse, isDraft: boolean): Property => {
+  const finishCreation = async (response: CreatePropertyResponse, isDraft: boolean, attachedDocuments = false): Promise<Property> => {
+    if (profileRef.current !== activeProfile?.id) return response.property;
     if (localDraftScope) clearPropertyWizardDraft(localDraftScope);
     toast.success(response.message || (isDraft
       ? 'Draft saved. Review the listing and submit it when it is ready.'
@@ -68,13 +97,16 @@ const AddProperty = () => {
     if (response.riskDetected) {
       toast.warning('Title document risk signals were detected. Legal review is required before title verification can be published.');
     }
-    navigate('/dashboard/landlord/my-properties');
+    if (attachedDocuments && response.property._id) {
+      try { await propertyService.getPropertyOwnerDetail(response.property._id); } catch { /* The details page can retry the refresh. */ }
+      if (profileRef.current === activeProfile?.id) navigate(`/dashboard/landlord/property-details/${encodeURIComponent(response.property._id)}`);
+    } else navigate('/dashboard/landlord/my-properties');
     return response.property;
   };
 
   const handleSubmit = async (payload: PropertyFormPayload & { status?: string }) => {
     setSubmissionError(null);
-    if (creationUncertain) return undefined;
+    if (creationUncertain || titleRecoveryState) return undefined;
     if (!canAddProperty) {
       toast.error('Complete owner verification before adding a property.');
       return undefined;
@@ -85,12 +117,29 @@ const AddProperty = () => {
       return undefined;
     }
 
+    const createPayload = toCreateRequest(payload);
+    const confirmCreate = async () => {
+      setStepUpPhase('starting');
+      const started = await stepUp.begin({
+        method: 'POST', path: '/api/properties', body: createPayload,
+        label: createPayload.publicationAction === 'save_draft' ? 'Save this property draft' : 'Submit this listing for review',
+        execute: async (challengeId, exactBody) => {
+          const created = await createSafely(user._id, exactBody, challengeId);
+          await finishCreation(created, exactBody.publicationAction === 'save_draft', Boolean(exactBody.titleDocuments?.length));
+          return created;
+        },
+      });
+      if (!started) setStepUpPhase(null);
+    };
+    if (createPayload.titleDocuments?.length) {
+      await confirmCreate();
+      return undefined;
+    }
     try {
-      const createPayload = toCreateRequest(payload);
       setStepUpPhase(createPayload.publicationAction === 'save_draft' ? null : 'requesting');
       const response = await createSafely(user._id, createPayload);
       setStepUpPhase(null);
-      return response.property ? finishCreation(response, createPayload.publicationAction === 'save_draft') : undefined;
+      return response.property ? await finishCreation(response, createPayload.publicationAction === 'save_draft') : undefined;
     } catch (raw) {
       if (raw instanceof ApiRequestError && raw.code === 'AUTH_STEP_UP_REQUIRED') {
         setStepUpPhase('starting');
@@ -102,7 +151,7 @@ const AddProperty = () => {
           execute: async (challengeId, exactBody) => {
             const submitted = exactBody as CreatePropertyRequest;
             const created = await createSafely(user._id, submitted, challengeId);
-            finishCreation(created, submitted.publicationAction === 'save_draft');
+            await finishCreation(created, submitted.publicationAction === 'save_draft');
             return created;
           },
         });
@@ -154,7 +203,12 @@ const AddProperty = () => {
             {stepUp.error && !stepUp.challenge ? <ErrorState message={stepUp.error} /> : null}
             <NotificationMessage kind="warning" message={creationUncertain ? 'Property creation could not be confirmed. Check your property list and its title documents before creating another listing.' : null} actionLabel="Open my properties" onAction={() => navigate('/dashboard/landlord/my-properties')} />
             {creationUncertain ? <button type="button" className="font-bold underline" onClick={() => setCreationUncertain(false)}>I checked the list</button> : null}
-            <PropertyForm key={localDraftScope ?? activeProfile.id} localDraftScope={localDraftScope} submissionError={submissionError}
+            {titleRecoveryState ? <section role="status" className="my-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+              <p>{titleRecoveryState === 'loading' ? 'Refreshing staged documents…' : titleRecoveryState === 'error' ? 'Staged documents could not be reconciled. Refresh before saving.' : 'Review the refreshed staged list before saving again.'}</p>
+              {titleRecoveryState === 'error' ? <button type="button" className="font-bold underline" onClick={() => void refreshTitleRecovery()}>Refresh staged documents</button> : null}
+              {titleRecoveryState === 'ready' && pendingRecovery ? <button type="button" className="font-bold underline" onClick={() => { setTitleRecovery(pendingRecovery); setPendingRecovery(undefined); setTitleRecoveryState(null); }}>Use refreshed document list</button> : null}
+            </section> : null}
+            <PropertyForm key={localDraftScope ?? activeProfile.id} localDraftScope={localDraftScope} submissionError={submissionError} submissionBlocked={creationUncertain || Boolean(titleRecoveryState)} titleStagingRecovery={titleRecovery}
               mediaIssues={mediaIssues?.scope === localDraftScope ? mediaIssues?.issues : undefined}
               onMediaIssuesCleared={() => setMediaIssues(undefined)}
               onSubmit={handleSubmit} submitLabel={isProjectUnit ? 'Save unit' : 'Save draft'} allowSubmitForReview={!isProjectUnit} isLoading={creationUncertain || stepUp.busy || Boolean(stepUp.challenge)} />

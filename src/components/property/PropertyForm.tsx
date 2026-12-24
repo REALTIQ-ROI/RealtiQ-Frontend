@@ -4,6 +4,7 @@ import NotificationMessage from '../ui/NotificationMessage';
 import { readProjectPin } from '../../utils/projectPin';
 import { addressFromCanonicalFields, formatCanonicalPropertyAddress } from '../../utils/propertyAddress';
 import { ApiRequestError } from '../../lib/axios';
+import { titleUploadError } from '../../utils/titleUploadError';
 import { listingMediaIssueMessages, listingMediaReferences } from '../../utils/listingMedia';
 import { assertMediaProfile } from '../../utils/listingMediaRemoval';
 import MediaUploader from './MediaUploader';
@@ -11,7 +12,7 @@ import { readPropertyWizardDraft, writePropertyWizardDraft, clearPropertyWizardD
 import LocationCascadeFields from './LocationCascadeFields';
 import { resolveCurrentLocationCascade, type LocationCascadeSelection, type LocationSuggestionLevel } from '../../services/locationService';
 import { RequiredMark, FieldError } from '../ui/RequiredMark';
-import { TitleDocumentStaging } from '../title/TitleDocumentStaging';
+import { TitleDocumentStaging, type TitleStagingRecovery } from '../title/TitleDocumentStaging';
 import { projectService } from '../../services/projectService';
 import type { CreatePropertyPayload, TitleDocumentUploadMetadata } from '../../services/propertyService';
 import type { ListingType, MediaItem, OffPlanDevelopmentStatus, OffPlanPaymentMilestone, ProjectCard, Property, PropertyPaymentType } from '../../types';
@@ -30,8 +31,8 @@ import {
   propertyPaymentTypeIcons,
   propertyPaymentTypeLabels,
 } from '../../utils/propertyPaymentTypes';
-import { amenityGroupsForField, dictionaryVocabularyOptions, fieldVocabularyOptions, propertyTypesForCategory } from '../../utils/propertyVocabulary';
-import { isTransactionFeePayer, listingBlockerErrors, listingBlockers, listingControl, transactionFeePayers } from '../../utils/listingReadiness';
+import { amenityGroupsForField, dictionaryVocabularyOptions, effectiveCanonicalValue, fieldVocabularyOptions, propertyTypesForCategory } from '../../utils/propertyVocabulary';
+import { isTransactionFeePayer, listingBlockerErrors, listingBlockers, listingControl, readTransactionFeePayer, transactionFeePayers } from '../../utils/listingReadiness';
 
 const commercialExtraFields = ['commercialUse', 'powerCapacity', 'powerBackup'];
 
@@ -40,6 +41,8 @@ export type PropertyFormPayload = Omit<CreatePropertyPayload, 'publicationAction
 };
 
 interface PropertyFormProps {
+  submissionBlocked?: boolean;
+  titleStagingRecovery?: TitleStagingRecovery;
   initialData?: Partial<Property & CreatePropertyPayload & { status: string }>;
   onSubmit: (data: PropertyFormPayload & { status?: string }) => Promise<Property | void>;
   isLoading?: boolean;
@@ -185,12 +188,15 @@ const PropertyFormContent = ({
   mediaIssues,
   onMediaIssuesCleared,
   submissionError,
+  submissionBlocked,
+  titleStagingRecovery,
   onClearLocalDraft,
 }: PropertyFormProps & { onClearLocalDraft: () => void }) => {
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const initialProject = initialData?.project;
   const initialProjectId = searchParams.get('projectId') ?? initialProject?._id ?? '';
   const initialCanonical = initialData?.canonicalFields;
+  const initialTransactionFeePayer = readTransactionFeePayer(effectiveCanonicalValue(initialData, 'transactionFeePayer'));
   const initialPriceOnApplication = initialCanonical?.priceOnApplication === true;
   const initialFormTitle = typeof initialCanonical?.headline === 'string' ? initialCanonical.headline : initialData?.title ?? '';
   const initialFormDescription = typeof initialCanonical?.description === 'string' ? initialCanonical.description : initialData?.description ?? '';
@@ -202,10 +208,7 @@ const PropertyFormContent = ({
   const [propertyType, setPropertyType] = useState(canonicalTextOrFallback(initialCanonical, 'propertyType', initialData?.propertyType));
   const [bedrooms, setBedrooms] = useState(initialData?.bedrooms?.toString() ?? '');
   const [bathrooms, setBathrooms] = useState(() => canonicalTextOrFallback(initialCanonical, 'fullBathrooms', initialData?.bathrooms));
-  const [transactionFeePayer, setTransactionFeePayer] = useState(() => {
-    const saved = initialCanonical?.transactionFeePayer;
-    return isTransactionFeePayer(saved) ? saved : '';
-  });
+  const [transactionFeePayer, setTransactionFeePayer] = useState(initialTransactionFeePayer);
   const [internalFloorArea, setInternalFloorArea] = useState(() => canonicalText(initialCanonical, 'internalFloorArea') || String(initialData?.structuredFacts?.areas?.buildingSquareMetres ?? ''));
   const [structuredFacts, setStructuredFacts] = useState<StructuredPropertyFacts>(() => sellerStructuredFacts(initialData?.structuredFacts ?? {}));
   const [structuredFactsTouched, setStructuredFactsTouched] = useState(false);
@@ -316,7 +319,6 @@ const PropertyFormContent = ({
   const [titleDocuments, setTitleDocuments] = useState<TitleDocumentUploadMetadata[]>([]);
   const [titleDocumentsPending, setTitleDocumentsPending] = useState(false);
   const [titleUploadBusy, setTitleUploadBusy] = useState(false);
-  const [stagingRevision, setStagingRevision] = useState(0);
   const updateTitleDocuments = useCallback((documents: TitleDocumentUploadMetadata[], pending: boolean) => {
     setTitleDocuments(documents); setTitleDocumentsPending(pending);
     if (!pending) setErrors(current => {
@@ -330,6 +332,10 @@ const PropertyFormContent = ({
   const [validationErrors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
     if (!submissionError) return;
+    if (['CONFLICT_DOCUMENT_ASSET_UNAVAILABLE', 'CONFLICT_DOCUMENT_ASSET_REUSED', 'CONFLICT_TITLE_DOCUMENT_TYPE_DUPLICATE',
+      'TITLE_SUBMISSION_CONFLICT', 'INPUT_TITLE_DOCUMENTS_INVALID', 'INPUT_DOCUMENT_ASSET_INVALID', 'INPUT_DOCUMENT_ASSET_REQUIRED'].includes(submissionError.code ?? '')) {
+      setErrors(current => ({ ...current, titleDocuments: titleUploadError(submissionError) }));
+    }
     const rows = listingBlockers(submissionError);
     if (!rows.length && ['LISTING_RESERVE_EXCEEDS_ASKING', 'DECISION_POA_RESERVE_BOUND_REQUIRED'].includes(submissionError.code ?? ''))
       rows.push({ field: 'reservePrice', code: submissionError.code });
@@ -678,7 +684,7 @@ const PropertyFormContent = ({
 
   const handleSubmit = async (e: { preventDefault: () => void }, requested: 'save_draft' | 'submit_for_review') => {
     e.preventDefault();
-    if (saving || titleUploadBusy || mediaUploadBusy) return;
+    if (saving || submissionBlocked || titleUploadBusy || mediaUploadBusy) return;
     if (mediaUploadPending) {
       setErrors({ media: 'Retry or remove the files that did not finish uploading before saving.' });
       return;
@@ -749,7 +755,7 @@ const PropertyFormContent = ({
     const canonicalErrors: Record<string, string> = {};
     const canonicalDraft: Record<string, unknown> = {};
     if (!projectUnit) {
-      if (!initialData?.project && isTransactionFeePayer(transactionFeePayer) && transactionFeePayer !== initialCanonical?.transactionFeePayer)
+      if (!initialData?.project && isTransactionFeePayer(transactionFeePayer) && transactionFeePayer !== initialTransactionFeePayer)
         canonicalDraft.transactionFeePayer = transactionFeePayer;
       if (!initialData?.project && bathrooms.trim() !== '' && !isCommercial && (!Number.isInteger(Number(bathrooms)) || Number(bathrooms) < 0)) {
         setErrors({ bathrooms: 'Bathrooms must be a non-negative whole number.' }); return;
@@ -1012,11 +1018,11 @@ const PropertyFormContent = ({
     }
     setErrors({});
 
-    if (mode === 'create' && titleDocumentsPending) {
+    if (titleDocumentsPending) {
       setErrors({ titleDocuments: 'Stage each selected document securely or remove it before saving.' });
       return;
     }
-    const payload = mode === 'create' && titleDocuments.length ? { ...basePayload, titleDocuments } : basePayload;
+    const payload = titleDocuments.length ? { ...basePayload, titleDocuments } : basePayload;
     if (media.length) {
       try {
         assertMediaProfile(media, localStorage.getItem('activeProfileId'), mode === 'create');
@@ -1072,11 +1078,6 @@ const PropertyFormContent = ({
           ?.msg;
         setErrors((current) => ({ ...current, paymentTypes: fieldMessage || message }));
       }
-      if (raw instanceof ApiRequestError && raw.status === 409 && /\b(asset|expired|consumed)\b/i.test(message)) {
-        setTitleDocuments([]);
-        setTitleDocumentsPending(true);
-        setStagingRevision(n => n + 1);
-      }
       toast.error(message, { id: 'property-validation' });
     } finally {
       setSubmitting(false);
@@ -1097,7 +1098,7 @@ const PropertyFormContent = ({
     const key = Object.keys(validationErrors).find(item => validationErrors[item]);
     if (!key) return;
     const frame = requestAnimationFrame(() => {
-      const ids: Record<string, string> = { transactionFeePayer: 'property-transaction-fee-payer', bedrooms: 'property-bedrooms', bathrooms: 'property-bathrooms', reservePrice: 'property-detail-reservePrice', price: 'property-price', title: 'property-title', propertyType: 'property-type' };
+      const ids: Record<string, string> = { titleDocuments: 'title-document-staging', transactionFeePayer: 'property-transaction-fee-payer', bedrooms: 'property-bedrooms', bathrooms: 'property-bathrooms', reservePrice: 'property-detail-reservePrice', price: 'property-price', title: 'property-title', propertyType: 'property-type' };
       const control = document.getElementById(ids[key] ?? 'property-detail-' + key);
       if (control && !control.closest('[hidden]')) { control.focus(); control.scrollIntoView?.({ block: 'center' }); }
     });
@@ -1670,7 +1671,7 @@ const PropertyFormContent = ({
         {validationErrors.transactionFeePayer ? <p className={errorClass}>{validationErrors.transactionFeePayer}</p> : null}
       </fieldset> : <p className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">Transaction fee payer is inherited from the project or unit type. Edit the owning project or unit type to change it.</p>}
       <fieldset
-        aria-describedby={errors.paymentTypes ? 'payment-types-error' : 'payment-types-help'}
+        aria-describedby={validationErrors.paymentTypes ? 'form-validation-paymentTypes' : 'payment-types-help'}
         className="rounded-2xl border border-outline-variant/10 bg-white p-6"
       >
         <legend className="px-1 text-base font-black text-on-surface">Payment options</legend>
@@ -1692,6 +1693,8 @@ const PropertyFormContent = ({
                   name="paymentTypes"
                   value={type}
                   checked={checked}
+                  aria-invalid={Boolean(validationErrors.paymentTypes) || undefined}
+                  aria-describedby={validationErrors.paymentTypes ? 'form-validation-paymentTypes' : undefined}
                   onChange={() => togglePaymentType(type)}
                   className="mt-1"
                 />
@@ -1763,8 +1766,8 @@ const PropertyFormContent = ({
           itemErrors={mediaItemErrors} onBusyChange={setMediaUploadBusy} onPendingChange={setMediaUploadPending} disabled={saving} />
       </div>
 
-      {mode === 'create' ? <>
-        <TitleDocumentStaging key={stagingRevision} onChange={updateTitleDocuments} onBusyChange={setTitleUploadBusy} />
+      {(mode === 'create' || initialData?.status !== 'sold') ? <>
+        <TitleDocumentStaging recovery={titleStagingRecovery} onChange={updateTitleDocuments} onBusyChange={setTitleUploadBusy} />
         {errors.titleDocuments ? <p role="alert" className={errorClass}>{errors.titleDocuments}</p> : null}
       </> : null}
 
@@ -1772,12 +1775,12 @@ const PropertyFormContent = ({
 
       {!wizard && allowSubmitForReview && !projectId && mode === 'edit' ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <button type="button" onClick={(e) => void handleSubmit(e, 'save_draft')} disabled={saving} aria-busy={savingDraft || undefined} className="inline-flex items-center justify-center gap-2 rounded-xl border py-4 text-sm font-bold">{savingDraft ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}{savingDraft ? 'Saving…' : submitLabel}</button>
-          <button type="button" onClick={(e) => void handleSubmit(e, 'submit_for_review')} disabled={saving} aria-busy={submittingReview || undefined} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary py-4 text-sm font-bold text-on-primary">{submittingReview ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}{submittingReview ? 'Submitting…' : 'Submit changes for review'}</button>
+          <button type="button" onClick={(e) => void handleSubmit(e, 'save_draft')} disabled={saving || submissionBlocked || titleUploadBusy} aria-busy={savingDraft || undefined} className="inline-flex items-center justify-center gap-2 rounded-xl border py-4 text-sm font-bold">{savingDraft ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}{savingDraft ? 'Saving…' : submitLabel}</button>
+          <button type="button" onClick={(e) => void handleSubmit(e, 'submit_for_review')} disabled={saving || submissionBlocked || titleUploadBusy} aria-busy={submittingReview || undefined} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary py-4 text-sm font-bold text-on-primary">{submittingReview ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}{submittingReview ? 'Submitting…' : 'Submit changes for review'}</button>
         </div>
       ) : !wizard && allowSubmitForReview && !projectId && !projectUnit ? (
         <div className="space-y-3">
-          <button type="button" onClick={(e) => void handleSubmit(e, action)} disabled={saving} aria-busy={saving || undefined} className="inline-flex w-full items-center justify-center gap-2 rounded-xl py-4 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60" style={{ background: 'linear-gradient(135deg, #000000 0%, #111c2d 100%)' }}>
+          <button type="button" onClick={(e) => void handleSubmit(e, action)} disabled={saving || submissionBlocked || titleUploadBusy} aria-busy={saving || undefined} className="inline-flex w-full items-center justify-center gap-2 rounded-xl py-4 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60" style={{ background: 'linear-gradient(135deg, #000000 0%, #111c2d 100%)' }}>
             {saving ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}
             {savingDraft ? 'Saving…' : submittingReview ? 'Submitting…' : action === 'save_draft' ? submitLabel : mode === 'edit' ? 'Submit changes for review' : 'Submit for review'}
           </button>
@@ -1787,7 +1790,7 @@ const PropertyFormContent = ({
         <button
           type="button"
           onClick={(e) => void handleSubmit(e, 'save_draft')}
-          disabled={saving}
+          disabled={saving || submissionBlocked || titleUploadBusy}
           className="w-full py-4 rounded-xl text-white font-bold text-sm tracking-tight hover:opacity-90 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed"
           style={{ background: 'linear-gradient(135deg, #000000 0%, #111c2d 100%)' }}
         >

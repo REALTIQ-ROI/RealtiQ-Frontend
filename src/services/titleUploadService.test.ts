@@ -35,10 +35,4 @@ describe('private title uploads', () => {
     expect(validateTitleUploadFile(file, { maxBytes: 4, allowedMimeTypes: ['application/pdf'] })).toMatch(/no larger/);
     expect(validateTitleUploadFile(file, { maxBytes: 10, allowedMimeTypes: ['image/png'] })).toBeTruthy();
   });
-  it('attaches a staged asset with a body-bound challenge', async () => {
-    const body = { propertyId: 'p', documentType: 'c_of_o', assetId: 'a', accessPolicy: { mode: 'private' } };
-    vi.mocked(api.post).mockResolvedValue({ data: {} });
-    await titleUploadService.attach(body, 'challenge', 'profile');
-    expect(api.post).toHaveBeenCalledWith('/documents', body, { headers: { 'X-Profile-ID': 'profile', 'X-Step-Up-Challenge': 'challenge' } });
-  });
 });

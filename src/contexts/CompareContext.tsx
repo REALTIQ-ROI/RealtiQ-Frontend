@@ -5,12 +5,20 @@ import { compareService, type CompareCategory, type CompareItem, type CompareSet
 import { ApiRequestError } from '../lib/axios';
 import { propertyService } from '../services/propertyService';
 import type { Property } from '../types';
-import ModalPortal from '../components/ui/ModalPortal';
 import { apiErrorMessage } from '../utils/apiErrorMessage';
+import { comparisonCategory } from '../utils/compareCategory';
 
 const GUEST_KEY = 'realtiq:compare:guest:v1';
 const RETURN_KEY = 'realtiq:compare:return:v1';
 const SCROLL_KEY = 'realtiq:compare:return-scroll:v1';
+const LOCAL_KEY = 'realtiq:compare:selection:v1:';
+
+const readLocalSelection = (scope: string): string[] | null => {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(LOCAL_KEY + scope) ?? 'null');
+    return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string' && Boolean(id)))].slice(0, 4) : null;
+  } catch { return null; }
+};
 
 interface GuestCompareState {
   propertyIds: string[];
@@ -38,6 +46,10 @@ interface CompareContextValue {
   error: string;
   isBuyer: boolean;
   guest: boolean;
+  isLocalComparison: boolean;
+  saveLocalComparison: (category: CompareCategory) => Promise<void>;
+  selectLocalProperties: (ids: string[]) => void;
+  restoreSavedComparison: () => void;
   guestMergeAvailable: boolean;
   canUndo: boolean;
   guestIds: string[];
@@ -68,10 +80,7 @@ const readGuest = (): GuestCompareState => {
     };
   } catch { return { propertyIds: [], category: null, displayCurrency: null, buyerFxOverrideNgnPerUsd: null }; }
 };
-const candidateCategory = (property: Property): CompareCategory | null => {
-  const value = property.category ?? property.canonicalFields?.category ?? property.canonicalEffectiveFields?.category;
-  return value === 'residential' || value === 'commercial' ? value : null;
-};
+const candidateCategory = comparisonCategory;
 const asError = (raw: unknown, fallback: string) => raw instanceof Error ? raw : new Error(fallback);
 
 export const CompareProvider = ({ children }: { children: ReactNode }) => {
@@ -79,6 +88,22 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
   const location = useLocation();
   const isBuyer = Boolean(isAuthenticated && activeProfile?.kind === 'buyer');
   const scope = isBuyer ? `${user?._id ?? ''}:${activeProfile?.id ?? ''}` : '';
+  const localScope = isAuthenticated ? `${user?._id ?? 'account'}:${activeProfile?.id ?? 'no-profile'}` : 'guest';
+  const [localSelection, setLocalSelection] = useState<{ scope: string; ids: string[] | null }>(() => ({ scope: localScope, ids: readLocalSelection(localScope) }));
+  const [localUndo, setLocalUndo] = useState<{ scope: string; ids: string[] } | null>(null);
+  const localIds = localSelection.scope === localScope ? localSelection.ids : null;
+  const isLocalComparison = localIds !== null;
+  useEffect(() => {
+    setLocalSelection({ scope: localScope, ids: readLocalSelection(localScope) });
+    setLocalUndo(null);
+  }, [localScope]);
+  const writeLocalSelection = useCallback((ids: string[] | null) => {
+    setLocalSelection({ scope: localScope, ids });
+    try {
+      if (ids === null) sessionStorage.removeItem(LOCAL_KEY + localScope);
+      else sessionStorage.setItem(LOCAL_KEY + localScope, JSON.stringify(ids));
+    } catch { /* Selection remains available in memory. */ }
+  }, [localScope]);
   const [guestState, setGuestState] = useState<GuestCompareState>(() => readGuest());
   const [guestComparison, setGuestComparison] = useState<Comparison | null>(null);
   const [guestError, setGuestError] = useState('');
@@ -87,8 +112,6 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [labels, setLabels] = useState<Record<string, Candidate>>({});
-  const [prompt, setPrompt] = useState<{ kind: 'category' | 'capacity'; candidate: Candidate } | null>(null);
-  const [replaceId, setReplaceId] = useState('');
   const requestId = useRef(0);
   const mountedScope = accountState?.scope === scope ? accountState : null;
 
@@ -117,14 +140,12 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
     requestId.current += 1;
     setAccountState(null);
     setError('');
-    setPrompt(null);
-    setReplaceId('');
     if (isBuyer && scope) void refreshAccount();
     return () => { requestId.current += 1; };
   }, [isBuyer, scope, refreshAccount]);
 
   useEffect(() => {
-    if (isBuyer || guestState.propertyIds.length < 2) {
+    if (isLocalComparison || isBuyer || guestState.propertyIds.length < 2) {
       setGuestComparison(null);
       setGuestError('');
       return;
@@ -136,9 +157,17 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
       displayCurrency: guestState.displayCurrency,
       buyerFxOverrideNgnPerUsd: guestState.buyerFxOverrideNgnPerUsd,
     }).then((value) => { if (active) { setGuestComparison(value); setGuestState((current) => ({ ...current, category: value.category })); } })
-      .catch((raw: unknown) => { if (active) { setGuestComparison(null); setGuestError(apiErrorMessage(raw, 'The selected listings cannot be compared right now.')); } });
+      .catch((raw: unknown) => {
+        if (!active) return;
+        setGuestComparison(null);
+        if (raw instanceof ApiRequestError && ['CONTENT_COMPARE_CATEGORY_UNAVAILABLE', 'CONTENT_COMPARE_CATEGORY_MISMATCH'].includes(raw.code ?? '')) {
+          writeLocalSelection(guestState.propertyIds);
+          return;
+        }
+        setGuestError(apiErrorMessage(raw, 'The selected listings cannot be compared right now.'));
+      });
     return () => { active = false; };
-  }, [guestState.buyerFxOverrideNgnPerUsd, guestState.displayCurrency, guestState.propertyIds, isBuyer]);
+  }, [guestState.buyerFxOverrideNgnPerUsd, guestState.displayCurrency, guestState.propertyIds, isBuyer, isLocalComparison, writeLocalSelection]);
 
   useEffect(() => {
     const itemList = mountedScope?.comparison?.items ?? guestComparison?.items ?? [];
@@ -147,14 +176,18 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [guestComparison, mountedScope?.comparison]);
 
+  const labelIdsKey = JSON.stringify([...new Set([...(mountedScope?.set.propertyIds ?? []), ...guestState.propertyIds, ...(localIds ?? [])])]);
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
   useEffect(() => {
-    const ids = [...(mountedScope?.set.propertyIds ?? []), ...guestState.propertyIds];
-    const missing = ids.filter((id) => !labels[id]);
+    const ids = JSON.parse(labelIdsKey) as string[];
+    const missing = ids.filter((id) => !labelsRef.current[id]);
     if (!missing.length) return;
     let active = true;
     void Promise.allSettled(missing.map((id) => propertyService.getPublicProperty(id)))
       .then((results) => {
         if (!active) return;
+        if (results.every(result => result.status !== 'fulfilled')) return;
         setLabels((current) => {
           const next = { ...current };
           results.forEach((result, index) => {
@@ -167,7 +200,7 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
         });
       });
     return () => { active = false; };
-  }, [guestState.propertyIds, isBuyer, labels, mountedScope?.set.propertyIds]);
+  }, [labelIdsKey]);
 
   useEffect(() => {
     const isPropertySearch = location.pathname === '/properties' || location.pathname === '/properties/map';
@@ -181,10 +214,11 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
     return () => window.removeEventListener('scroll', update);
   }, [location.pathname, location.search]);
 
-  const propertyIds = mountedScope?.set.propertyIds ?? (isBuyer ? [] : guestState.propertyIds);
+  const savedPropertyIds = mountedScope?.set.propertyIds ?? (isBuyer ? [] : guestState.propertyIds);
+  const propertyIds = localIds ?? savedPropertyIds;
   const set = mountedScope?.set ?? null;
-  const comparison = isBuyer ? mountedScope?.comparison ?? null : guestComparison;
-  const category = isBuyer ? set?.category ?? comparison?.category ?? null : guestState.category ?? guestComparison?.category ?? null;
+  const comparison = isLocalComparison ? null : isBuyer ? mountedScope?.comparison ?? null : guestComparison;
+  const category = isLocalComparison ? null : isBuyer ? set?.category ?? comparison?.category ?? null : guestState.category ?? guestComparison?.category ?? null;
   const currentLabels = propertyIds.map((id) => labels[id] ?? { id, title: 'Property listing', category: null });
   const guestLabels = guestState.propertyIds.map((id) => labels[id] ?? { id, title: 'Loading listing…', category: null });
   const guestMergeAvailable = Boolean(isBuyer && guestState.propertyIds.length && mountedScope);
@@ -243,89 +277,63 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
   const guestUndoRef = useRef<GuestCompareState | null>(null);
 
   const remove = useCallback(async (id: string) => {
-    const next = propertyIds.filter((propertyId) => propertyId !== id);
-    setBusy(true); setError('');
-    try {
-      if (isBuyer && next.length === 0) {
-        const response = await compareService.clear(mountedScope?.set.version ?? 0);
-        applyAccountSet(response);
-      } else await commit(next, { origin: 'manual', category });
-      if (!isBuyer && guestUndoRef.current === null) guestUndoRef.current = guestState;
-    } catch (raw) {
-      if (raw instanceof ApiRequestError && raw.code === 'CONFLICT_COMPARE_VERSION') {
-        await refreshAccount();
-        setError('Your saved comparison changed elsewhere. The latest set has been refreshed; review it before trying again.');
-      } else setError(apiErrorMessage(raw, 'Unable to remove this listing.'));
-      throw raw;
-    } finally { setBusy(false); }
-  }, [applyAccountSet, category, commit, guestState, isBuyer, mountedScope?.set.version, propertyIds, refreshAccount]);
+    const next = propertyIds.filter(propertyId => propertyId !== id);
+    if (next.length === propertyIds.length) return;
+    setLocalUndo({ scope: localScope, ids: propertyIds });
+    writeLocalSelection(next);
+  }, [localScope, propertyIds, writeLocalSelection]);
 
   const toggle = useCallback(async (candidate: Candidate) => {
-    const ids = propertyIds;
-    if (ids.includes(candidate.id)) { await remove(candidate.id); return; }
-    if (candidate.category !== 'residential' && candidate.category !== 'commercial') {
-      throw new Error('This listing does not have a comparison category supported by the current policy. It has not been added.');
-    }
-    if (category && category !== candidate.category) { setPrompt({ kind: 'category', candidate }); return; }
-    if (ids.length >= 4) { setReplaceId(ids[0]); setPrompt({ kind: 'capacity', candidate }); return; }
-    setBusy(true);
-    setError('');
-    try {
-      setLabels((current) => ({ ...current, [candidate.id]: candidate }));
-      await commit([...ids, candidate.id], { origin: 'manual', category: candidate.category });
-    } catch (raw) { setError(apiErrorMessage(raw, 'Unable to update the comparison.')); throw raw; }
-    finally { setBusy(false); }
-  }, [category, commit, propertyIds, remove]);
+    if (propertyIds.includes(candidate.id)) { await remove(candidate.id); return; }
+    if (propertyIds.length >= 4) throw new Error('You can compare up to four properties. Remove one to add another.');
+    setLabels(current => ({ ...current, [candidate.id]: candidate }));
+    setLocalUndo({ scope: localScope, ids: propertyIds });
+    writeLocalSelection([...propertyIds, candidate.id]);
+  }, [localScope, propertyIds, remove, writeLocalSelection]);
 
   const clear = useCallback(async () => {
     if (!propertyIds.length) return;
-    setBusy(true); setError('');
-    try {
-      if (isBuyer) {
-        const response = await compareService.clear(mountedScope?.set.version ?? 0);
-        applyAccountSet(response);
-      } else {
-        guestUndoRef.current = guestState;
-        setGuestState((current) => ({ ...current, propertyIds: [], category: null }));
-      }
-    } catch (raw) {
-      if (raw instanceof ApiRequestError && raw.code === 'CONFLICT_COMPARE_VERSION') {
-        await refreshAccount();
-        setError('Your saved comparison changed elsewhere. The latest set has been refreshed; review it before trying again.');
-      } else setError(apiErrorMessage(raw, 'Unable to clear this comparison.'));
-    } finally { setBusy(false); }
-  }, [applyAccountSet, guestState, isBuyer, mountedScope?.set.version, propertyIds.length, refreshAccount]);
+    setLocalUndo({ scope: localScope, ids: propertyIds });
+    writeLocalSelection([]);
+  }, [localScope, propertyIds, writeLocalSelection]);
 
   const undo = useCallback(async () => {
-    if (isBuyer) {
-      if (!mountedScope?.set.canUndo) return;
+    if (localUndo?.scope === localScope) {
+      writeLocalSelection(localUndo.ids);
+      setLocalUndo(null);
+      return;
+    }
+    if (isBuyer && mountedScope?.set.canUndo) {
       setBusy(true);
       try { applyAccountSet(await compareService.undo(mountedScope.set.version)); }
       catch (raw) {
-        if (raw instanceof ApiRequestError && raw.code === 'CONFLICT_COMPARE_VERSION') await refreshAccount();
-        else if (raw instanceof ApiRequestError && raw.code === 'CONFLICT_COMPARE_UNDO_UNAVAILABLE') await refreshAccount();
+        await refreshAccount();
         setError(apiErrorMessage(raw, 'The previous comparison can no longer be restored.'));
       } finally { setBusy(false); }
-      return;
+    } else if (guestUndoRef.current) {
+      setGuestState(guestUndoRef.current);
+      guestUndoRef.current = null;
     }
-    if (guestUndoRef.current) { setGuestState(guestUndoRef.current); guestUndoRef.current = null; }
-  }, [applyAccountSet, isBuyer, mountedScope, refreshAccount]);
+  }, [applyAccountSet, isBuyer, localScope, localUndo, mountedScope, refreshAccount, writeLocalSelection]);
 
-  const confirmPrompt = useCallback(async () => {
-    if (!prompt) return;
-    const candidate = prompt.candidate;
-    setPrompt(null); setBusy(true); setError('');
+  const restoreSavedComparison = useCallback(() => {
+    writeLocalSelection(null);
+    setLocalUndo(null);
+  }, [writeLocalSelection]);
+
+  const selectLocalProperties = useCallback((ids: string[]) => {
+    setLocalUndo({ scope: localScope, ids: propertyIds });
+    writeLocalSelection([...new Set(ids)].slice(0, 4));
+  }, [localScope, propertyIds, writeLocalSelection]);
+
+  const saveLocalComparison = useCallback(async (nextCategory: CompareCategory) => {
+    setBusy(true);
     try {
-      if (prompt.kind === 'category') {
-        await commit([candidate.id], { operation: 'set', origin: 'manual', replaceCategory: true, category: candidate.category });
-      } else {
-        const targetId = propertyIds.includes(replaceId) ? replaceId : propertyIds[0];
-        const next = [...propertyIds.filter((id) => id !== targetId), candidate.id];
-        await commit(next, { operation: 'replace', origin: 'manual', category: category ?? candidate.category });
-      }
-    } catch (raw) { setError(apiErrorMessage(raw, 'The comparison could not be replaced.')); }
-    finally { setBusy(false); setReplaceId(''); }
-  }, [category, commit, prompt, propertyIds, replaceId]);
+      await commit(propertyIds, { operation: mountedScope?.set.propertyIds.length ? 'replace' : 'set',
+        origin: 'manual', category: nextCategory, replaceCategory: true });
+      restoreSavedComparison();
+    } finally { setBusy(false); }
+  }, [commit, mountedScope?.set.propertyIds.length, propertyIds, restoreSavedComparison]);
 
   const replaceSelection = useCallback(async (ids: string[], nextCategory: CompareCategory, origin: 'manual' | 'top_matches' | 'similar', criterion?: string, replaceCategory = false) => {
     await commit(ids, { operation: propertyIds.length && !replaceCategory ? 'replace' : 'set', origin, criterion, category: nextCategory, replaceCategory });
@@ -351,13 +359,17 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
     comparison,
     items: comparison?.items ?? [],
     trayEntries: currentLabels,
-    loading: isBuyer ? loading || !mountedScope : Boolean(guestState.propertyIds.length > 1 && !guestComparison && !guestError),
+    loading: isLocalComparison ? false : isBuyer ? loading || (!mountedScope && !error) : Boolean(guestState.propertyIds.length > 1 && !guestComparison && !guestError),
     busy,
-    error: error || guestError,
+    error: isLocalComparison ? '' : error || guestError,
     isBuyer,
     guest: !isBuyer,
+    isLocalComparison,
+    saveLocalComparison,
+    selectLocalProperties,
+    restoreSavedComparison,
     guestMergeAvailable,
-    canUndo: isBuyer ? Boolean(set?.canUndo) : Boolean(guestUndoRef.current),
+    canUndo: localUndo?.scope === localScope || (isBuyer ? Boolean(set?.canUndo) : Boolean(guestUndoRef.current)),
     guestIds: guestState.propertyIds,
     guestCategory: guestState.category,
     guestEntries: guestLabels,
@@ -371,19 +383,9 @@ export const CompareProvider = ({ children }: { children: ReactNode }) => {
     replaceSelection,
     mergeGuestSelection,
     updatePresentation,
-  }), [propertyIds, category, set, comparison, currentLabels, guestLabels, labels, isBuyer, loading, mountedScope, guestState, guestComparison, guestError, busy, error, guestMergeAvailable, returnPath, returnScrollY, refreshAccount, toggle, remove, clear, undo, replaceSelection, mergeGuestSelection, updatePresentation]);
+  }), [propertyIds, category, set, comparison, currentLabels, guestLabels, isBuyer, isLocalComparison, saveLocalComparison, selectLocalProperties, restoreSavedComparison, localUndo, localScope, loading, mountedScope, guestState, guestComparison, guestError, busy, error, guestMergeAvailable, returnPath, returnScrollY, refreshAccount, toggle, remove, clear, undo, replaceSelection, mergeGuestSelection, updatePresentation]);
 
-  const promptItems = (mountedScope?.set.propertyIds ?? guestState.propertyIds).map((id) => labels[id] ?? { id, title: 'Property listing', category: null });
-  const activePrompt = prompt;
-
-  return <CompareContext.Provider value={contextValue}>
-    {children}
-    {activePrompt ? <ModalPortal><div className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/65 p-4" role="presentation" onClick={() => setPrompt(null)}><section role="alertdialog" aria-modal="true" aria-labelledby="compare-confirm-title" className="w-full max-w-lg space-y-4 rounded-2xl bg-surface p-6 text-on-surface shadow-2xl" onClick={(event) => event.stopPropagation()}>
-      <div><h2 id="compare-confirm-title" className="text-xl font-black">{activePrompt.kind === 'category' ? 'Start a new comparison?' : 'Replace one listing?'}</h2><p className="mt-2 text-sm text-secondary">{activePrompt.kind === 'category' ? 'Compare supports one category at a time. Your current comparison will be replaced only after you confirm. You can undo this change once.' : 'Your comparison already has four listings. Choose which one to replace. The current set remains available for one-step undo.'}</p></div>
-      {activePrompt.kind === 'category' ? <div className="rounded-lg bg-surface-container-low p-3 text-sm"><strong>{activePrompt.candidate.title}</strong><span className="ml-2 text-secondary">· {activePrompt.candidate.category}</span></div> : <fieldset className="space-y-2"><legend className="text-sm font-bold">Replace this listing</legend>{promptItems.map((item) => <label key={item.id} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm"><input type="radio" name="compare-replace" checked={replaceId === item.id} onChange={() => setReplaceId(item.id)} /><span>{item.title}</span></label>)}<div className="rounded-lg bg-surface-container-low p-3 text-sm"><strong>New listing:</strong> {activePrompt.candidate.title}</div></fieldset>}
-      <div className="flex justify-end gap-2"><button type="button" className="rounded-lg border px-4 py-2 font-bold" onClick={() => setPrompt(null)}>Keep current set</button><button type="button" disabled={busy || (activePrompt.kind === 'capacity' && !replaceId)} className="rounded-lg bg-primary px-4 py-2 font-bold text-on-primary disabled:opacity-50" onClick={() => void confirmPrompt()}>{busy ? 'Updating…' : activePrompt.kind === 'category' ? 'Start new comparison' : 'Replace selected listing'}</button></div>
-    </section></div></ModalPortal> : null}
-  </CompareContext.Provider>;
+  return <CompareContext.Provider value={contextValue}>{children}</CompareContext.Provider>;
 };
 
 export const useCompare = () => {

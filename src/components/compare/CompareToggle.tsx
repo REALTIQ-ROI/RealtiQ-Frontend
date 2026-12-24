@@ -6,11 +6,11 @@ const CompareToggle = ({ property, compact = false }: { property: Property; comp
   const compare = useCompare();
   const id = property._id;
   const selected = compare.propertyIds.includes(id);
-  const category = property.category ?? property.canonicalFields?.category ?? property.canonicalEffectiveFields?.category;
-  if (!id || (category !== 'residential' && category !== 'commercial')) return null;
+  const candidate = compareCandidateFromProperty(property);
+  if (!id) return null;
 
   const toggle = async () => {
-    try { await compare.toggle(compareCandidateFromProperty(property)); }
+    try { await compare.toggle(candidate); }
     catch (raw) { toast.error(raw instanceof Error ? raw.message : 'Unable to update Compare.'); }
   };
 
@@ -18,7 +18,7 @@ const CompareToggle = ({ property, compact = false }: { property: Property; comp
     type="button"
     aria-pressed={selected}
     aria-label={`${selected ? 'Remove from' : 'Add to'} compare: ${property.title || 'property listing'}`}
-    disabled={compare.busy || compare.loading || (compare.isBuyer && !compare.set)}
+    disabled={compare.busy || compare.loading}
     onClick={() => void toggle()}
     className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/25 bg-surface px-3 py-2 text-xs font-bold text-primary hover:bg-primary/5 disabled:cursor-wait disabled:opacity-60 ${compact ? 'min-h-9' : 'min-h-10'}`}
   >

@@ -106,7 +106,14 @@
       "use": "Loading bay"
     }
   ],
-  "privateTitleDocuments": [],
+  "privateTitleDocuments": [
+    {
+      "file": "sample-survey.pdf",
+      "documentType": "registered_survey",
+      "title": "Sample survey record",
+      "accessPolicy": "private"
+    }
+  ],
   "dropdownLabels": {
     "category": "Commercial Buildings",
     "propertyType": "Warehouse",
@@ -118,7 +125,7 @@
     "location": "Select state and LGA from the directory if available. Enter the area and street as shown. Directory IDs are not supplied.",
     "conditionalFields": "Ready standalone listing. Leave off-plan and project fields unused.",
     "media": "AI generated sample photos. Upload the cover first.",
-    "documents": "No title documents supplied.",
+    "documents": "Fictional sample PDF for upload testing only. It has no legal validity.",
     "publicationAction": "submit_for_review"
   }
 }

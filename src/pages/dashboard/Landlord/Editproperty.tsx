@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import LandlordPortalLayout from "../../../components/layout/LandlordPortalLayout";
@@ -20,10 +20,21 @@ import { listingMediaReferences } from '../../../utils/listingMedia';
 import { listingMediaEdit } from '../../../utils/listingMediaRemoval';
 import type { UpdatePropertyRequest } from '../../../services/propertyService';
 import { useAuth } from '../../../contexts/AuthContext';
+import { titleUploadService } from '../../../services/titleUploadService';
+import type { TitleStagingRecovery } from '../../../components/title/TitleDocumentStaging';
+import { AttachedTitleDocuments } from '../../../components/title/AttachedTitleDocuments';
+import type { TitleDocumentRecord } from '../../../types';
 
 const EditPropertyWorkspace = () => {
+  const { activeProfile } = useAuth();
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const { updateProperty } = useProperties();
   const [hasConflict, setHasConflict] = useState(false);
+  const [titleRecoveryState, setTitleRecoveryState] = useState<'loading' | 'ready' | 'error' | null>(null);
+  const [titleRecovery, setTitleRecovery] = useState<TitleStagingRecovery>();
+  const [pendingRecovery, setPendingRecovery] = useState<TitleStagingRecovery>();
+  const [refreshedDocuments, setRefreshedDocuments] = useState<TitleDocumentRecord[]>();
   const [submissionError, setSubmissionError] = useState<ApiRequestError | null>(null);
   const [stepUpPhase, setStepUpPhase] = useState<'requesting' | 'starting' | 'checking' | null>(null);
   const stepUp = useBoundStepUp<Property>();
@@ -36,11 +47,47 @@ const EditPropertyWorkspace = () => {
   );
   const property = data?.property;
 
+  const refreshTitleRecovery = async () => {
+    if (!property?._id || !activeProfile?.id) return;
+    setTitleRecoveryState('loading');
+    try {
+      const [latest, staged] = await Promise.all([
+        propertyService.getPropertyOwnerDetail(property._id), titleUploadService.assets(activeProfile.id),
+      ]);
+      if (!mounted.current) return;
+      if (staged.truncated) { setTitleRecoveryState('error'); return; }
+      if (latest.property.version !== property.version) {
+        setHasConflict(true); setTitleRecoveryState(null); return;
+      }
+      setPendingRecovery({ availableAssetIds: staged.assets.filter(asset => asset.contentValidation?.state === 'valid' && Date.parse(asset.expiresAt) > Date.now()).map(asset => asset.assetId), revision: Date.now() });
+      setRefreshedDocuments(latest.titleDocuments ?? []);
+      setTitleRecoveryState('ready');
+    } catch { setTitleRecoveryState('error'); }
+  };
+
+  const recordFailure = async (raw: unknown, hasDocuments: boolean) => {
+    if (!mounted.current) return;
+    if (raw instanceof ApiRequestError) setSubmissionError(raw);
+    if (raw instanceof ApiRequestError && raw.code === 'CONFLICT_LISTING_VERSION') {
+      setHasConflict(true);
+      if (property?._id) {
+        try {
+          const latest = await propertyService.getPropertyOwnerDetail(property._id);
+          setRefreshedDocuments(latest.titleDocuments ?? []);
+        } catch { /* The explicit reload action remains available. */ }
+      }
+      return;
+    }
+    const needsRecovery = hasDocuments && (!(raw instanceof ApiRequestError) || !raw.status || raw.status >= 500 ||
+      ['CONFLICT_DOCUMENT_ASSET_UNAVAILABLE', 'CONFLICT_DOCUMENT_ASSET_REUSED', 'CONFLICT_TITLE_DOCUMENT_TYPE_DUPLICATE', 'TITLE_SUBMISSION_CONFLICT'].includes(raw.code ?? ''));
+    if (needsRecovery) await refreshTitleRecovery();
+  };
+
   const handleSubmit = async (
     payload: UpdatePropertyPayload & { status?: string },
   ) => {
     setSubmissionError(null);
-    if (!property) {
+    if (!property || hasConflict || titleRecoveryState) {
       toast.error("Property not found.");
       return undefined;
     }
@@ -59,7 +106,16 @@ const EditPropertyWorkspace = () => {
           ...(mediaEdit.mutations.length ? { canonicalFieldMutations: mediaEdit.mutations } : {}) } : {}),
         ...(typeof property.version === 'number' ? { expectedVersion: property.version } : {}) };
       setStepUpPhase(requestBody.publicationAction === 'submit_for_review' ? 'requesting' : null);
-      const propertyId = propertyRouteReference(property);
+      const propertyId = property._id;
+      const finishUpdate = async (updated: Property) => {
+        if (!mounted.current) return updated;
+        toast.success('Property updated successfully.');
+        if (requestBody.titleDocuments?.length) {
+          try { await propertyService.getPropertyOwnerDetail(propertyId); } catch { /* The details page can retry. */ }
+          if (mounted.current) navigate(`/dashboard/landlord/property-details/${encodeURIComponent(propertyId)}`);
+        } else navigate('/dashboard/landlord/my-properties');
+        return updated;
+      };
       const beginStepUp = async () => {
         setStepUpPhase('starting');
         const started = await stepUp.begin({
@@ -70,11 +126,9 @@ const EditPropertyWorkspace = () => {
           execute: async (challengeId, exactBody) => {
             try {
               const updated = await updateProperty(propertyId, exactBody, challengeId);
-              toast.success('Property updated successfully.');
-              navigate('/dashboard/landlord/my-properties');
-              return updated;
+              return await finishUpdate(updated);
             } catch (error) {
-              if (error instanceof ApiRequestError) setSubmissionError(error);
+              await recordFailure(error, Boolean(exactBody.titleDocuments?.length));
               throw error;
             }
           },
@@ -82,12 +136,17 @@ const EditPropertyWorkspace = () => {
         if (!started) setStepUpPhase(null);
       };
 
+      if (requestBody.titleDocuments?.length) {
+        if (typeof property.version !== 'number') {
+          setHasConflict(true); return undefined;
+        }
+        await beginStepUp();
+        return undefined;
+      }
       try {
         const updated = await updateProperty(propertyId, requestBody);
         setStepUpPhase(null);
-        toast.success("Property updated successfully");
-        navigate("/dashboard/landlord/my-properties");
-        return updated;
+        return await finishUpdate(updated);
       } catch (raw) {
         if (raw instanceof ApiRequestError && raw.code === 'AUTH_STEP_UP_REQUIRED') {
           await beginStepUp();
@@ -97,8 +156,8 @@ const EditPropertyWorkspace = () => {
       }
     } catch (raw) {
       setStepUpPhase(null);
-      if (raw instanceof ApiRequestError) setSubmissionError(raw);
-      if (raw instanceof ApiRequestError && raw.status === 409 && raw.code !== 'LISTING_RESERVE_EXCEEDS_ASKING' && raw.code !== 'DECISION_POA_RESERVE_BOUND_REQUIRED') {
+      await recordFailure(raw, Boolean(payload.titleDocuments?.length));
+      if (raw instanceof ApiRequestError && raw.status === 409 && !payload.titleDocuments?.length && raw.code !== 'LISTING_RESERVE_EXCEEDS_ASKING' && raw.code !== 'DECISION_POA_RESERVE_BOUND_REQUIRED') {
         setHasConflict(true);
         toast.error('This listing changed while you were editing. Review the latest owner details before saving again.');
         return undefined;
@@ -141,6 +200,11 @@ const EditPropertyWorkspace = () => {
 
         {error ? <ErrorState message={error} onRetry={() => void execute()} /> : null}
         <NotificationMessage kind="warning" message={hasConflict ? 'This listing changed elsewhere. Your draft is still here.' : null} actionLabel="Reload latest and discard draft" onAction={() => { setHasConflict(false); void execute(); }} />
+        {titleRecoveryState ? <section role="status" className="mb-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+          <p>{titleRecoveryState === 'loading' ? 'Checking the property and staged documents before another attempt…' : titleRecoveryState === 'error' ? 'The attachment outcome could not be reconciled. Refresh the property and staged documents before retrying.' : 'The latest property and staged documents are ready to review. Files no longer available will be removed from the staged list.'}</p>
+          {titleRecoveryState === 'error' ? <button type="button" className="font-bold underline" onClick={() => void refreshTitleRecovery()}>Refresh document status</button> : null}
+          {titleRecoveryState === 'ready' && pendingRecovery ? <button type="button" className="font-bold underline" onClick={() => { setTitleRecovery(pendingRecovery); setPendingRecovery(undefined); setTitleRecoveryState(null); }}>Use refreshed document list</button> : null}
+        </section> : null}
         {stepUp.error && !stepUp.challenge ? <ErrorState message={stepUp.error} /> : null}
         {property && !error ? (
           <>
@@ -149,10 +213,14 @@ const EditPropertyWorkspace = () => {
               initialData={property}
               mode="edit"
               submissionError={submissionError}
+              isLoading={stepUp.busy || Boolean(stepUp.challenge)}
+              submissionBlocked={hasConflict || Boolean(titleRecoveryState)}
+              titleStagingRecovery={titleRecovery}
               submitLabel="Save draft"
               allowSubmitForReview={!property.project}
               onSubmit={handleSubmit}
             />
+            <AttachedTitleDocuments documents={refreshedDocuments ?? data?.titleDocuments} />
             <TitleDocumentManagement propertyId={propertyRouteReference(property)} sold={property.status === 'sold'} />
             <PropertyProjectAssociation property={property} onChanged={async () => { await execute(); }} />
           </>

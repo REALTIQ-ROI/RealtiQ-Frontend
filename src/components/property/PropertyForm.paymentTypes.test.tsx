@@ -6,6 +6,7 @@ import type { CreatePropertyPayload } from '../../services/propertyService';
 import type { Property } from '../../types';
 import PropertyForm, { type PropertyFormPayload } from './PropertyForm';
 import { createCanonicalFieldDictionaryFixture } from '../../test/canonicalFieldDictionaryFixture';
+import { toast } from 'sonner';
 
 const mocks = vi.hoisted(() => ({ dictionary: null as CanonicalFieldDictionary | null }));
 vi.mock('../../hooks/useCanonicalFieldDictionary', () => ({
@@ -15,6 +16,7 @@ vi.mock('./LocationCascadeFields', () => ({ default: () => <div data-testid="loc
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 vi.mock('./MediaUploader', () => ({ default: () => <div>Media uploader</div> }));
+vi.mock('../title/TitleDocumentStaging', () => ({ TitleDocumentStaging: () => null }));
 vi.mock('../../services/documentService', () => ({ documentService: { uploadTitleAsset: vi.fn() } }));
 
 const initialData: CreatePropertyPayload & { status: string } = {
@@ -58,12 +60,13 @@ describe('PropertyForm payment types', () => {
     mocks.dictionary = createCanonicalFieldDictionaryFixture();
   });
 
-  it('blocks an empty selection with accessible inline validation', async () => {
+  it('blocks an empty selection with an accessible notification', async () => {
     const onSubmit = vi.fn();
     render(<PropertyForm mode="edit" initialData={initialData} onSubmit={onSubmit} />);
     await userEvent.click(screen.getByRole('checkbox', { name: /Outright payment/i }));
     await userEvent.click(screen.getByRole('button', { name: 'Save Property' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Select at least one property payment type');
+    expect(toast.error).toHaveBeenCalledWith('Select at least one property payment type', { id: 'property-validation' });
+    expect(screen.getByRole('checkbox', { name: /Outright payment/i })).toHaveAccessibleDescription('Select at least one property payment type');
     expect(onSubmit).not.toHaveBeenCalled();
   });
 

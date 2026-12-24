@@ -44,4 +44,28 @@ describe('TitleVerificationBadge', () => {
     expect(screen.getByText('2 of 3 Title Documents Verified')).toBeInTheDocument();
     expect(screen.queryByText('Title Document Not Verified')).not.toBeInTheDocument();
   });
+
+  it('shows an attached document without claiming it was legally approved', () => {
+    render(<TitleVerificationBadge context="owner" summary={{ status: 'not_submitted' }} attachedDocumentCount={1} />);
+    expect(screen.getByText('Title Document Attached')).toBeInTheDocument();
+    expect(screen.queryByText('Title Not Submitted')).not.toBeInTheDocument();
+  });
+
+  it('uses the document review status when the property summary is stale', () => {
+    const { rerender } = render(
+      <TitleVerificationBadge context="owner" summary={{ status: 'not_submitted' }} attachedDocumentCount={1}
+        documents={[{ verificationStatus: 'pending' }]} />,
+    );
+    expect(screen.getByText('Title Review Pending')).toBeInTheDocument();
+    rerender(<TitleVerificationBadge context="owner" summary={{ status: 'not_submitted' }} attachedDocumentCount={1}
+      documents={[{ verificationStatus: 'published' }]} />);
+    expect(screen.getByText('Title Published in RealtIQ Registry')).toBeInTheDocument();
+  });
+
+  it('keeps an explicitly unsubmitted property distinct from an unavailable status', () => {
+    const { rerender } = render(<TitleVerificationBadge context="owner" summary={{ status: 'not_submitted' }} />);
+    expect(screen.getByText('Title Not Submitted')).toBeInTheDocument();
+    rerender(<TitleVerificationBadge context="owner" />);
+    expect(screen.getByText('Title status unavailable')).toBeInTheDocument();
+  });
 });

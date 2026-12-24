@@ -493,7 +493,9 @@ export const propertyService = {
   },
 
   async getPropertyOwnerDetail(id: string): Promise<PropertyOwnerDetailResponse> {
-    const { data } = await api.get<PropertyOwnerDetailResponse>(`/properties/${id}/owner-detail`);
+    const { data } = await api.get<PropertyOwnerDetailResponse>(`/properties/${encodeURIComponent(id)}/owner-detail`, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
     return { ...data, property: normalizeProperty(data.property) };
   },
 
