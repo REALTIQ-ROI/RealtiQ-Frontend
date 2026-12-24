@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCanonicalFieldDictionary } from '../services/canonicalFieldService';
-import { amenityGroups, amenityGroupsForField, dictionaryVocabularyOptions, fieldVocabularyOptions, groupedFieldVocabularyOptions, propertyTypesForCategory } from './propertyVocabulary';
+import { amenityGroups, amenityGroupsForField, dictionaryVocabularyOptions, effectiveCanonicalValue, fieldVocabularyOptions, formatCanonicalArea, groupedFieldVocabularyOptions, propertyTypesForCategory } from './propertyVocabulary';
 
 const field = (key: string, allowedValues: unknown) => ({
   key, kind: 'enum', dataType: 'enum', level: 'property', requiredness: 'optional', condition: null,
@@ -22,6 +22,14 @@ const dictionary = parseCanonicalFieldDictionary({
 });
 
 describe('shared property vocabulary', () => {
+  it('displays floor area from effective catalogue fields and older structured facts', () => {
+    expect(formatCanonicalArea(effectiveCanonicalValue({ canonicalEffectiveFields: { internalFloorArea: 185.8 } }, 'internalFloorArea'))).toBe('185.8 m²');
+    expect(effectiveCanonicalValue({ structuredFacts: { areas: { buildingSquareMetres: 360 } } }, 'internalFloorArea')).toBe(360);
+    expect(effectiveCanonicalValue({ effectiveCanonicalFields: { internalFloorArea: null }, canonicalFields: { internalFloorArea: 200 }, structuredFacts: { areas: { buildingSquareMetres: 300 } } }, 'internalFloorArea')).toBeNull();
+    expect(effectiveCanonicalValue({ canonicalEffectiveFields: { internalFloorArea: 240 }, canonicalFields: { internalFloorArea: 100 } }, 'internalFloorArea')).toBe(240);
+    expect(formatCanonicalArea(effectiveCanonicalValue({}, 'internalFloorArea'))).toBe('Not provided');
+  });
+
   it('uses field accepted values while showing source labels and helper descriptions', () => {
     const categories = dictionaryVocabularyOptions(dictionary, 'categories', dictionary.fields.find((item) => item.key === 'category'));
     const types = dictionaryVocabularyOptions(dictionary, 'propertyTypes', dictionary.fields.find((item) => item.key === 'propertyType'));

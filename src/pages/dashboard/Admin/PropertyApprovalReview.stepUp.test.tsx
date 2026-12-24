@@ -78,6 +78,13 @@ describe('admin listing approval bound step-up', () => {
     vi.mocked(propertyService.updatePropertyApproval).mockResolvedValue({ property: property('approved') } as never);
   });
 
+  it('shows the saved internal floor area from the review detail', async () => {
+    vi.mocked(propertyService.listPendingApprovalProperties).mockResolvedValue(queue() as never);
+    vi.mocked(propertyService.getPropertyApprovalDetail).mockResolvedValue(detail({ ...property(), canonicalFields: { internalFloorArea: 185.8 } } as ReturnType<typeof property>) as never);
+    render(<MemoryRouter><PropertyApprovalReview /></MemoryRouter>);
+    expect(await screen.findByText('185.8 m²')).toBeInTheDocument();
+  });
+
   it('shows publication blockers and leaves rejection available', async () => {
     await renderReview();
     confirmDecision();

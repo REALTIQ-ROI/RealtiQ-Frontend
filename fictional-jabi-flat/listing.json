@@ -1,0 +1,128 @@
+{
+  "purpose": "Fictional listing for testing the RealtiQ property form",
+  "mapPin": {
+    "precision": "neighbourhood",
+    "note": "Approximate neighborhood reference for this fictional listing. Enter latitude and longitude in the form to display the pin.",
+    "coordinateSource": "https://www.mindat.org/feature-2336709.html"
+  },
+  "listingBasics": {
+    "listingKind": "Single Property",
+    "advertiserDisplay": "type only",
+    "propertyLiveVideo": false,
+    "listingType": "ready",
+    "project": "Standalone property",
+    "title": "Two-Bedroom Apartment with Balcony in Jabi, Abuja",
+    "category": "flats_apartments",
+    "propertyType": "2_bedroom_flat_apartment",
+    "askingPrice": 68000000,
+    "priceOnApplication": false,
+    "currency": "NGN",
+    "optionalAlternateAskingPrice": null,
+    "location": "Jabi, Abuja, FCT",
+    "bedrooms": 2,
+    "bathrooms": 2,
+    "internalFloorAreaSquareMetres": 110,
+    "buildStage": "previously_owned",
+    "latitude": 9.06028,
+    "longitude": 7.42368,
+    "description": "A bright two-bedroom apartment in Jabi, Abuja, with an open living and dining area, fitted kitchen and a private balcony. Both bedrooms have ensuite bathrooms and fitted wardrobes. The apartment is in a serviced residential building with a lift, shared parking and controlled access. Offered semi furnished with vacant possession."
+  },
+  "propertyAddress": {
+    "gatedEstate": false,
+    "state": "Federal Capital Territory",
+    "localGovernmentArea": "Abuja Municipal",
+    "area": "Jabi",
+    "streetAddress": "Acacia Court Road",
+    "houseNumber": "8",
+    "unitOrFlatNumber": "B4",
+    "accessRoadConditions": ["tarred"]
+  },
+  "propertyDetails": {
+    "unitFootprint": 110,
+    "wholeBuildingFootprint": 420,
+    "plotSize": 900,
+    "furnishing": "semi_furnished",
+    "servicedStatus": "serviced",
+    "parkingSpaces": 1,
+    "occupancy": "vacant_possession",
+    "architecturalStyle": "modern_minimalist",
+    "allBedroomsEnSuite": true,
+    "reservePrice": 65000000,
+    "negotiable": true,
+    "annualServiceCharge": 850000
+  },
+  "structuredPropertyFacts": {
+    "yearBuilt": 2021,
+    "renovationYear": null,
+    "floors": 4,
+    "neighbourhood": "Jabi",
+    "propertySubtype": "Two-bedroom flat",
+    "condition": "good",
+    "tenureClassification": "unknown",
+    "geocodePrecision": "unknown",
+    "construction": {
+      "structure": "Reinforced concrete frame",
+      "roof": "Concrete flat roof",
+      "walls": "Rendered blockwork",
+      "foundation": "Reinforced concrete foundation"
+    },
+    "utilities": {
+      "power": true,
+      "water": true
+    }
+  },
+  "transactionTerms": {
+    "transactionFeePayer": "split",
+    "paymentTypes": ["outright", "escrow"],
+    "publishedPaymentOptions": ["outright_purchase"]
+  },
+  "amenities": [
+    "fitted_kitchen",
+    "balcony_terrace",
+    "fitted_wardrobes",
+    "passenger_elevator_lift",
+    "shared_estate_parking",
+    "cctv_surveillance",
+    "water_heater"
+  ],
+  "otherAmenity": null,
+  "media": [
+    { "file": "jabi-living.png", "use": "Cover living and dining area" },
+    { "file": "jabi-kitchen.png", "use": "Fitted kitchen" },
+    { "file": "jabi-bedroom.png", "use": "Main bedroom" }
+  ],
+  "privateTitleDocuments": [],
+  "dropdownLabels": {
+    "listingType": "Ready",
+    "category": "Flats & Apartments",
+    "propertyType": "2-Bedroom Flat / Apartment",
+    "currency": "NGN",
+    "buildStage": "Previously owned",
+    "accessRoadConditions": "Tarred",
+    "furnishing": "Semi-Furnished",
+    "servicedStatus": "Serviced",
+    "occupancy": "Vacant possession",
+    "architecturalStyle": "Modern Minimalist",
+    "transactionFeePayer": "Split between buyer and seller",
+    "paymentTypes": ["Outright payment", "Escrow available"],
+    "publishedPaymentOptions": ["Outright Purchase"],
+    "amenities": [
+      "Fitted Kitchen",
+      "Balcony / Terrace",
+      "Fitted Wardrobes",
+      "Passenger Elevator / Lift",
+      "Shared / Estate Parking",
+      "CCTV Surveillance",
+      "Water Heater"
+    ]
+  },
+  "formNotes": {
+    "entryMode": "Use this as a form entry guide. Select the displayed labels and enter the numbers and text in their corresponding fields.",
+    "location": "Select Federal Capital Territory and Abuja Municipal from the directory. Enter Jabi as the area. The street and unit are fictional.",
+    "optionalFields": "Leave null fields blank. Enter the supplied latitude and longitude for the neighborhood map pin. Private title documents are not supplied.",
+    "conditionalFields": "Project unit, gated estate address, commercial details and off-plan terms do not apply.",
+    "structuredFacts": "Enter furnishing, parking and architectural style in Property details. The form syncs these with structured facts.",
+    "media": "Upload the three AI generated sample photos in the order shown, with the living room first.",
+    "publicationAction": "submit_for_review"
+  }
+}

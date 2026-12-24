@@ -174,7 +174,7 @@ const propertyStepForError = (key: string) => {
       return 2;
     };
 
-const PropertyForm = ({
+const PropertyFormContent = ({
   initialData,
   onSubmit,
   isLoading = false,
@@ -185,7 +185,8 @@ const PropertyForm = ({
   mediaIssues,
   onMediaIssuesCleared,
   submissionError,
-}: PropertyFormProps) => {
+  onClearLocalDraft,
+}: PropertyFormProps & { onClearLocalDraft: () => void }) => {
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const initialProject = initialData?.project;
   const initialProjectId = searchParams.get('projectId') ?? initialProject?._id ?? '';
@@ -369,6 +370,8 @@ const PropertyForm = ({
   const [privateFilesNotice, setPrivateFilesNotice] = useState(false);
   const [restored] = useState(() => localDraftScope ? readPropertyWizardDraft(localDraftScope) : null);
   const finished = useRef(false);
+  const emptySnapshot = useRef<string | null>(null);
+  const [confirmClearLocal, setConfirmClearLocal] = useState(false);
   const snapshot = {
     title,
     price,
@@ -531,6 +534,7 @@ const PropertyForm = ({
       setRestoredNotice(true);
       setPrivateFilesNotice(saved.privateFiles);
     }
+    if (!saved) emptySnapshot.current = JSON.stringify(latest.current.snapshot);
     setHydrated(true);
   // The form is keyed by the selected profile at its entry point.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -539,6 +543,10 @@ const PropertyForm = ({
   const saveLocally = useCallback((nextStep?: number) => {
     if (!wizard || !localDraftScope || finished.current) return;
     const current = latest.current;
+    if (emptySnapshot.current === JSON.stringify(current.snapshot) && (nextStep ?? current.step) === 0 && !current.privateFiles) {
+      clearPropertyWizardDraft(localDraftScope);
+      return;
+    }
     const saved = writePropertyWizardDraft(localDraftScope, {
       values: current.snapshot, step: nextStep ?? current.step, privateFiles: current.privateFiles,
     });
@@ -1121,6 +1129,20 @@ const PropertyForm = ({
             </button></li>)}
         </ol>
         <p className="mt-4 text-xs text-secondary">Next keeps your progress on this device. Save as draft sends the current listing to REALTIQ.</p>
+        {localDraftScope ? <div className="mt-3">
+          {confirmClearLocal ? <div role="alert" className="rounded-lg border border-outline-variant/30 p-3 text-sm">
+            <p>Clear this form and its progress on this device? Saved listings on REALTIQ will remain.</p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button type="button" className="font-bold text-error" onClick={() => {
+                finished.current = true;
+                clearPropertyWizardDraft(localDraftScope);
+                onClearLocalDraft();
+                toast.success('Local listing progress cleared.');
+              }}>Clear local progress</button>
+              <button type="button" className="font-semibold text-secondary" onClick={() => setConfirmClearLocal(false)}>Cancel</button>
+            </div>
+          </div> : <button type="button" disabled={saving || mediaUploadBusy || titleUploadBusy} className="text-xs font-bold text-primary underline disabled:opacity-50" onClick={() => setConfirmClearLocal(true)}>Clear local progress</button>}
+        </div> : null}
       </section> : null}
       <NotificationMessage kind="warning" message={wizard && localStorageUnavailable ? 'Local progress could not be saved on this device. Use Save as draft to keep your work on the server.' : null} />
       <NotificationMessage kind="success" message={wizard && restoredNotice ? `Your local progress was restored. ${privateFilesNotice ? 'Private title documents may need to be selected or staged again.' : ''}`.trim() : null} />
@@ -1797,6 +1819,11 @@ const PropertyForm = ({
       </> : null}
     </form>
   );
+};
+
+const PropertyForm = (props: PropertyFormProps) => {
+  const [revision, setRevision] = useState(0);
+  return <PropertyFormContent key={revision} {...props} onClearLocalDraft={() => setRevision(value => value + 1)} />;
 };
 
 export default PropertyForm;

@@ -1,0 +1,124 @@
+{
+  "purpose": "Fictional listing for RealtiQ testing",
+  "mapPin": {
+    "precision": "neighbourhood",
+    "note": "Approximate neighborhood reference for this fictional listing. Enter latitude and longitude in the form to display the pin.",
+    "coordinateSource": "https://en.wikipedia.org/wiki/Trans_Amadi"
+  },
+  "listingBasics": {
+    "listingKind": "Single Property",
+    "advertiserDisplay": "type only",
+    "propertyLiveVideo": false,
+    "listingType": "ready",
+    "project": "Standalone property",
+    "priceOnApplication": false,
+    "currency": "NGN",
+    "optionalAlternateAskingPrice": null,
+    "latitude": 4.81472,
+    "longitude": 7.03722,
+    "title": "Industrial Warehouse with Loading Yard in Port Harcourt",
+    "category": "commercial_buildings",
+    "propertyType": "warehouse",
+    "askingPrice": 420000000,
+    "location": "Trans Amadi, Port Harcourt, Rivers",
+    "bedrooms": null,
+    "bathrooms": null,
+    "internalFloorAreaSquareMetres": 1800,
+    "buildStage": "previously_owned",
+    "description": "A single-storey industrial warehouse in Trans Amadi, Port Harcourt, with 1,800 square metres of internal storage space. Steel roof trusses span the open floor. Two roller shutter doors open onto a concrete loading yard with access for heavy vehicles. The fenced compound has power and water connections."
+  },
+  "propertyAddress": {
+    "gatedEstate": false,
+    "state": "Rivers",
+    "localGovernmentArea": "Port Harcourt",
+    "area": "Trans Amadi",
+    "streetAddress": "Foundry Link Road",
+    "houseNumber": "21",
+    "accessRoadConditions": [
+      "tarred"
+    ]
+  },
+  "propertyDetails": {
+    "unitFootprint": 1800,
+    "plotSize": 3500,
+    "servicedStatus": "not_serviced",
+    "parkingSpaces": 8,
+    "occupancy": "vacant_possession",
+    "reservePrice": 400000000,
+    "negotiable": true,
+    "annualServiceCharge": "none"
+  },
+  "commercialDetails": {
+    "commercialFrontage": 40,
+    "commercialFloorsOrUnits": 1,
+    "loadingVehicleAccess": true,
+    "loadingVehicleAccessType": "Heavy truck loading apron",
+    "liftCount": 0,
+    "fitOut": "shell_core"
+  },
+  "structuredPropertyFacts": {
+    "yearBuilt": 2018,
+    "floors": 1,
+    "neighbourhood": "Trans Amadi",
+    "propertySubtype": "Industrial warehouse",
+    "condition": "good",
+    "tenureClassification": "unknown",
+    "geocodePrecision": "unknown",
+    "construction": {
+      "structure": "Steel frame",
+      "roof": "Corrugated metal roof",
+      "walls": "Metal cladding and blockwork",
+      "foundation": "Reinforced concrete slab"
+    },
+    "utilities": {
+      "power": true,
+      "water": true
+    }
+  },
+  "transactionTerms": {
+    "transactionFeePayer": "split",
+    "paymentTypes": [
+      "outright",
+      "escrow"
+    ],
+    "publishedPaymentOptions": [
+      "outright_purchase"
+    ]
+  },
+  "amenities": [
+    "connected_to_electricity_distribution",
+    "connected_to_public_municipal_water",
+    "cctv_surveillance",
+    "paved_interlocked_access_road"
+  ],
+  "otherAmenity": null,
+  "media": [
+    {
+      "file": "ph-exterior.png",
+      "use": "Cover exterior"
+    },
+    {
+      "file": "ph-interior.png",
+      "use": "Storage floor"
+    },
+    {
+      "file": "ph-loading.png",
+      "use": "Loading bay"
+    }
+  ],
+  "privateTitleDocuments": [],
+  "dropdownLabels": {
+    "category": "Commercial Buildings",
+    "propertyType": "Warehouse",
+    "currency": "NGN",
+    "buildStage": "Previously owned"
+  },
+  "formNotes": {
+    "entryMode": "Use this as a form entry guide. Select displayed labels for the keys.",
+    "location": "Select state and LGA from the directory if available. Enter the area and street as shown. Directory IDs are not supplied.",
+    "conditionalFields": "Ready standalone listing. Leave off-plan and project fields unused.",
+    "media": "AI generated sample photos. Upload the cover first.",
+    "documents": "No title documents supplied.",
+    "publicationAction": "submit_for_review"
+  }
+}

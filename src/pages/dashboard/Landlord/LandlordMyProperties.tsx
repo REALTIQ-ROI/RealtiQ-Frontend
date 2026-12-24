@@ -12,6 +12,7 @@ import { propertyService, type PropertiesResponse } from '../../../services/prop
 import type { Property } from '../../../types';
 import { propertyDisplayReference, propertyRouteReference } from '../../../types';
 import { isVerifiedOwner } from '../../../utils/landlordPropertyAccess';
+import { clearPropertyWizardDraft, readPropertyWizardDraft } from '../../../components/property/propertyWizardDraft';
 
 const statusConfig = {
   available: { label: 'Available', className: 'bg-emerald-100 text-emerald-800' },
@@ -22,6 +23,7 @@ const statusConfig = {
 
 const approvalLabel = (status?: string) => {
   if (!status) return 'Review status unavailable';
+  if (status === 'draft') return 'Private draft';
   if (status === 'approved') return 'Approved';
   if (status === 'pending_review') return 'Pending admin approval';
   if (status === 'rejected') return 'Listing rejected';
@@ -52,6 +54,18 @@ const LandlordMyProperties = () => {
   const [activeFilter, setActiveFilter] = useState<'all' | 'available' | 'sold'>('all');
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const localScope = user && activeProfile ? [user._id, activeProfile.id, 'create', 'listing'].join(':') : null;
+  const [, refreshLocalDraft] = useState(0);
+  const localDraftAvailable = Boolean(localScope && readPropertyWizardDraft(localScope));
+
+  const clearLocalProgress = async () => {
+    if (!localScope) return;
+    const result = await Swal.fire({ title: 'Clear local progress?', text: 'This removes the unfinished listing form from this device. Saved listings on REALTIQ remain.', icon: 'warning', showCancelButton: true, confirmButtonText: 'Clear local progress', cancelButtonText: 'Cancel' });
+    if (!result.isConfirmed) return;
+    clearPropertyWizardDraft(localScope);
+    refreshLocalDraft(value => value + 1);
+    void Swal.fire({ title: 'Local progress cleared', icon: 'success' });
+  };
 
   useEffect(() => {
     const requestId = ++pageRequest.current;
@@ -62,7 +76,7 @@ const LandlordMyProperties = () => {
       setListLoading(false);
       return;
     }
-    void propertyService.getMyProperties(page, 20)
+    void propertyService.getMyProperties(page, 20, true)
       .then((response) => { if (requestId === pageRequest.current) setPageResponse(response); })
       .catch((raw: unknown) => { if (requestId === pageRequest.current) setListError(raw instanceof Error ? raw.message : 'Unable to load your property inventory.'); })
       .finally(() => { if (requestId === pageRequest.current) setListLoading(false); });
@@ -87,8 +101,8 @@ const LandlordMyProperties = () => {
     const id = propertyRouteReference(property);
     if (!id) return;
     const result = await Swal.fire({
-      title: 'Archive Property?',
-      text: 'The listing will be archived and historical references will be retained. Sold or transaction-linked listings may be ineligible.',
+      title: property.approvalStatus === 'draft' ? 'Remove saved draft?' : 'Archive Property?',
+      text: property.approvalStatus === 'draft' ? 'This archives the saved draft on REALTIQ. Historical records are retained.' : 'The listing will be archived and historical references will be retained. Sold or transaction-linked listings may be ineligible.',
       icon: 'warning',
       showCancelButton: true,
       confirmButtonText: 'Continue to security check',
@@ -98,7 +112,21 @@ const LandlordMyProperties = () => {
       reverseButtons: true,
     });
     if (!result.isConfirmed) return;
-    const body = typeof property.version === 'number' ? { expectedVersion: property.version } : {};
+    let current = property;
+    if (property.approvalStatus === 'draft') {
+      try {
+        current = (await propertyService.getPropertyOwnerDetail(id)).property;
+        if (current.approvalStatus !== 'draft' || !Number.isSafeInteger(current.version)) {
+          await Swal.fire({ title: 'Draft changed', text: 'Refresh the listing before removing it.', icon: 'warning' });
+          setRefreshKey(value => value + 1);
+          return;
+        }
+      } catch (error) {
+        await Swal.fire({ title: 'Could not check draft', text: error instanceof Error ? error.message : 'Please try again.', icon: 'error' });
+        return;
+      }
+    }
+    const body = typeof current.version === 'number' ? { expectedVersion: current.version } : {};
     await archiveStepUp.begin({
       method: 'DELETE',
       path: `/api/properties/${encodeURIComponent(id)}`,
@@ -184,6 +212,10 @@ const LandlordMyProperties = () => {
             </Link>
           </div>
         </div>
+        {localDraftAvailable ? <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4 text-sm">
+          <p>Unfinished listing progress is saved on this device.</p>
+          <div className="flex flex-wrap gap-3"><Link className="font-bold text-primary underline" to="/dashboard/landlord/add-property">Resume form</Link><button type="button" className="font-bold text-error" onClick={() => void clearLocalProgress()}>Clear local progress</button></div>
+        </div> : null}
 
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-container-lowest p-4 text-sm">
           <p className="text-secondary">{pageResponse.total} listing{pageResponse.total === 1 ? '' : 's'} in this profile · page {pageResponse.page} of {pageCount}</p>
@@ -257,7 +289,7 @@ const LandlordMyProperties = () => {
           actions={(property) => (
             <>
               <Link className="rounded-lg bg-surface-container-low px-3 py-2 text-xs font-bold text-primary" to={`/dashboard/landlord/edit-property/${propertyRouteReference(property)}`}>Edit</Link>
-              <button type="button" className="rounded-lg bg-error-container px-3 py-2 text-xs font-bold text-error" disabled={archiveStepUp.busy || Boolean(archiveStepUp.challenge)} onClick={() => void handleArchive(property)}>Archive</button>
+              <button type="button" className="rounded-lg bg-error-container px-3 py-2 text-xs font-bold text-error" disabled={archiveStepUp.busy || Boolean(archiveStepUp.challenge)} onClick={() => void handleArchive(property)}>{property.approvalStatus === 'draft' ? 'Remove saved draft' : 'Archive'}</button>
             </>
           )}
         >
@@ -327,12 +359,14 @@ const LandlordMyProperties = () => {
                             </Link>
                             <button
                               className="p-2 text-secondary hover:text-error hover:bg-error-container/20 rounded-lg transition-all"
-                              title="Archive listing"
+                              title={property.approvalStatus === 'draft' ? 'Remove saved draft' : 'Archive listing'}
+                              aria-label={property.approvalStatus === 'draft' ? 'Remove saved draft' : 'Archive listing'}
                               disabled={archiveStepUp.busy || Boolean(archiveStepUp.challenge)}
                               onClick={() => void handleArchive(property)}
                               type="button"
                             >
                               <span className="material-symbols-outlined text-xl">archive</span>
+                              {property.approvalStatus === 'draft' ? <span className="text-xs font-bold">Remove draft</span> : null}
                             </button>
                           </div>
                         </td>
@@ -390,12 +424,14 @@ const LandlordMyProperties = () => {
                           </Link>
                           <button
                             className="p-2 text-secondary hover:text-error hover:bg-error-container/20 rounded-lg transition-all"
-                            title="Archive listing"
+                            title={property.approvalStatus === 'draft' ? 'Remove saved draft' : 'Archive listing'}
+                            aria-label={property.approvalStatus === 'draft' ? 'Remove saved draft' : 'Archive listing'}
                             disabled={archiveStepUp.busy || Boolean(archiveStepUp.challenge)}
                             onClick={() => void handleArchive(property)}
                             type="button"
                           >
                             <span className="material-symbols-outlined text-xl">archive</span>
+                            {property.approvalStatus === 'draft' ? <span className="text-xs font-bold">Remove draft</span> : null}
                           </button>
                         </div>
                       </div>

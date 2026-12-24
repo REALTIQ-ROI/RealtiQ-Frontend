@@ -68,7 +68,7 @@ export type AllocationStatus =
   | 'failed'
   | 'refunded';
 export type InstallmentStatus = 'pending' | 'active' | 'overdue' | 'defaulted' | 'completed' | 'cancelled';
-export type PropertyApprovalStatus = 'pending_review' | 'approved' | 'rejected';
+export type PropertyApprovalStatus = 'draft' | 'pending_review' | 'approved' | 'rejected';
 
 export interface MediaItem {
   url: string;
@@ -559,6 +559,7 @@ export interface AdminStats {
   totalUsers: number;
   totalProperties: number;
   activeListings: number;
+  buyerVisibleListings?: number;
   soldProperties: number;
   totalInquiries: number;
   totalRevenue: number;

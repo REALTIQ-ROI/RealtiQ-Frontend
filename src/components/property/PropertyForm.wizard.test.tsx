@@ -203,4 +203,19 @@ describe('property creation wizard', () => {
     expect(readPropertyWizardDraft('test-profile')?.values.title).toBe('Private draft');
   });
 
+  it('clears local progress and resets the form without saving to the server', async () => {
+    const submit = vi.fn<(payload: PropertyFormPayload) => Promise<undefined>>(async () => undefined);
+    render(<PropertyForm localDraftScope="test-profile" onSubmit={submit} />);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), { target: { value: 'Unfinished listing' } });
+    await waitFor(() => expect(readPropertyWizardDraft('test-profile')?.values.title).toBe('Unfinished listing'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear local progress' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Unfinished listing');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear local progress' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear local progress' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue(''));
+    expect(readPropertyWizardDraft('test-profile')).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
 });

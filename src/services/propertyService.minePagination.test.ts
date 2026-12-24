@@ -21,4 +21,10 @@ describe('propertyService.getMyProperties pagination', () => {
     expect(result).toMatchObject({ page: 3, limit: 20, total: 45, pages: 3 });
     expect(result.properties[0]).toMatchObject({ _id: 'internal-property-id', price: 0 });
   });
+
+  it('requests active listings when the portfolio excludes archived drafts', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { properties: [], pagination: { page: 1, limit: 20, total: 0, pages: 0 } } });
+    await propertyService.getMyProperties(1, 20, true);
+    expect(api.get).toHaveBeenCalledWith('/properties/mine', { params: { page: 1, limit: 20, archive: 'active' } });
+  });
 });

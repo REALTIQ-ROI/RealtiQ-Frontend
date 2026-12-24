@@ -413,8 +413,8 @@ export const propertyService = {
     return { ...data, property: normalizeProperty(data.property) };
   },
 
-  async getMyProperties(page = 1, limit = 20): Promise<PropertiesResponse> {
-    const { data } = await api.get<PropertiesResponse | OwnedPropertiesResponse | Property[]>('/properties/mine', { params: { page, limit } });
+  async getMyProperties(page = 1, limit = 20, activeOnly = false): Promise<PropertiesResponse> {
+    const { data } = await api.get<PropertiesResponse | OwnedPropertiesResponse | Property[]>('/properties/mine', { params: { page, limit, ...(activeOnly ? { archive: 'active' } : {}) } });
     if (Array.isArray(data)) {
       return normalizePropertiesResponse({ properties: data, total: data.length, page: 1, limit: data.length });
     }

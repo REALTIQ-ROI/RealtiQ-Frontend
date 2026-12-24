@@ -16,11 +16,19 @@ export interface VocabularyGroup {
 }
 
 export const effectiveCanonicalValue = (
-  entity: { effectiveCanonicalFields?: Record<string, unknown>; canonicalFields?: Record<string, unknown> } | null | undefined,
+  entity: {
+    effectiveCanonicalFields?: Record<string, unknown>;
+    canonicalEffectiveFields?: Record<string, unknown>;
+    canonicalFields?: Record<string, unknown>;
+    structuredFacts?: { areas?: { buildingSquareMetres?: number } };
+  } | null | undefined,
   key: string,
 ): unknown => {
   if (Object.prototype.hasOwnProperty.call(entity?.effectiveCanonicalFields ?? {}, key)) return entity?.effectiveCanonicalFields?.[key];
+  if (Object.prototype.hasOwnProperty.call(entity?.canonicalEffectiveFields ?? {}, key)) return entity?.canonicalEffectiveFields?.[key];
   if (Object.prototype.hasOwnProperty.call(entity?.canonicalFields ?? {}, key)) return entity?.canonicalFields?.[key];
+  // The listing form also reads and writes this older square-metre field.
+  if (key === 'internalFloorArea') return entity?.structuredFacts?.areas?.buildingSquareMetres;
   return undefined;
 };
 

@@ -32,12 +32,13 @@ describe('AdminDashboard', () => {
     vi.mocked(useProperties).mockReturnValue({ properties: [featuredProperty] } as unknown as ReturnType<typeof useProperties>);
     vi.mocked(useAuth).mockReturnValue({
       activeProfile: { id: 'staff-profile' },
-      adminAccess: { capabilities: ['analytics.read', 'accounts.read', 'listings.read', 'finance.read', 'support.read', 'network.read'] },
+      adminAccess: { staffDepartments: [], capabilities: ['analytics.read', 'accounts.read', 'listings.read', 'finance.read', 'support.read', 'network.read'] },
     } as unknown as ReturnType<typeof useAuth>);
     vi.mocked(adminService.fetchAdminStats).mockResolvedValue({
       totalUsers: 14,
       totalProperties: 8,
       activeListings: 3,
+      buyerVisibleListings: 2,
       soldProperties: 2,
       totalInquiries: 5,
       totalRevenue: 1000,
@@ -50,6 +51,8 @@ describe('AdminDashboard', () => {
     await waitFor(() => expect(screen.getByText('14')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Open Total Users' })).toHaveAttribute('href', '/dashboard/admin/manage-users');
     expect(screen.getByRole('link', { name: 'Open Total Properties' })).toHaveAttribute('href', '/dashboard/admin/manage-properties');
+    expect(screen.getByRole('link', { name: 'Open Buyer-visible listings' })).toHaveTextContent('2');
+    expect(screen.getByRole('link', { name: 'Open Buyer-visible listings' })).toHaveAttribute('href', '/properties?status=all&includeUnderOffer=true&includeSold=true&includeUnpriced=true&withPhotosOnly=false');
     expect(screen.getByRole('link', { name: 'Open Total Revenue' })).toHaveAttribute('href', '/dashboard/admin/wallet');
     expect(screen.getByRole('link', { name: 'Open Total Inquiries' })).toHaveAttribute('href', '/dashboard/admin/manage-inquiries');
   });
@@ -65,8 +68,14 @@ describe('AdminDashboard', () => {
     render(<MemoryRouter><AdminDashboard /></MemoryRouter>);
 
     await waitFor(() => expect(adminService.fetchAdminStats).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole('link', { name: 'Open Verified Property Agents' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Open Property Agent Network Revenue' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Inspection Partners' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Inspection Partner Network Revenue' })).not.toBeInTheDocument();
+  });
+
+  it('does not substitute the legacy availability count for buyer visibility', async () => {
+    vi.mocked(adminService.fetchAdminStats).mockResolvedValue({ totalUsers: 1, totalProperties: 4, activeListings: 4, soldProperties: 0, totalInquiries: 0, totalRevenue: 0 });
+    render(<MemoryRouter><AdminDashboard /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Open Buyer-visible listings' })).toHaveTextContent('Unavailable');
   });
 
   it('preserves an explicitly returned zero optional aggregate', async () => {
@@ -82,10 +91,10 @@ describe('AdminDashboard', () => {
     });
     render(<MemoryRouter><AdminDashboard /></MemoryRouter>);
 
-    const agents = await screen.findByRole('link', { name: 'Open Verified Property Agents' });
+    const agents = await screen.findByRole('link', { name: 'Open Inspection Partners' });
     expect(agents).toHaveTextContent('0');
-    expect(screen.getByRole('link', { name: 'Open Property Agent Gross Volume' })).toHaveTextContent('₦0');
-    expect(screen.queryByRole('link', { name: 'Open Property Agent Network Revenue' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Inspection Partner Gross Volume' })).toHaveTextContent('₦0');
+    expect(screen.queryByRole('link', { name: 'Open Inspection Partner Network Revenue' })).not.toBeInTheDocument();
   });
 
   it('opens a featured result in its authorized admin detail route', async () => {

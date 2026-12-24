@@ -1,0 +1,125 @@
+{
+  "purpose": "Fictional listing for RealtiQ testing",
+  "mapPin": {
+    "precision": "neighbourhood",
+    "note": "Approximate neighborhood reference for this fictional listing. Enter latitude and longitude in the form to display the pin.",
+    "coordinateSource": "https://en.wikipedia.org/wiki/Barnawa"
+  },
+  "listingBasics": {
+    "listingKind": "Single Property",
+    "advertiserDisplay": "type only",
+    "propertyLiveVideo": false,
+    "listingType": "ready",
+    "project": "Standalone property",
+    "priceOnApplication": false,
+    "currency": "NGN",
+    "optionalAlternateAskingPrice": null,
+    "latitude": 10.471,
+    "longitude": 7.450694,
+    "title": "Three Storey Mixed Use Building in Kaduna",
+    "category": "mixed_use",
+    "propertyType": "mixed_use_building",
+    "askingPrice": 195000000,
+    "location": "Barnawa, Kaduna, Kaduna State",
+    "bedrooms": null,
+    "bathrooms": null,
+    "internalFloorAreaSquareMetres": 540,
+    "buildStage": "newly_built",
+    "description": "A newly built three-storey mixed use building in Barnawa, Kaduna. The ground floor contains two retail units with glazed frontages. The two upper floors contain four self-contained residential flats with balconies. A paved forecourt provides shared parking and the building has separate access to the flats."
+  },
+  "propertyAddress": {
+    "gatedEstate": false,
+    "state": "Kaduna",
+    "localGovernmentArea": "Kaduna South",
+    "area": "Barnawa",
+    "streetAddress": "Market View Road",
+    "houseNumber": "16",
+    "accessRoadConditions": [
+      "tarred"
+    ]
+  },
+  "propertyDetails": {
+    "unitFootprint": 180,
+    "plotSize": 360,
+    "servicedStatus": "not_serviced",
+    "parkingSpaces": 5,
+    "occupancy": "vacant_possession",
+    "architecturalStyle": "contemporary",
+    "reservePrice": 185000000,
+    "negotiable": false,
+    "annualServiceCharge": "none"
+  },
+  "commercialDetails": {
+    "commercialFrontage": 15,
+    "commercialFloorsOrUnits": 6,
+    "loadingVehicleAccess": false,
+    "liftCount": 0,
+    "fitOut": "partly_fitted"
+  },
+  "structuredPropertyFacts": {
+    "yearBuilt": 2025,
+    "floors": 3,
+    "neighbourhood": "Barnawa",
+    "propertySubtype": "Retail and residential building",
+    "condition": "new",
+    "tenureClassification": "unknown",
+    "geocodePrecision": "unknown",
+    "construction": {
+      "structure": "Reinforced concrete frame",
+      "roof": "Concrete flat roof",
+      "walls": "Rendered blockwork",
+      "foundation": "Reinforced concrete foundation"
+    },
+    "utilities": {
+      "power": true,
+      "water": true
+    }
+  },
+  "transactionTerms": {
+    "transactionFeePayer": "seller",
+    "paymentTypes": [
+      "outright",
+      "escrow"
+    ],
+    "publishedPaymentOptions": [
+      "outright_purchase"
+    ]
+  },
+  "amenities": [
+    "balcony_terrace",
+    "fitted_kitchen",
+    "shared_estate_parking",
+    "pre_paid_meter",
+    "water_heater"
+  ],
+  "otherAmenity": null,
+  "media": [
+    {
+      "file": "kaduna-exterior.png",
+      "use": "Cover exterior"
+    },
+    {
+      "file": "kaduna-retail.png",
+      "use": "Ground floor retail"
+    },
+    {
+      "file": "kaduna-flat.png",
+      "use": "Upper floor flat"
+    }
+  ],
+  "privateTitleDocuments": [],
+  "dropdownLabels": {
+    "category": "Mixed Use",
+    "propertyType": "Mixed-Use Building",
+    "currency": "NGN",
+    "buildStage": "Newly built"
+  },
+  "formNotes": {
+    "entryMode": "Use this as a form entry guide. Select displayed labels for the keys.",
+    "location": "Select state and LGA from the directory if available. Enter the area and street as shown. Directory IDs are not supplied.",
+    "conditionalFields": "Ready standalone listing. Leave off-plan and project fields unused.",
+    "media": "AI generated sample photos. Upload the cover first.",
+    "documents": "No title documents supplied.",
+    "publicationAction": "submit_for_review"
+  }
+}

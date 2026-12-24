@@ -172,7 +172,7 @@ const AdminDashboard = () => {
               <>
                 <StatCard title="Total Users" value={stats.totalUsers.toLocaleString()} icon="group" to="/dashboard/admin/manage-users" canNavigate={canReadAccounts} />
                 <StatCard title="Total Properties" value={stats.totalProperties.toLocaleString()} icon="home_work" to="/dashboard/admin/manage-properties" canNavigate={canReadListings} />
-                <StatCard title="Active Listings" value={stats.activeListings.toLocaleString()} icon="real_estate_agent" to="/dashboard/admin/manage-properties" canNavigate={canReadListings} />
+                <StatCard title="Buyer-visible listings" value={typeof stats.buyerVisibleListings === 'number' && Number.isFinite(stats.buyerVisibleListings) ? stats.buyerVisibleListings.toLocaleString() : 'Unavailable'} icon="real_estate_agent" to="/properties?status=all&includeUnderOffer=true&includeSold=true&includeUnpriced=true&withPhotosOnly=false" />
                 <StatCard title="Sold Properties" value={stats.soldProperties.toLocaleString()} icon="verified" to="/dashboard/admin/manage-properties" canNavigate={canReadListings} />
                 <StatCard title="Total Inquiries" value={stats.totalInquiries.toLocaleString()} icon="mail" to="/dashboard/admin/manage-inquiries" canNavigate={canReadInquiries} />
                 <StatCard title="Total Revenue" value={formatNGN(stats.totalRevenue)} icon="payments" to="/dashboard/admin/wallet" canNavigate={canReadFinance} />
