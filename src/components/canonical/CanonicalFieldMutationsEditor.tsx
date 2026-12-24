@@ -25,6 +25,7 @@ interface CanonicalFieldMutationsEditorProps {
   effectiveFields?: Record<string, unknown>;
   fieldSources?: Record<string, CanonicalFieldMutationView>;
   exclude?: string[];
+  include?: string[];
   createMode?: boolean;
   allowedOperations?: CanonicalMutationOperation[];
 }
@@ -66,6 +67,7 @@ const CanonicalFieldMutationsEditor = ({
   effectiveFields,
   fieldSources,
   exclude = [],
+  include,
   createMode = false,
   allowedOperations,
 }: CanonicalFieldMutationsEditorProps) => {
@@ -73,12 +75,12 @@ const CanonicalFieldMutationsEditor = ({
   const registry = useMemo(() => dictionary ? reconcileCanonicalFieldRegistry(dictionary) : [], [dictionary]);
   const excluded = useMemo(() => new Set(exclude), [exclude]);
   const candidates = useMemo(() => registry.filter((field) => {
-    if (excluded.has(field.key) || !field.runtime || field.runtime.readOnly || field.runtime.systemOwned || field.runtime.transitionManaged) return false;
+    if ((include && !include.includes(field.key)) || excluded.has(field.key) || !field.runtime || field.runtime.readOnly || field.runtime.systemOwned || field.runtime.transitionManaged) return false;
     const available = operationOptions.filter(([operation]) => !allowedOperations || allowedOperations.includes(operation));
     return createMode
       ? canonicalMutationAllowed(field, target, 'set')
       : available.some(([operation]) => canonicalMutationAllowed(field, target, operation));
-  }), [allowedOperations, createMode, excluded, registry, target]);
+  }), [allowedOperations, createMode, excluded, include, registry, target]);
   const [selectedKey, setSelectedKey] = useState('');
   const addField = () => {
     if (!selectedKey || value.some((item) => item.field === selectedKey)) return;

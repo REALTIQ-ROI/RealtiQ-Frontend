@@ -8,6 +8,7 @@ import PropertyMapPreviewCard from './PropertyMapPreviewCard';
 import Button from '../../ui/Button';
 import { useFxDisplay } from '../../../contexts/FxDisplayContext';
 import { formatCompactCurrencyAmount, getPricePresentation, type FxRateValue } from '../../../utils/fxDisplay';
+import { portfolioMapBounds } from '../../../utils/portfolioMapBounds';
 
 const isMappable = (property: Property) => {
   const lat = property.coordinates?.lat;
@@ -28,7 +29,7 @@ const validMarker = (marker: CanonicalMapMarker) =>
 
 const GooglePropertyMap = ({
   properties, className = '', onVisiblePropertiesChange, onViewportChange, requestedViewport,
-  onSelectProperty, resolveProperty, onDetailsNavigate, detailsPath, actions, canonicalMarkers, onSelectCanonicalMarker, suppressPreview = false,
+  onSelectProperty, resolveProperty, onDetailsNavigate, detailsPath, actions, canonicalMarkers, onSelectCanonicalMarker, suppressPreview = false, portfolioViewport = false, autoFitEnabled = true,
 }: PropertyMapProps) => {
   const { displayCurrency, officialRate } = useFxDisplay();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -42,6 +43,7 @@ const GooglePropertyMap = ({
   const viewportRef = useRef(onViewportChange);
   const propertiesRef = useRef<Property[]>([]);
   const initialFit = useRef(false);
+  const portfolioFitKey = useRef('');
   const userViewportChange = useRef(false);
   const [ready, setReady] = useState(false);
   const [mapError, setMapError] = useState(false);
@@ -218,20 +220,41 @@ const GooglePropertyMap = ({
     });
     canonicalLookupRef.current = nextCanonical;
 
-    if (validProperties.length && !initialFit.current && !requestedViewport) {
-      initialFit.current = true;
-      const bounds = new maps.LatLngBounds();
-      validProperties.forEach((property) => bounds.extend({ lat: property.coordinates!.lat, lng: property.coordinates!.lng }));
-      map.fitBounds(bounds, 40);
+    if (portfolioViewport) {
+      const points = validProperties.map((property) => property.coordinates!);
+      const key = JSON.stringify(points.map(({ lat, lng }) => [lat, lng]).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
+      if (key !== portfolioFitKey.current) {
+        portfolioFitKey.current = key;
+        const area = portfolioMapBounds(points);
+        if (area) {
+          const bounds = new maps.LatLngBounds();
+          bounds.extend({ lat: area.south, lng: area.west });
+          bounds.extend({ lat: area.north, lng: area.east });
+          map.fitBounds(bounds, 40);
+        }
+      }
+    } else if (validProperties.length && !initialFit.current && autoFitEnabled) {
+      const area = portfolioMapBounds(validProperties.map((property) => property.coordinates!));
+      if (area) {
+        initialFit.current = true;
+        const bounds = new maps.LatLngBounds();
+        bounds.extend({ lat: area.south, lng: area.west });
+        bounds.extend({ lat: area.north, lng: area.east });
+        map.fitBounds(bounds, 40);
+      }
     }
-    if (canonicalMarkers?.length && !initialFit.current && !requestedViewport) {
-      initialFit.current = true;
-      const bounds = new maps.LatLngBounds();
-      canonicalMarkers.filter(validMarker).forEach((entry) => bounds.extend({ lat: entry.lat, lng: entry.lng }));
-      map.fitBounds(bounds, 40);
+    if (canonicalMarkers?.length && !initialFit.current && autoFitEnabled) {
+      const area = portfolioMapBounds(canonicalMarkers.filter(validMarker));
+      if (area) {
+        initialFit.current = true;
+        const bounds = new maps.LatLngBounds();
+        bounds.extend({ lat: area.south, lng: area.west });
+        bounds.extend({ lat: area.north, lng: area.east });
+        map.fitBounds(bounds, 40);
+      }
     }
     return () => [...markers, ...canonical].forEach(({ marker, listener }) => { listener?.remove(); marker.setMap(null); });
-  }, [ready, mappable, canonicalMarkers, mapZoom, displayCurrency, officialRate?.amount]);
+  }, [ready, mappable, canonicalMarkers, mapZoom, displayCurrency, officialRate?.amount, portfolioViewport, autoFitEnabled]);
 
   useEffect(() => {
     const map = mapRef.current;

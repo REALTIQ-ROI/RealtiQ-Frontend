@@ -8,6 +8,7 @@ import { cartService } from "../../services/cartService";
 import { escrowService } from "../../services/escrowService";
 import { paymentService } from "../../services/paymentService";
 import { titleDocumentService } from "../../services/titleDocumentService";
+import { queueTitleViewer, queueVisitorTitleViewer } from '../../utils/titleViewerIntent';
 import { saleNegotiationService, type SaleCheckout } from "../../services/saleNegotiationService";
 import { protectedMediaService, type ProtectedMediaOrder } from "../../services/protectedMediaService";
 import type { CartCheckoutDetail } from "../../types";
@@ -20,8 +21,9 @@ const wait = (milliseconds: number) =>
 const PostPaymentRedirect = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { isAuthenticated, activeProfile } = useAuth();
-  const pendingTitlePayment = titleDocumentService.getPendingPayment();
+  const { isAuthenticated, activeProfile, isLoading } = useAuth();
+  const [pendingTitlePayment] = useState(() => titleDocumentService.getPendingPayment());
+  const titlePollAttempts = useRef(0);
   const pendingMediaOrder = protectedMediaService.getPendingOrder();
   const queryReference =
     searchParams.get("reference") ?? searchParams.get("trxref");
@@ -53,7 +55,6 @@ const PostPaymentRedirect = () => {
   const [titleDocumentId, setTitleDocumentId] = useState<string | null>(pendingTitlePayment.documentId);
   const [titlePropertyId, setTitlePropertyId] = useState<string | null>(pendingTitlePayment.propertyId);
   const [titleAccessReady, setTitleAccessReady] = useState(false);
-  const [titlePurchaseState, setTitlePurchaseState] = useState<string | null>(null);
   const [openingViewer, setOpeningViewer] = useState(false);
   const [isTitleDocumentPayment, setIsTitleDocumentPayment] = useState(
     Boolean(pendingTitlePayment.documentId || reference && (reference.startsWith("RTQ-DOC-PAY-") || reference === pendingTitlePayment.reference)),
@@ -75,15 +76,14 @@ const PostPaymentRedirect = () => {
       const titleReturn = Boolean(pendingTitlePayment.documentId && (!queryReference || !pendingTitlePayment.reference || queryReference === pendingTitlePayment.reference));
       if (titleReturn || reference?.startsWith('RTQ-DOC-')) {
         setIsTitleDocumentPayment(true);
-        if (activeProfile?.kind !== 'buyer') throw new Error('Select an eligible Buyer profile to check this title-document access status.');
+        if (pendingTitlePayment.profileId && !activeProfile) throw new Error('Select the profile that started this payment to check its status.');
         if (pendingTitlePayment.profileId && pendingTitlePayment.profileId !== activeProfile?.id) throw new Error('Select the Buyer profile that started this document checkout, then check its status again.');
         if (queryReference && pendingTitlePayment.reference && queryReference !== pendingTitlePayment.reference) throw new Error('This payment page does not match your current document checkout. Check its saved status before doing anything else.');
         const documentId = pendingTitlePayment.documentId;
         if (!documentId) throw new Error('The title-document checkout reference is present, but its document cannot be identified from the saved request. Contact support; do not start another checkout.');
         setTitleDocumentId(documentId); setTitlePropertyId(pendingTitlePayment.propertyId);
-        const access = await titleDocumentService.accessStatus(documentId);
-        setTitlePurchaseState(access.purchaseState ?? 'unknown');
-        const ready = access.hasAccess && access.purchaseState === 'active';
+        const access = pendingTitlePayment.profileId ? await titleDocumentService.accessStatus(documentId) : await titleDocumentService.visitorAccessStatus(documentId);
+        const ready = access.hasAccess;
         setTitleAccessReady(ready);
         if (ready) titleDocumentService.clearPendingPayment();
         if (access.purchaseState === 'failed' || access.purchaseState === 'consumed' && !access.hasAccess) {
@@ -219,12 +219,11 @@ const PostPaymentRedirect = () => {
     setOpeningViewer(true);
     try {
       if (pendingTitlePayment.profileId && pendingTitlePayment.profileId !== activeProfile?.id) throw new Error('Select the Buyer profile that received this access before opening the document.');
-      const access = await titleDocumentService.accessStatus(titleDocumentId);
-      setTitlePurchaseState(access.purchaseState ?? 'unknown');
-      if (!access.hasAccess || access.purchaseState !== 'active') throw new Error('We could not confirm access to this document yet.');
-      const session = await titleDocumentService.openViewer(titleDocumentId);
+      const access = pendingTitlePayment.profileId ? await titleDocumentService.accessStatus(titleDocumentId) : await titleDocumentService.visitorAccessStatus(titleDocumentId);
+      if (!access.hasAccess) throw new Error('We could not confirm access to this document yet.');
+      const viewerIntent = pendingTitlePayment.profileId ? queueTitleViewer(titleDocumentId) : queueVisitorTitleViewer(titleDocumentId);
       navigate("/protected-title-viewer", {
-        state: { session, documentId: titleDocumentId, propertyId: titlePropertyId ?? "", mode: access.mode },
+        state: { viewerIntent, documentId: titleDocumentId, propertyId: titlePropertyId ?? "", mode: access.mode },
       });
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Unable to open the protected viewer.");
@@ -235,10 +234,16 @@ const PostPaymentRedirect = () => {
   };
 
   useEffect(() => {
-    if (fired.current) return;
+    if (isLoading || fired.current) return;
     fired.current = true;
     void verify();
-  }, [verify]);
+  }, [verify, isLoading]);
+
+  useEffect(() => {
+    if (status !== 'pending' || !isTitleDocumentPayment || titlePollAttempts.current >= 12) return;
+    const timer = window.setTimeout(() => { titlePollAttempts.current++; void verify(); }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [status, isTitleDocumentPayment, verify]);
 
   return (
     <PublicLayout>
@@ -252,7 +257,7 @@ const PostPaymentRedirect = () => {
               {isEscrow
                 ? "Confirming payment and securing the funds in escrow…"
                 : isTitleDocumentPayment
-                  ? "Confirming payment and preparing access without starting a viewer session…"
+                  ? "Confirming payment and checking document access…"
                   : "Confirming your payment…"}
             </p>
             {reference ? (
@@ -279,7 +284,7 @@ const PostPaymentRedirect = () => {
           <>
             <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-amber-100"><span className="material-symbols-outlined text-4xl text-amber-800">hourglass_top</span></div>
             <h1 className="text-3xl font-extrabold">Checking document access</h1>
-            <p role="status" className="mt-3 text-secondary">Returning from the payment page does not confirm payment. Current payment status: {titlePurchaseState?.replaceAll('_', ' ') ?? 'an unresolved status'}. Refresh this same access status; do not start another checkout while the result is pending.</p>
+            <p role="status" className="mt-3 text-secondary">Payment pending. Document access will be available once payment is confirmed. Check the status again before making another payment.</p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row"><button type="button" onClick={() => void verify()} className="rounded-xl bg-primary px-8 py-3 text-sm font-bold text-on-primary">Refresh access status</button><Link to={titlePropertyId ? `/properties/${titlePropertyId}` : '/dashboard/buyer'} className="rounded-xl bg-surface-container-low px-8 py-3 text-sm font-bold">Return to property</Link></div>
           </>
         ) : null}
@@ -330,7 +335,7 @@ const PostPaymentRedirect = () => {
                 ? "Your payment is locked while the agreed conditions are completed. This is not yet a completed property purchase."
                 : isTitleDocumentPayment
                   ? titleAccessReady
-                    ? "This Buyer profile can open the document. Opening it will start a secure viewing session."
+                    ? "Payment is confirmed. You can view the document now."
                     : "We could not confirm document access yet. Refresh the access status before taking another action."
                 : "Your payment is confirmed. Check the related purchase to see its current status."}
             </p>
@@ -361,7 +366,7 @@ const PostPaymentRedirect = () => {
                   disabled={openingViewer}
                   className="rounded-xl bg-primary px-8 py-3 text-sm font-bold text-on-primary disabled:opacity-60"
                 >
-                  {openingViewer ? "Opening…" : "Open protected viewer"}
+                  {openingViewer ? "Opening…" : "View document"}
                 </button>
               ) : isEscrow && escrowId ? (
                 <Link

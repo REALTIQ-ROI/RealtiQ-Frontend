@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownershipService } from '../../../services/ownershipService';
 import { propertyService } from '../../../services/propertyService';
 import { titleDocumentService } from '../../../services/titleDocumentService';
-import type { ViewerSession } from '../../../types';
 import PropertyDetails from './PropertyDetails';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
@@ -26,20 +25,6 @@ vi.mock('../../../services/titleDocumentService', () => ({
   },
 }));
 
-const session: ViewerSession = {
-  sessionToken: 'opaque',
-  contentUrl: '/api/title-document-viewer/opaque/content',
-  expiresAt: '2026-07-24T12:10:00.000Z',
-  watermark: {
-    heading: 'REALTIQ VERIFIED DOCUMENT',
-    viewer: 'Owner',
-    access: 'PROPERTY OWNER',
-    property: 'RTQ-PROP-1',
-    timestamp: '2026-07-24T12:00:00.000Z',
-  },
-  controls: { download: false, print: false },
-};
-
 const ViewerDestination = () => {
   const location = useLocation();
   const state = location.state as { returnPath?: string };
@@ -49,6 +34,8 @@ const ViewerDestination = () => {
 describe('purchased property title documents', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.setItem('token', 'login-1');
+    localStorage.setItem('activeProfileId', 'profile-1');
     vi.mocked(ownershipService.getMyOwnedProperties).mockResolvedValue([]);
     vi.mocked(propertyService.getPropertyOwnerDetail).mockResolvedValue({
       property: {
@@ -92,7 +79,6 @@ describe('purchased property title documents', () => {
         category: 'title_document',
       }],
     });
-    vi.mocked(titleDocumentService.openViewer).mockResolvedValue(session);
   });
 
   it('opens an owned title document directly without access checks or payment', async () => {
@@ -113,7 +99,7 @@ describe('purchased property title documents', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'View title document' }));
 
-    expect(titleDocumentService.openViewer).toHaveBeenCalledWith('doc1');
+    expect(titleDocumentService.openViewer).not.toHaveBeenCalled();
     expect(titleDocumentService.accessStatus).not.toHaveBeenCalled();
     expect(titleDocumentService.initializePayment).not.toHaveBeenCalled();
     expect(await screen.findByText(/Viewer destination.*dashboard\/buyer\/property-details\/RTQ-PROP-1/i)).toBeInTheDocument();

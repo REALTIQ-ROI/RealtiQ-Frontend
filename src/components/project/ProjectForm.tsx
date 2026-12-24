@@ -12,6 +12,8 @@ import { useCanonicalFieldDictionary } from '../../hooks/useCanonicalFieldDictio
 import { reconcileCanonicalFieldRegistry, serializeCanonicalMutationDrafts, type CanonicalMutationDraft } from '../../utils/canonicalFieldRegistry';
 import { mediaItemsToProjectMedia, projectMediaToItems } from '../../utils/projectMedia';
 import { amenityGroupsForField, dictionaryVocabularyOptions, fieldVocabularyOptions } from '../../utils/propertyVocabulary';
+import { readProjectPin } from '../../utils/projectPin';
+import { assertMediaProfile } from '../../utils/listingMediaRemoval';
 
 interface ProjectFormProps {
   initialData?: ProjectDetail;
@@ -37,7 +39,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
   const canonicalText = (key: string) => typeof canonical[key] === 'string' ? canonical[key] as string : '';
   const hasCanonicalField = (key: string) => Object.prototype.hasOwnProperty.call(canonical, key);
   const canonicalTextOr = (key: string, fallback?: string) => hasCanonicalField(key) && typeof canonical[key] === 'string' ? canonical[key] as string : fallback ?? '';
-  const pin = canonical.projectPin && typeof canonical.projectPin === 'object' ? canonical.projectPin as { lat?: unknown; lng?: unknown } : null;
+  const pin = readProjectPin(canonical.projectPin);
   const [name, setName] = useState(canonicalTextOr('projectName', initialData?.name));
   const [projectType, setProjectType] = useState<ProjectType | ''>(initialData?.projectType ?? '');
   const [shortDescription, setShortDescription] = useState(canonicalTextOr('shortDescription', initialData?.shortDescription));
@@ -45,8 +47,8 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
   const [address, setAddress] = useState(initialData?.address ?? '');
   const [locationSelection, setLocationSelection] = useState<LocationCascadeSelection>({});
   const [locationLabels, setLocationLabels] = useState<Partial<Record<LocationSuggestionLevel, string>>>({});
-  const [lat, setLat] = useState((typeof pin?.lat === 'number' ? pin.lat : initialData?.coordinates?.lat)?.toString() ?? '');
-  const [lng, setLng] = useState((typeof pin?.lng === 'number' ? pin.lng : initialData?.coordinates?.lng)?.toString() ?? '');
+  const [lat, setLat] = useState((pin?.latitude ?? initialData?.coordinates?.lat)?.toString() ?? '');
+  const [lng, setLng] = useState((pin?.longitude ?? initialData?.coordinates?.lng)?.toString() ?? '');
   const [facilityStates, setFacilityStates] = useState<Record<string, 'Delivered' | 'Planned' | ''>>(() => {
     const saved = canonical.estateFacilities;
     if (!Array.isArray(saved)) return {};
@@ -75,6 +77,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
   const [accessRoadTouched, setAccessRoadTouched] = useState(false);
   const [buildStage, setBuildStage] = useState(canonicalText('buildStage'));
   const [media, setMedia] = useState<MediaItem[]>(projectMediaToItems(initialData?.media));
+  const [mediaPending, setMediaPending] = useState(false);
   const [canonicalMutationDrafts, setCanonicalMutationDrafts] = useState<CanonicalMutationDraft[]>([]);
   const { dictionary, loading: dictionaryLoading, error: dictionaryError, refresh: refreshDictionary } = useCanonicalFieldDictionary();
   const [saving, setSaving] = useState(false);
@@ -96,7 +99,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
     !unitDisplayMode && 'unit display mode',
     !locationSelection.state && 'state',
     !locationSelection.lga && 'Local Government Area',
-    !locationSelection.area && 'area',
+    !locationLabels.area?.trim() && 'area',
     !lat.trim() && !lng.trim() && 'map pin',
     gatedEstate === '' && 'gated-estate selection',
     gatedEstate === 'true' && !estateName.trim() && 'estate name',
@@ -112,6 +115,9 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (mediaPending) return;
+    try { assertMediaProfile(media, localStorage.getItem('activeProfileId'), !isEdit); }
+    catch (error) { toast.error((error as Error).message); return; }
     if (dictionaryLoading) { toast.error('Wait for the current property vocabulary to load before saving this project.'); return; }
     if (!dictionary || !projectTypeOptions.some((item) => item.value === projectType)) { toast.error('Choose a project type from the available options.'); return; }
     if (!name.trim()) {
@@ -127,7 +133,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
       toast.error('Enter both coordinates or clear both values.');
       return;
     }
-    if (isEdit && ['state', 'lga', 'area'].some((level) => hasCanonicalField(level) && canonical[level] !== null && canonical[level] !== '' && !locationSelection[level as LocationSuggestionLevel])) {
+    if (isEdit && ['state', 'lga'].some((level) => hasCanonicalField(level) && canonical[level] !== null && canonical[level] !== '' && !locationSelection[level as LocationSuggestionLevel])) {
       toast.error('The saved location has not been confirmed against the active directory. Wait for resolution or choose it again before saving.');
       return;
     }
@@ -158,7 +164,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
     }
     if ((shortDescription.trim() || preserveEmptyValues) && (!isEdit || hasCanonicalField('shortDescription') || shortDescription.trim() !== (initialData?.shortDescription ?? ''))) canonicalDraft.shortDescription = shortDescription.trim();
     if ((description.trim() || preserveEmptyValues) && (!isEdit || hasCanonicalField('projectDescription') || description.trim() !== (initialData?.description ?? ''))) canonicalDraft.projectDescription = description.trim();
-    const unresolvedLocationText = Object.entries(locationLabels).some(([level, label]) => Boolean(label?.trim()) && !locationSelection[level as LocationSuggestionLevel]);
+    const unresolvedLocationText = (['state', 'lga'] as const).some((level) => Boolean(locationLabels[level]?.trim()) && !locationSelection[level]);
     if (unresolvedLocationText) {
       toast.error('Choose each place from the suggestions. Typing a name alone does not select it.');
       return;
@@ -170,15 +176,17 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
       toast.error(raw instanceof Error ? raw.message : 'We couldn’t confirm this location. Choose it again from the available options.');
       return;
     }
-    if (gatedEstate === 'true' && !resolvedLocations.estate) {
-      toast.error('Choose one of the available gated estates.');
+    if (gatedEstate === 'true' && !estateName.trim()) {
+      toast.error('Enter the estate name.');
       return;
     }
-    for (const level of ['state', 'lga', 'area'] as const) {
+    for (const level of ['state', 'lga'] as const) {
       const selected = resolvedLocations[level];
       if (selected && (!isEdit || hasCanonicalField(level) || selected.id !== canonical[level])) canonicalDraft[level] = selected.id;
     }
-    if (gatedEstate === 'true' && resolvedLocations.estate && (!hasCanonicalField('estateName') || canonical.estateName !== resolvedLocations.estate.name)) canonicalDraft.estateName = resolvedLocations.estate.name;
+    if (locationLabels.area?.trim() && canonical.area !== locationLabels.area.trim()) canonicalDraft.area = locationLabels.area.trim();
+    if (isEdit && hasSavedCanonicalValue('area') && !locationLabels.area?.trim()) canonicalErrors.push('Keep an area name or restore the saved value.');
+    if (gatedEstate === 'true' && estateName.trim()) canonicalDraft.estateName = estateName.trim();
     if (gatedEstate === 'false' && (canonicalStreetAddress.trim() || preserveEmptyValues) && (!isEdit || hasCanonicalField('streetAddress') || canonicalStreetAddress.trim() !== (initialData?.address ?? ''))) canonicalDraft.streetAddress = canonicalStreetAddress.trim();
     if (gatedEstate !== '') {
       const definition = dictionary ? reconcileCanonicalFieldRegistry(dictionary).find((field) => field.key === 'gatedEstate') : undefined;
@@ -221,7 +229,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
       if (fieldsToClear.some((key) => Object.prototype.hasOwnProperty.call(canonical, key) && canonical[key] !== null && canonical[key] !== '')) canonicalErrors.push('Changing the address type would leave saved details in the other address. Keep those details or restore the address before continuing.');
     }
     const initialCoordinates = initialData?.coordinates;
-    if (coordinates && (!isEdit || hasCanonicalField('projectPin') || coordinates.lat !== initialCoordinates?.lat || coordinates.lng !== initialCoordinates?.lng)) canonicalDraft.projectPin = coordinates;
+    if (coordinates && (!isEdit || hasCanonicalField('projectPin') || coordinates.lat !== initialCoordinates?.lat || coordinates.lng !== initialCoordinates?.lng)) canonicalDraft.projectPin = { latitude: coordinates.lat, longitude: coordinates.lng };
     if (accessRoadTouched) {
       if (!accessRoadConditions.length) canonicalErrors.push('Choose at least one access road condition. Keep a saved condition or choose another one before continuing.');
       else if (accessRoadConditions.some((item) => !accessRoadOptions.some((option) => option.value === item))) canonicalErrors.push('Choose an access road condition from the available choices.');
@@ -280,7 +288,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
         description: description.trim(),
         address: address.trim() || (preserveEmptyValues ? '' : undefined),
         state: resolvedLocations.state?.name,
-        area: resolvedLocations.area?.name || (preserveEmptyValues ? '' : undefined),
+        area: locationLabels.area?.trim() || (preserveEmptyValues ? '' : undefined),
         coordinates,
         media: mediaItemsToProjectMedia(media),
         completionDate: completionDate || (preserveEmptyValues ? '' : undefined),
@@ -345,8 +353,8 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
           <LocationCascadeFields
             className="md:col-span-2"
             includeEstate={gatedEstate === 'true'}
-            initialIds={{ state: canonicalText('state'), lga: canonicalText('lga'), area: canonicalText('area') }}
-            initialLabels={{ state: initialData?.state ?? initialData?.location?.state, lga: '', area: initialData?.area ?? initialData?.location?.area, ...(gatedEstate === 'true' && estateName ? { estate: estateName } : {}) }}
+            initialIds={{ state: canonicalText('state'), lga: canonicalText('lga') }}
+            initialLabels={{ state: initialData?.state ?? initialData?.location?.state, lga: '', area: /^[a-f\d]{24}$/i.test(canonicalText('area')) ? initialData?.area || initialData?.location?.area || '' : canonicalText('area') || initialData?.area || initialData?.location?.area, ...(gatedEstate === 'true' && estateName ? { estate: estateName } : {}) }}
             onChange={(selection, labels) => {
               setLocationSelection(selection);
               setLocationLabels(labels);
@@ -441,7 +449,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
             <select id="project-transaction-fee-payer" value={transactionFeePayer} onChange={(event) => setTransactionFeePayer(event.target.value)} className={inputClass} disabled={!dictionary || transactionFeePayerOptions.length === 0}>
               <option value="">Not specified</option>{transactionFeePayer && !transactionFeePayerOptions.some((option) => option.value === transactionFeePayer) ? <option value={transactionFeePayer}>Unavailable option: {transactionFeePayer}</option> : null}{transactionFeePayerOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
-            <p className="mt-1 text-xs text-secondary">Required before publication.</p>
+            <p className="mt-1 text-xs text-secondary">Required before publication. A split defaults to 50/50 unless the locked transaction terms specify another ratio.</p>
           </div>
           <div>
             <label htmlFor="project-private-showings" className={labelClass}>Private showings by appointment</label>
@@ -489,7 +497,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
         </div>
         <div className="mt-5" role="group" aria-labelledby="project-media-label">
           <h3 id="project-media-label" className={labelClass}>Project media</h3>
-          <MediaUploader value={media} onChange={setMedia} />
+          <MediaUploader value={media} onChange={setMedia} savedMedia={projectMediaToItems(initialData?.media)} onPendingChange={setMediaPending} disabled={saving || isLoading} />
           {preserveEmptyValues ? <p className="mt-2 text-xs text-secondary">Saving replaces the complete project media association list. Removing every item clears the list.</p> : null}
           <p className="mt-2 text-xs text-secondary">Choose the cover image explicitly. Ordering and documented captions/attribution are saved with the complete media array.</p>
           {media.map((item, index) => <fieldset key={item.public_id || item.url || index} className="mt-4 grid gap-3 rounded-lg border border-outline-variant/10 p-3 sm:grid-cols-2">
@@ -505,7 +513,7 @@ const ProjectForm = ({ initialData, onSubmit, submitLabel = 'Save Project', pres
         </div>
       </section>
 
-      <Button type="submit" disabled={saving || isLoading}>
+      <Button type="submit" disabled={saving || isLoading || mediaPending}>
         {saving ? 'Saving...' : isLoading ? 'Waiting for verification...' : submitLabel}
       </Button>
       </fieldset>

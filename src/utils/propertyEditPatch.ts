@@ -19,7 +19,10 @@ export const propertyEditPatch = (property: Property, payload: UpdatePropertyPay
       continue;
     }
     if (key === 'amenities' && property.amenities === undefined && Array.isArray(value) && value.length === 0) continue;
-    if (key === 'media' && property.media === undefined && Array.isArray(value) && value.length === 0) continue;
+    if (key === 'media') {
+      const saved = (property.media ?? []).filter(item => !item.protectedMediaItem);
+      if (JSON.stringify(value) === JSON.stringify(saved)) continue;
+    }
     if (key === 'paymentTypes' && property.paymentTypes === undefined && Array.isArray(value) && value.length === 0) continue;
     if (JSON.stringify(value) !== JSON.stringify(property[key as keyof Property])) {
       (changed as Record<string, unknown>)[key] = value;

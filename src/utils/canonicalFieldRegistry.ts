@@ -1,5 +1,6 @@
 import type { CanonicalFieldDictionary, CanonicalMutationOperation, CanonicalMutationTarget, RuntimeCanonicalField } from '../services/canonicalFieldService';
 import { fieldVocabularyOptions } from './propertyVocabulary';
+import { readProjectPin } from './projectPin';
 
 export type CanonicalEntity = 'property' | 'project' | 'unit';
 export type CanonicalInputKind = 'text' | 'integer' | 'decimal' | 'boolean' | 'enum' | 'multi_enum' | 'coordinates' | 'date' | 'month' | 'json';
@@ -248,7 +249,13 @@ const validateSpecializedValue = (field: CanonicalFieldDefinition, value: unknow
 };
 
 export const parseCanonicalInput = (field: CanonicalFieldDefinition, raw: string): CanonicalInputResult => {
-  if (field.kind === 'text') {
+  const dataType = field.runtime?.dataType ?? field.dataType;
+  if (dataType === 'money_or_none' && raw === 'none') return { ok: true, value: 'none' };
+  if (dataType === 'month_or_not_started') {
+    if (raw === 'Not started' || (/^\d{4}-(0[1-9]|1[0-2])$/.test(raw) && Number(raw.slice(0, 4)) > 0)) return { ok: true, value: raw };
+    return { ok: false, error: `${field.label} must be a year and month or Not started.` };
+  }
+  if (field.kind === 'text' || dataType === 'display_text') {
     const value = raw;
     const constraints = field.runtime?.validationConstraints;
     const minimumLength = constraints && typeof constraints.minLength === 'number' ? constraints.minLength : undefined;
@@ -277,7 +284,11 @@ export const parseCanonicalInput = (field: CanonicalFieldDefinition, raw: string
         if (typeof constraints?.maxItems === 'number' && value.length > constraints.maxItems) return { ok: false, error: `${field.label} accepts no more than ${constraints.maxItems} selected value(s).` };
         return { ok: true, value };
       }
-      if (field.kind === 'coordinates' && value && typeof value === 'object' &&
+      if (field.key === 'projectPin') {
+        const pin = readProjectPin(value);
+        if (pin) return { ok: true, value: pin };
+      }
+      if (field.kind === 'coordinates' && field.key !== 'projectPin' && value && typeof value === 'object' &&
           typeof (value as { lat?: unknown }).lat === 'number' && Number.isFinite((value as { lat: number }).lat) &&
           typeof (value as { lng?: unknown }).lng === 'number' && Number.isFinite((value as { lng: number }).lng)) return { ok: true, value };
     } catch { /* Return the same field-specific validation below. */ }
@@ -306,6 +317,7 @@ export const parseCanonicalInput = (field: CanonicalFieldDefinition, raw: string
 
   const value = Number(raw.trim());
   if (!Number.isFinite(value)) return { ok: false, error: `Enter a valid ${field.label.toLowerCase()}.` };
+  if ((dataType === 'money' || dataType === 'money_or_none') && !Number.isSafeInteger(value)) return { ok: false, error: `${field.label} must be a whole amount.` };
   if (field.kind === 'integer' && !Number.isInteger(value)) return { ok: false, error: `${field.label} must be a whole number.` };
   const constraints = field.runtime?.validationConstraints;
   const min = field.min ?? (typeof constraints?.minimum === 'number' ? constraints.minimum : undefined);

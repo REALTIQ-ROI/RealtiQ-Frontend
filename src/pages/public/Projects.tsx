@@ -118,7 +118,7 @@ const Projects = () => {
         <div className="flex items-center justify-between gap-2 border-b px-4 py-2 md:hidden"><span className="text-sm font-bold">{resultLabel}</span><button className="rounded-lg border px-4 py-2 text-sm font-bold" onClick={() => { setShowMap(true); setMobileMap(!mobileMap); }}>{mobileMap ? 'List' : 'Map'}</button></div>
         <div className={`discovery-body ${showMap ? '' : 'map-hidden'} ${mobileMap ? 'mobile-map' : ''}`}>
         <aside className="discovery-map" aria-label="Project map"><ProjectsMap embedded /></aside>
-        <div ref={resultsRef} className="discovery-results p-4 sm:p-6">
+        <div ref={resultsRef} data-page-scroll className="discovery-results p-4 sm:p-6">
         <header className="mb-4 flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-black">{resultLabel}</h1><div className="flex flex-wrap gap-2"><CatalogueSort value={searchParams.get('sort') ?? 'recommended'} onChange={(sort) => applyFilters({ sort })}/><button className="hidden rounded-lg border px-4 py-2 text-sm font-bold md:block" onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide Map' : 'Show Map'}</button></div></header>
         <Link to={{ pathname: '/properties', search: location.search }} className="mb-4 inline-block text-sm font-bold text-primary underline">Browse individual properties</Link>
         <CatalogueResultInsights diagnostics={currentData?.diagnostics} onApplySuggestion={(patch) => applyFilters(patch)} />

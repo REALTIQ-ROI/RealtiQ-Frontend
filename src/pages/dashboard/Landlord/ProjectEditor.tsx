@@ -10,11 +10,15 @@ import LoadingState from '../../../components/ui/LoadingState';
 import { useAsync } from '../../../hooks/useAsync';
 import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { useAuth } from '../../../contexts/AuthContext';
+import { listingMediaEdit } from '../../../utils/listingMediaRemoval';
+import { mediaItemsToProjectMedia, projectMediaToItems } from '../../../utils/projectMedia';
+import type { ProjectMedia } from '../../../types';
 import { ApiRequestError } from '../../../lib/axios';
 import { apiErrorMessage } from '../../../utils/apiErrorMessage';
 import { projectService, type CreateProjectRequest, type UpdateProjectRequest } from '../../../services/projectService';
 import type { ProjectDetail } from '../../../types';
 import { buildProjectEditPatch } from '../../../utils/projectEditPatch';
+import { projectMediaWriteReferences } from '../../../utils/projectMedia';
 
 const apiErrorText = (raw: unknown): string => apiErrorMessage(raw, 'Unable to save project.');
 
@@ -22,7 +26,7 @@ const projectFieldErrors = (raw: unknown): Record<string, string> => raw instanc
   ? Object.fromEntries((raw.fieldErrors ?? []).filter((item) => item.path && item.msg).map((item) => [item.path!.replace(/^canonicalFields\./, ''), item.msg!]))
   : {};
 
-const ProjectEditor = () => {
+const ProjectEditorWorkspace = () => {
   const navigate = useNavigate();
   const { activeProfile } = useAuth();
   const canManageProjects = activeProfile?.kind === 'developer';
@@ -65,13 +69,16 @@ const ProjectEditor = () => {
     setSubmitError(null);
     setServerErrors({});
     setVersionConflict(false);
+    const prepareMedia = <T extends CreateProjectRequest | UpdateProjectRequest>(body: T): T =>
+      body.media === undefined ? body : { ...body, media: projectMediaWriteReferences(body.media) };
     if (!isEdit) {
       try {
-        const response = await projectService.createProject(payload);
+        const body = prepareMedia(payload);
+        const response = await projectService.createProject(body);
         finishSave(response.project);
       } catch (raw) {
         if (raw instanceof ApiRequestError && raw.code === 'AUTH_STEP_UP_REQUIRED') {
-          await beginRequiredStepUp('POST', '/api/projects', payload, 'Create this project');
+          await beginRequiredStepUp('POST', '/api/projects', prepareMedia(payload), 'Create this project');
           return;
         }
         setServerErrors(projectFieldErrors(raw));
@@ -85,7 +92,21 @@ const ProjectEditor = () => {
       setSubmitError('The current project version is unavailable. Refresh before saving.');
       return;
     }
-    const body = buildProjectEditPatch(project, payload, project.version);
+    let body: UpdateProjectRequest;
+    try {
+      const patch = buildProjectEditPatch(project, payload, project.version);
+      if (patch.media !== undefined) {
+        const original = (project.media ?? []).map(item => ({
+          ...item, url: item.url ?? '', public_id: item.public_id ?? item.publicId ?? '',
+        }));
+        const current = projectMediaToItems(patch.media as ProjectMedia[]);
+        const edit = listingMediaEdit(original, current, project.canonicalFields, patch.canonicalFieldMutations);
+        patch.media = projectMediaWriteReferences(mediaItemsToProjectMedia(edit.legacy));
+        if (edit.mutations.length) patch.canonicalFieldMutations = edit.mutations;
+        body = patch;
+      } else body = patch;
+    }
+    catch (raw) { setSubmitError(apiErrorText(raw)); return; }
     if (Object.keys(body).length === 1) {
       toast.info('No project changes to save.');
       return;
@@ -137,6 +158,11 @@ const ProjectEditor = () => {
       {confirmReload ? <ActionConfirmModal title="Discard this unsaved project draft?" description="Reload the latest project details. Changes you have not saved on this screen will be lost." confirmLabel="Reload latest project" tone="danger" onClose={() => setConfirmReload(false)} onConfirm={() => window.location.reload()} /> : null}
     </LandlordPortalLayout>
   );
+};
+
+const ProjectEditor = () => {
+  const { activeProfile } = useAuth();
+  return <ProjectEditorWorkspace key={activeProfile?.id ?? 'no-profile'} />;
 };
 
 export default ProjectEditor;

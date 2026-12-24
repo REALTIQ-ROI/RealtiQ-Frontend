@@ -1,13 +1,18 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
 import LandlordPortalLayout from '../../../components/layout/LandlordPortalLayout';
+import ErrorState from '../../../components/ui/ErrorState';
+import NotificationMessage from '../../../components/ui/NotificationMessage';
+import { clearPropertyWizardDraft } from '../../../components/property/propertyWizardDraft';
 import PropertyForm, { type PropertyFormPayload } from '../../../components/property/PropertyForm';
 import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { ApiRequestError } from '../../../lib/axios';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useProperties } from '../../../contexts/PropertiesContext';
-import type { CreatePropertyPayload, CreatePropertyResponse } from '../../../services/propertyService';
+import type { CreatePropertyRequest, CreatePropertyResponse } from '../../../services/propertyService';
+import { listingMediaReferences } from '../../../utils/listingMedia';
 import type { Property } from '../../../types';
 import { isVerifiedOwner } from '../../../utils/landlordPropertyAccess';
 
@@ -15,23 +20,50 @@ const AddProperty = () => {
   const { user, activeProfile } = useAuth();
   const requestedProjectId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('projectId') : null;
   const isProjectUnit = Boolean(requestedProjectId);
+  const localDraftScope = user && activeProfile ? [user._id, activeProfile.id, 'create', requestedProjectId ?? 'listing'].join(':') : undefined;
   const canAddProperty = isProjectUnit ? activeProfile?.kind === 'developer' : isVerifiedOwner(user);
-  const { addProperty } = useProperties();
+  const { addProperty, refreshProperties } = useProperties();
+  const [creationUncertain, setCreationUncertain] = useState(false);
+  const [submissionError, setSubmissionError] = useState<ApiRequestError | null>(null);
+  const [mediaIssues, setMediaIssues] = useState<{ scope?: string; issues: Array<{ field: string; code?: string }> }>();
   const navigate = useNavigate();
   const stepUp = useBoundStepUp<CreatePropertyResponse>();
 
-  const toCreateRequest = (payload: PropertyFormPayload & { status?: string }): CreatePropertyPayload => {
-    const { publicationAction, status: _status, ...fields } = payload;
+  const toCreateRequest = (payload: PropertyFormPayload & { status?: string }): CreatePropertyRequest => {
+    const { publicationAction, status: _status, media, ...fields } = payload;
+    const canonicalFields = fields.canonicalFields ? { ...fields.canonicalFields } : undefined;
+    if (canonicalFields && media?.length) delete canonicalFields.media;
     return {
       ...fields,
+      ...(canonicalFields ? { canonicalFields } : {}),
+      ...(media !== undefined ? { media: listingMediaReferences(media) } : {}),
       ...(publicationAction === 'save_draft' ? { publicationAction } : {}),
     };
   };
 
+  const createSafely = async (ownerId: string, body: CreatePropertyRequest, challengeId?: string) => {
+    try { return await (challengeId ? addProperty(ownerId, body, challengeId) : addProperty(ownerId, body)); }
+    catch (error) {
+      if (error instanceof ApiRequestError && error.code !== 'AUTH_STEP_UP_REQUIRED') setSubmissionError(error);
+      if (error instanceof ApiRequestError && error.invalidFieldIssues?.length) {
+        setMediaIssues({ scope: localDraftScope, issues: error.invalidFieldIssues });
+      }
+      if (!(error instanceof ApiRequestError) || !error.status || error.status >= 500) {
+        setCreationUncertain(true);
+        await refreshProperties();
+      }
+      throw error;
+    }
+  };
+
   const finishCreation = (response: CreatePropertyResponse, isDraft: boolean): Property => {
+    if (localDraftScope) clearPropertyWizardDraft(localDraftScope);
     toast.success(response.message || (isDraft
       ? 'Draft saved. Review the listing and submit it when it is ready.'
       : 'Listing submitted for review. It will not appear publicly until the review and publication workflow is complete.'));
+    if (response.titleDocumentSubmissionResults?.some(item => item.state === 'submission_required' || item.state === 'content_validation_required')) {
+      toast.warning('Property saved. Check the property vault for title documents that need further action.');
+    }
     if (response.riskDetected) {
       toast.warning('Title document risk signals were detected. Legal review is required before title verification can be published.');
     }
@@ -40,6 +72,8 @@ const AddProperty = () => {
   };
 
   const handleSubmit = async (payload: PropertyFormPayload & { status?: string }) => {
+    setSubmissionError(null);
+    if (creationUncertain) return undefined;
     if (!canAddProperty) {
       toast.error('Complete owner verification before adding a property.');
       return undefined;
@@ -52,7 +86,7 @@ const AddProperty = () => {
 
     try {
       const createPayload = toCreateRequest(payload);
-      const response = await addProperty(user._id, createPayload);
+      const response = await createSafely(user._id, createPayload);
       return response.property ? finishCreation(response, createPayload.publicationAction === 'save_draft') : undefined;
     } catch (raw) {
       if (raw instanceof ApiRequestError && raw.code === 'AUTH_STEP_UP_REQUIRED') {
@@ -62,8 +96,8 @@ const AddProperty = () => {
           body: toCreateRequest(payload),
           label: isProjectUnit ? 'Create this project unit' : payload.publicationAction === 'save_draft' ? 'Save this property draft' : 'Submit this listing for review',
           execute: async (challengeId, exactBody) => {
-            const submitted = exactBody as CreatePropertyPayload;
-            const created = await addProperty(user._id, submitted, challengeId);
+            const submitted = exactBody as CreatePropertyRequest;
+            const created = await createSafely(user._id, submitted, challengeId);
             finishCreation(created, submitted.publicationAction === 'save_draft');
             return created;
           },
@@ -111,8 +145,13 @@ const AddProperty = () => {
         ) : activeProfile ? (
           <>
             <p className="mb-5 rounded-lg bg-surface-container-low p-4 text-sm text-secondary">{isProjectUnit ? 'This unit is saved as unpublished inventory. Manage unit readiness and publication from its project.' : 'Save an incomplete private draft at any time, or submit a completed listing for staff review. Your profile must be eligible and the listing must be ready before it can be published.'}</p>
-            {stepUp.error && !stepUp.challenge ? <p role="alert" className="mb-4 rounded-lg bg-error-container p-4 text-sm text-on-error-container">{stepUp.error}</p> : null}
-            <PropertyForm onSubmit={handleSubmit} submitLabel={isProjectUnit ? 'Save unit' : 'Save draft'} allowSubmitForReview={!isProjectUnit} isLoading={stepUp.busy || Boolean(stepUp.challenge)} />
+            {stepUp.error && !stepUp.challenge ? <ErrorState message={stepUp.error} /> : null}
+            <NotificationMessage kind="warning" message={creationUncertain ? 'Property creation could not be confirmed. Check your property list and its title documents before creating another listing.' : null} actionLabel="Open my properties" onAction={() => navigate('/dashboard/landlord/my-properties')} />
+            {creationUncertain ? <button type="button" className="font-bold underline" onClick={() => setCreationUncertain(false)}>I checked the list</button> : null}
+            <PropertyForm key={localDraftScope ?? activeProfile.id} localDraftScope={localDraftScope} submissionError={submissionError}
+              mediaIssues={mediaIssues?.scope === localDraftScope ? mediaIssues?.issues : undefined}
+              onMediaIssuesCleared={() => setMediaIssues(undefined)}
+              onSubmit={handleSubmit} submitLabel={isProjectUnit ? 'Save unit' : 'Save draft'} allowSubmitForReview={!isProjectUnit} isLoading={creationUncertain || stepUp.busy || Boolean(stepUp.challenge)} />
           </>
         ) : (
           <section className="rounded-2xl border border-dashed border-outline-variant/20 bg-surface-container-lowest p-8 lg:p-12 text-center">

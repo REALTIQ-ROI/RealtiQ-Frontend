@@ -14,6 +14,25 @@ describe('protectedMediaService', () => {
     expect(api.get).toHaveBeenCalledWith('/media/access-options', { headers: { 'Cache-Control': 'no-store' } });
   });
 
+  it('binds inventory to the selected profile and preserves opaque pagination', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { items: [], nextCursor: 'opaque/cursor' } });
+    await expect(protectedMediaService.listItems('unit_type', 'project-1', {
+      unitTypeId: 'type-1', limit: 25, after: 'previous/cursor',
+    }, 'staff-profile')).resolves.toEqual({ items: [], nextCursor: 'opaque/cursor' });
+    expect(api.get).toHaveBeenCalledWith('/media/resources/unit_type/project-1/items', {
+      headers: { 'Cache-Control': 'no-store', 'X-Profile-ID': 'staff-profile' },
+      params: { unitTypeId: 'type-1', limit: 25, after: 'previous/cursor' },
+    });
+  });
+
+  it('uses an anonymous request for public inventory without a selected profile', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { items: [], nextCursor: null } });
+    await protectedMediaService.listItems('property', 'property-1', { limit: 25 }, null);
+    expect(api.get).toHaveBeenCalledWith('/media/resources/property/property-1/items', {
+      headers: { 'Cache-Control': 'no-store' }, skipAuth: true, params: { limit: 25 },
+    });
+  });
+
   it('posts one multipart request without step-up or a file digest and leaves boundary ownership to the browser', async () => {
     vi.mocked(api.post).mockResolvedValue({ data: { item: { id: 'item-1' } } });
     const form = new FormData();

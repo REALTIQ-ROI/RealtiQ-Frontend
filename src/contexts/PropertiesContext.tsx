@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { propertyService, type ArchivePropertyRequest, type CreatePropertyPayload, type CreatePropertyResponse, type UpdatePropertyPayload } from '../services/propertyService';
+import { propertyService, type ArchivePropertyRequest, type CreatePropertyRequest, type CreatePropertyResponse, type UpdatePropertyPayload, type UpdatePropertyRequest } from '../services/propertyService';
 import type { Property } from '../types';
 import { isPublicPropertyVisible } from '../utils/projectPublication';
 import { useAuth } from './AuthContext';
@@ -10,8 +10,8 @@ interface PropertiesContextValue {
   loading: boolean;
   error: string | null;
   refreshProperties: (limitOverride?: number) => Promise<void>;
-  addProperty: (ownerId: string, payload: CreatePropertyPayload, challengeId?: string) => Promise<CreatePropertyResponse>;
-  updateProperty: (propertyId: string, payload: UpdatePropertyPayload, challengeId?: string) => Promise<Property>;
+  addProperty: (ownerId: string, payload: CreatePropertyRequest, challengeId?: string) => Promise<CreatePropertyResponse>;
+  updateProperty: (propertyId: string, payload: UpdatePropertyPayload | UpdatePropertyRequest, challengeId?: string) => Promise<Property>;
   deleteProperty: (propertyId: string, body: ArchivePropertyRequest, challengeId: string) => Promise<void>;
   buyProperty: (propertyId: string, buyerId: string) => Promise<void>;
 }
@@ -152,7 +152,7 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
     return () => { requestSequence.current += 1; };
   }, [refreshProperties]);
 
-  const addProperty = async (_ownerId: string, payload: CreatePropertyPayload, challengeId?: string): Promise<CreatePropertyResponse> => {
+  const addProperty = async (_ownerId: string, payload: CreatePropertyRequest, challengeId?: string): Promise<CreatePropertyResponse> => {
     const mutationScope = scopeKey;
     const created = await propertyService.createPropertyWithResponse(payload, challengeId);
     if (scopeRef.current.userId === userId &&
@@ -165,7 +165,7 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
     return created;
   };
 
-  const updateProperty = async (propertyId: string, payload: UpdatePropertyPayload, challengeId?: string): Promise<Property> => {
+  const updateProperty = async (propertyId: string, payload: UpdatePropertyPayload | UpdatePropertyRequest, challengeId?: string): Promise<Property> => {
     const mutationScope = scopeKey;
     const updated = await propertyService.updateProperty(propertyId, payload, challengeId);
     if (scopeRef.current.userId === userId &&

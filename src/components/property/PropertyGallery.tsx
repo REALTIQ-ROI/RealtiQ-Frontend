@@ -6,12 +6,14 @@ import { hasPropertyMap, propertyGallerySlideCount } from '../../utils/propertyG
 
 interface PropertyGalleryProps {
   property: Property;
+  autoPlay?: boolean;
+  showAllThumbnails?: boolean;
   activeIndex?: number;
   onActiveIndexChange?: (index: number) => void;
   mediaSectionRef?: RefObject<HTMLDivElement | null>;
 }
 
-const PropertyGallery = ({ property, activeIndex, onActiveIndexChange, mediaSectionRef }: PropertyGalleryProps) => {
+const PropertyGallery = ({ property, activeIndex, onActiveIndexChange, mediaSectionRef, autoPlay = true, showAllThumbnails = false }: PropertyGalleryProps) => {
   const media = property.media ?? [];
   const mapAvailable = hasPropertyMap(property);
   const slideCount = propertyGallerySlideCount(property);
@@ -29,10 +31,10 @@ const PropertyGallery = ({ property, activeIndex, onActiveIndexChange, mediaSect
   const next = () => selectSlide(currentIndex + 1);
 
   useEffect(() => {
-    if (slideCount <= 1 || paused || isMap || lightboxOpen) return;
+    if (!autoPlay || slideCount <= 1 || paused || isMap || lightboxOpen) return;
     const advance = window.setTimeout(() => selectSlide(currentIndex + 1), 3000);
     return () => window.clearTimeout(advance);
-  }, [selectSlide, currentIndex, slideCount, paused, isMap, lightboxOpen]);
+  }, [autoPlay, selectSlide, currentIndex, slideCount, paused, isMap, lightboxOpen]);
 
   useEffect(() => {
     const handleVisibility = () => setPaused(document.visibilityState === 'hidden');
@@ -61,9 +63,9 @@ const PropertyGallery = ({ property, activeIndex, onActiveIndexChange, mediaSect
 
   const renderMedia = (item: Property['media'][number], className: string, controls = false) => item.type === 'video'
     ? <video key={item.url} src={item.url} className={className} controls={controls} autoPlay={!controls} muted playsInline preload="metadata" />
-    : <img src={item.url} alt={property.title} className={className} onError={(event) => { event.currentTarget.style.display = 'none'; }} />;
+    : <img key={item.url} src={item.url} alt={item.altText || item.caption || property.title} className={className} onError={(event) => { event.currentTarget.style.display = 'none'; }} />;
   const renderMap = () => <div data-gallery-map className="isolate h-full overflow-hidden rounded-xl"><LocationMap title={property.title} coordinates={property.coordinates!} /></div>;
-  const thumbnailClass = (selected: boolean) => `relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition-all ${selected ? 'scale-105 border-primary ring-2 ring-primary/20' : 'border-transparent opacity-60 hover:opacity-90'}`;
+  const thumbnailClass = (selected: boolean) => `relative overflow-hidden rounded-lg border-2 transition-all ${showAllThumbnails ? 'aspect-[4/3] w-full' : 'h-16 w-16 shrink-0'} ${selected ? 'border-primary ring-2 ring-primary/20' : 'border-transparent opacity-60 hover:opacity-90'}`;
 
   return (
     <div
@@ -102,14 +104,14 @@ const PropertyGallery = ({ property, activeIndex, onActiveIndexChange, mediaSect
         <span className="pointer-events-none absolute bottom-4 left-4 z-20 rounded-full bg-black/65 px-3 py-1.5 text-xs font-bold text-white">{currentIndex + 1} / {slideCount}{isMap ? ' \u00b7 Map' : ''}</span>
         {slideCount > 1 ? <button type="button" aria-label="Next property media" onClick={next} className="absolute right-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white shadow backdrop-blur-sm"><span aria-hidden="true" className="material-symbols-outlined">chevron_right</span></button> : null}
       </div>
-      <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none" role="tablist" aria-label="Property media thumbnails">
+      <div className={showAllThumbnails ? 'grid grid-cols-3 gap-3 sm:grid-cols-4 xl:grid-cols-5' : 'flex gap-2 overflow-x-auto pb-1 scrollbar-none'} role={showAllThumbnails ? 'group' : 'tablist'} aria-label="Property media thumbnails">
         {media.map((item, index) => (
-          <button key={item.public_id || item.url} type="button" role="tab" aria-label={`View property ${item.type} ${index + 1}`} aria-selected={index === currentIndex} onClick={() => selectSlide(index)} className={thumbnailClass(index === currentIndex)}>
-            {item.type === 'video' ? <div className="flex h-full w-full items-center justify-center bg-surface-container-low"><span aria-hidden="true" className="material-symbols-outlined text-lg text-secondary">play_circle</span></div> : <img src={item.url} alt={`Thumbnail ${index + 1}`} className="h-full w-full object-cover" />}
+          <button key={item.public_id || item.url} type="button" role={showAllThumbnails ? undefined : 'tab'} aria-label={`View property ${item.type} ${index + 1}`} aria-selected={showAllThumbnails ? undefined : index === currentIndex} aria-pressed={showAllThumbnails ? index === currentIndex : undefined} onClick={() => selectSlide(index)} className={thumbnailClass(index === currentIndex)}>
+            {item.type === 'video' ? <div className="flex h-full w-full items-center justify-center bg-surface-container-low"><span aria-hidden="true" className="material-symbols-outlined text-lg text-secondary">play_circle</span></div> : <img src={item.url} alt={item.altText || item.caption || `Thumbnail ${index + 1}`} loading="lazy" className="h-full w-full object-cover" />}
           </button>
         ))}
         {mapAvailable ? (
-          <button type="button" role="tab" aria-label="View property map" aria-selected={isMap} onClick={() => selectSlide(media.length)} className={thumbnailClass(isMap)}>
+          <button type="button" role={showAllThumbnails ? undefined : 'tab'} aria-label="View property map" aria-selected={showAllThumbnails ? undefined : isMap} aria-pressed={showAllThumbnails ? isMap : undefined} onClick={() => selectSlide(media.length)} className={thumbnailClass(isMap)}>
             <span className="flex h-full w-full flex-col items-center justify-center gap-1 bg-surface-container-low text-primary"><span aria-hidden="true" className="material-symbols-outlined text-xl">map</span><span className="text-xs font-bold">Map</span></span>
           </button>
         ) : null}

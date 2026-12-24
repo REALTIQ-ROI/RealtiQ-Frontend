@@ -1,4 +1,6 @@
 import type { MediaItem, ProjectMedia } from '../types';
+import type { ListingMediaReference } from '../services/propertyService';
+import { listingMediaReferences } from './listingMedia';
 
 export const MAX_PUBLIC_MEDIA_FILES_PER_UPLOAD = 10;
 
@@ -17,13 +19,14 @@ export const moveMediaItem = <T,>(items: readonly T[], index: number, direction:
 
 /** Preserve only the media association keys allowed by the project API. */
 export const projectMediaToItems = (media?: ProjectMedia[]): MediaItem[] => {
-  const items = (media ?? []).map((item) => ({
+  const items = (media ?? []).filter(item => !item.protectedMediaItem).map((item) => ({
     url: item.url,
     public_id: item.public_id ?? item.publicId ?? item.url,
     type: item.type,
+    ...(item.canonicalField ? { canonicalField: item.canonicalField } : {}),
     ...(item.assetId !== undefined ? { assetId: item.assetId } : {}),
     ...(item.versionId !== undefined ? { versionId: item.versionId } : {}),
-    ...(item.uploadSection !== undefined ? { uploadSection: item.uploadSection } : {}),
+    ...(typeof item.uploadSection === 'string' ? { uploadSection: item.uploadSection } : {}),
     ...(item.caption !== undefined ? { caption: item.caption } : {}),
     ...(item.altText !== undefined ? { altText: item.altText } : {}),
     ...(item.source !== undefined ? { source: item.source } : {}),
@@ -47,7 +50,7 @@ export const mediaItemsToProjectMedia = (media: MediaItem[]): ProjectMedia[] => 
     type: item.type === 'video' ? 'video' : 'image',
     ...(item.assetId !== undefined ? { assetId: item.assetId } : {}),
     ...(item.versionId !== undefined ? { versionId: item.versionId } : {}),
-    ...(item.uploadSection !== undefined ? { uploadSection: item.uploadSection } : {}),
+    ...(typeof item.uploadSection === 'string' ? { uploadSection: item.uploadSection } : {}),
     ...(item.caption !== undefined ? { caption: item.caption } : {}),
     ...(item.altText !== undefined ? { altText: item.altText } : {}),
     ...(item.source !== undefined ? { source: item.source } : {}),
@@ -57,3 +60,21 @@ export const mediaItemsToProjectMedia = (media: MediaItem[]): ProjectMedia[] => 
     isCover: index === coverIndex,
   }));
 };
+
+/** Resolve the edit form's media into references before binding or sending a request. */
+export function projectMediaWriteReferences(media: Array<ProjectMedia | ListingMediaReference>): ListingMediaReference[] {
+  const items: MediaItem[] = media.map(item => 'url' in item
+    ? projectMediaToItems([item])[0]
+    : { url: '', public_id: '', type: 'image', ...item });
+  const cover = media.findIndex(item => item.isCover);
+  const refs = listingMediaReferences(items.map((item, index) => ({ ...item, isCover: index === (cover < 0 ? 0 : cover) })));
+  return refs.map((ref, index) => {
+    const item = media[index];
+    return { ...ref,
+      ...(item.source !== undefined ? { source: item.source } : {}),
+      ...(item.attribution !== undefined ? { attribution: item.attribution } : {}),
+      ...(item.capturedAt !== undefined ? { capturedAt: item.capturedAt } : {}),
+      ...(item.milestone !== undefined ? { milestone: item.milestone } : {}),
+    };
+  });
+}

@@ -8,6 +8,7 @@ import PropertyMap from './PropertyMap';
 import { useCanonicalFieldDictionary } from '../../../hooks/useCanonicalFieldDictionary';
 import { effectiveCanonicalValue, fieldVocabularyOptions } from '../../../utils/propertyVocabulary';
 import FxPriceDisplay from '../FxPriceDisplay';
+import './portfolio-map-list.css';
 
 interface Props {
   properties: Property[];
@@ -15,6 +16,7 @@ interface Props {
   actions?: (property: Property) => ReactNode;
   children: ReactNode | ((properties: Property[]) => ReactNode);
   mapClassName?: string;
+  portfolioLayout?: boolean;
 }
 
 const matchesSearch = (property: Property, query: string) =>
@@ -25,9 +27,11 @@ const matchesAvailability = (property: Property, selected: string, options: Retu
   const current = [property.status, effectiveCanonicalValue(property, 'availability')].filter((value): value is string => typeof value === 'string');
   return current.some((value) => normalizedAvailability(value) === normalizedAvailability(selected) || normalizedAvailability(value) === normalizedAvailability(selectedLabel));
 };
-const MapListLayout = ({ properties, detailsPath, actions, children, mapClassName = '' }: Props) => {
+const MapListLayout = ({ properties, detailsPath, actions, children, mapClassName = '', portfolioLayout = false }: Props) => {
   const { dictionary } = useCanonicalFieldDictionary();
   const [mobileView, setMobileView] = useState<MapListView>('list');
+  const [desktopPortfolio, setDesktopPortfolio] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches);
   const [fullscreen, setFullscreen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -38,6 +42,15 @@ const MapListLayout = ({ properties, detailsPath, actions, children, mapClassNam
   const [fullscreenVisibleProperties, setFullscreenVisibleProperties] = useState<Property[]>(properties);
   const propertyTypeOptions = useMemo(() => fieldVocabularyOptions(dictionary?.fields.find((field) => field.key === 'propertyType'), dictionary), [dictionary]);
   const availabilityOptions = useMemo(() => fieldVocabularyOptions(dictionary?.fields.find((field) => field.key === 'availability'), dictionary).filter((option) => normalizedAvailability(option.label) !== 'not released'), [dictionary]);
+
+  useEffect(() => {
+    if (!portfolioLayout) return;
+    const media = window.matchMedia('(min-width: 1024px)');
+    const update = () => setDesktopPortfolio(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [portfolioLayout]);
 
   useEffect(() => {
     setVisibleProperties(properties);
@@ -68,7 +81,16 @@ const MapListLayout = ({ properties, detailsPath, actions, children, mapClassNam
     ),
     [availabilityOptions, debouncedQuery, properties, propertyType, status],
   );
-  const renderedChildren = typeof children === 'function' ? children(visibleProperties) : children;
+  const listProperties = useMemo(() => {
+    if (!portfolioLayout) return visibleProperties;
+    const visible = new Set(visibleProperties);
+    // Keep listings without a usable pin accessible even when the map reports only markers.
+    return properties.filter((property) => visible.has(property) || !(
+      typeof property.coordinates?.lat === 'number' && Number.isFinite(property.coordinates.lat) && Math.abs(property.coordinates.lat) <= 90 &&
+      typeof property.coordinates?.lng === 'number' && Number.isFinite(property.coordinates.lng) && Math.abs(property.coordinates.lng) <= 180
+    ));
+  }, [portfolioLayout, properties, visibleProperties]);
+  const renderedChildren = typeof children === 'function' ? children(listProperties) : children;
 
   useEffect(() => {
     setFullscreenVisibleProperties(fullscreenProperties);
@@ -102,19 +124,19 @@ const MapListLayout = ({ properties, detailsPath, actions, children, mapClassNam
   );
 
   return (
-    <div className="space-y-4">
+    <div className={portfolioLayout ? 'portfolio-map-list space-y-4' : 'space-y-4'}>
       <div className="flex items-center gap-3">
-        <div className="flex-1"><MobileMapListToggle value={mobileView} onChange={setMobileView} /></div>
+        <div className={portfolioLayout ? 'portfolio-view-toggle flex-1' : 'flex-1'}><MobileMapListToggle value={mobileView} onChange={setMobileView} /></div>
         <div className="flex flex-col items-stretch gap-2 sm:w-auto">
           <button type="button" onClick={() => setFullscreen(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-surface-container-low px-4 py-2.5 text-sm font-bold text-primary" aria-label="Open fullscreen property map"><span className="material-symbols-outlined text-lg">fullscreen</span><span className="hidden sm:inline">Fullscreen map</span><span className="sm:hidden">Fullscreen</span></button>
         </div>
       </div>
-      <div className="lg:grid lg:grid-cols-[minmax(360px,1fr)_minmax(0,1.15fr)] lg:gap-6 lg:items-start">
-        <div className={`${mobileView === 'map' ? 'block' : 'hidden'} lg:block lg:sticky lg:top-4`}><PropertyMap properties={properties} detailsPath={detailsPath} actions={actions} className={`lg:h-[calc(100vh-8rem)] ${mapClassName}`} onVisiblePropertiesChange={setVisibleProperties} /></div>
-        <div className={`${mobileView === 'list' ? 'block' : 'hidden'} min-w-0 lg:block`}>
-          {visibleProperties.length !== properties.length ? (
+      <div className={portfolioLayout ? 'portfolio-map-panels' : 'lg:grid lg:grid-cols-[minmax(360px,1fr)_minmax(0,1.15fr)] lg:gap-6 lg:items-start'}>
+        <div className={`${mobileView === 'map' ? 'block' : 'hidden'} ${portfolioLayout ? 'portfolio-map-pane' : 'lg:block lg:sticky lg:top-4'}`}>{(!portfolioLayout || desktopPortfolio || mobileView === 'map') && <PropertyMap properties={properties} detailsPath={detailsPath} actions={actions} portfolioViewport={portfolioLayout} className={`${portfolioLayout ? 'portfolio-map-canvas' : 'lg:h-[calc(100vh-8rem)]'} ${mapClassName}`} onVisiblePropertiesChange={setVisibleProperties} />}</div>
+        <div className={`${mobileView === 'list' ? 'block' : 'hidden'} min-w-0 ${portfolioLayout ? 'portfolio-list-pane' : 'lg:block'}`}>
+          {listProperties.length !== properties.length ? (
             <p className="mb-3 rounded-lg bg-surface-container-low px-4 py-3 text-xs font-semibold text-secondary">
-              Showing {visibleProperties.length} {visibleProperties.length === 1 ? 'property' : 'properties'} visible in the current map view.
+              Showing {listProperties.length} {listProperties.length === 1 ? 'property' : 'properties'} {portfolioLayout ? 'for this map view, including any listings without a pin.' : 'visible in the current map view.'}
             </p>
           ) : null}
           {renderedChildren}
@@ -123,7 +145,7 @@ const MapListLayout = ({ properties, detailsPath, actions, children, mapClassNam
 
       {fullscreen ? (
         <ModalPortal><div className="fixed inset-0 z-[2000] bg-surface" role="dialog" aria-modal="true" aria-label="Fullscreen property map">
-          <div className="absolute inset-0 lg:right-[360px]"><PropertyMap properties={fullscreenProperties} detailsPath={detailsPath} actions={actions} className="h-full min-h-0 rounded-none" onVisiblePropertiesChange={setFullscreenVisibleProperties} /></div>
+          <div className="absolute inset-0 lg:right-[360px]"><PropertyMap properties={fullscreenProperties} detailsPath={detailsPath} actions={actions} portfolioViewport={portfolioLayout} className="h-full min-h-0 rounded-none" onVisiblePropertiesChange={setFullscreenVisibleProperties} /></div>
           <button type="button" onClick={() => setFullscreen(false)} className="absolute right-3 top-3 z-[2100] flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-bold text-primary shadow-lg lg:right-[372px]" aria-label="Exit fullscreen map"><span className="material-symbols-outlined">close_fullscreen</span><span className="hidden sm:inline">Exit</span></button>
           <aside className="absolute bottom-0 right-0 top-0 hidden w-[360px] flex-col border-l border-outline-variant/20 bg-surface-container-low lg:flex">
             <div className="border-b border-outline-variant/20 bg-white p-4"><h2 className="font-bold text-on-surface">Visible properties ({fullscreenVisibleProperties.length})</h2><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search properties..." className="mt-3 w-full rounded-lg bg-surface-container-low px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/20" autoFocus />{fullscreenFilters}</div>

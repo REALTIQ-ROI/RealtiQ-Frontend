@@ -17,6 +17,8 @@ import { useBuyerCatalogueSearchParams } from '../../hooks/useBuyerCatalogueSear
 import FxDisplayControl from '../../components/property/FxDisplayControl';
 import { useFxDisplay } from '../../contexts/FxDisplayContext';
 import { formatPriceRangeForDisplay } from '../../utils/fxDisplay';
+import { portfolioMapBounds } from '../../utils/portfolioMapBounds';
+import { clusterMapPoints } from '../../utils/clusterMapPoints';
 
 const emptyProjects: ProjectMapItem[] = [];
 const normalizeViewport = (viewport: { north: number; south: number; east: number; west: number; zoom: number }) => ({
@@ -50,6 +52,10 @@ const ProjectsMap = ({ embedded = false }: { embedded?: boolean }) => {
   const [mapRetryVersion, setMapRetryVersion] = useState(0);
   const [mapResult, setMapResult] = useState<{ profileId: string | null; requestKey: string; projects: ProjectMapItem[]; total: number; error: string; truncated: boolean; limit: number; facets: Record<string, unknown>; diagnostics: unknown }>({ profileId: null, requestKey: '', projects: emptyProjects, total: 0, error: '', truncated: false, limit: 0, facets: {}, diagnostics: null });
   const [selectedProject, setSelectedProject] = useState<{ requestKey: string; project: ProjectMapItem } | null>(null);
+  const [selectedCluster, setSelectedCluster] = useState<ProjectMapItem[] | null>(null);
+  const [markerZoom, setMarkerZoom] = useState(5.2);
+  const initialFit = useRef(false);
+  const userMoved = useRef(false);
   const [mapTilesError, setMapTilesError] = useState('');
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [searchAsMove, setSearchAsMove] = useState(false);
@@ -74,6 +80,12 @@ const ProjectsMap = ({ embedded = false }: { embedded?: boolean }) => {
   const total = activeMapResult?.total ?? (loading && sameProfileResult ? mapResult.total : 0);
   const error = activeMapResult?.error ?? '';
   const selected = selectedProject?.requestKey === requestKey ? selectedProject.project : null;
+  const projectGroups = useMemo(() => clusterMapPoints(
+    projects.filter((project) => project.coordinates && Number.isFinite(project.coordinates.lat) &&
+      Math.abs(project.coordinates.lat) <= 90 && Number.isFinite(project.coordinates.lng) && Math.abs(project.coordinates.lng) <= 180),
+    (project) => project.coordinates!, markerZoom,
+  ), [projects, markerZoom]);
+  useEffect(() => { setSelectedCluster(null); }, [requestKey]);
   const searchParamsRef = useRef(searchParams);
   const setSearchParamsRef = useRef(setSearchParams);
   const userViewportChangeRef = useRef(false);
@@ -171,7 +183,7 @@ const ProjectsMap = ({ embedded = false }: { embedded?: boolean }) => {
     const googleMap = googleMapRef.current;
     const googleMaps = googleMapsRef.current;
     if (!mapbox && !googleMap) return;
-    const markUserViewportChange = () => { userViewportChangeRef.current = true; };
+    const markUserViewportChange = () => { userViewportChangeRef.current = true; userMoved.current = true; setSelectedCluster(null); };
     const markMapControlClick = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest('.gm-bundled-control, .mapboxgl-ctrl-zoom-in, .mapboxgl-ctrl-zoom-out')) {
         userViewportChangeRef.current = true;
@@ -197,6 +209,7 @@ const ProjectsMap = ({ embedded = false }: { embedded?: boolean }) => {
 
       const zoom = mapbox ? mapbox.getZoom() : googleMap!.getZoom();
       if (typeof zoom !== 'number') return;
+      setMarkerZoom(zoom);
       let north: number; let south: number; let east: number; let west: number;
       if (mapbox) {
         const bounds = mapbox.getBounds();
@@ -268,35 +281,70 @@ const ProjectsMap = ({ embedded = false }: { embedded?: boolean }) => {
   }, [queryKey, requestKey, activeProfile?.id, setSearchParams]);
 
   useEffect(() => {
+    if (initialFit.current || userMoved.current || requestedViewport || !projects.length) return;
+    const mapbox = mapRef.current;
+    const google = googleMapRef.current;
+    const maps = googleMapsRef.current;
+    if (!mapbox && (!google || !maps)) return;
+    const area = portfolioMapBounds(projects.flatMap((project) => {
+      const point = project.coordinates;
+      return point && Number.isFinite(point.lat) && Math.abs(point.lat) <= 90 &&
+        Number.isFinite(point.lng) && Math.abs(point.lng) <= 180 ? [point] : [];
+    }));
+    if (!area) return;
+    initialFit.current = true;
+    if (mapbox) mapbox.fitBounds([[area.west, area.south], [area.east, area.north]], { padding: 40, duration: 0 });
+    else if (google && maps) {
+      const bounds = new maps.LatLngBounds();
+      bounds.extend({ lat: area.south, lng: area.west });
+      bounds.extend({ lat: area.north, lng: area.east });
+      google.fitBounds(bounds, 40);
+    }
+  }, [projects, requestedViewport, mapInstanceVersion]);
+
+  useEffect(() => {
     const map = mapRef.current;
     if (mapProvider !== 'mapbox' || !map) return;
     markersRef.current.forEach((marker) => marker.remove());
-    const mapped = projects.filter((project) => project.coordinates && Number.isFinite(project.coordinates.lat) && project.coordinates.lat >= -90 && project.coordinates.lat <= 90 && Number.isFinite(project.coordinates.lng) && project.coordinates.lng >= -180 && project.coordinates.lng <= 180);
-    markersRef.current = mapped.map((project) => {
+    markersRef.current = projectGroups.map((group) => {
+      const project = group.items[0];
+      const clustered = group.items.length > 1;
       const element = document.createElement('button');
-      element.type = 'button'; element.className = 'realtiq-map-marker'; element.title = project.name;
-      const label = document.createElement('span'); label.textContent = projectMapPricePresentation(project.minimumPrice, project.maximumPrice, project.currency, project.priceAggregateState).label; element.appendChild(label);
-      element.addEventListener('click', () => setSelectedProject({ requestKey, project }));
-      return new mapboxgl.Marker({ element, anchor: 'bottom' }).setLngLat([project.coordinates!.lng, project.coordinates!.lat]).addTo(map);
+      element.type = 'button'; element.className = clustered ? 'realtiq-map-cluster' : 'realtiq-map-marker';
+      element.title = clustered ? `${group.items.length} projects` : project.name;
+      const label = document.createElement('span');
+      label.textContent = clustered ? String(group.items.length) : projectMapPricePresentation(project.minimumPrice, project.maximumPrice, project.currency, project.priceAggregateState).label;
+      element.appendChild(label);
+      element.addEventListener('click', () => {
+        if (!clustered) setSelectedProject({ requestKey, project });
+        else if (map.getZoom() >= 18 || group.items.every((item) => item.coordinates?.lat === project.coordinates?.lat && item.coordinates?.lng === project.coordinates?.lng)) setSelectedCluster(group.items);
+        else map.easeTo({ center: [group.lng, group.lat], zoom: Math.min(18, map.getZoom() + 2) });
+      });
+      return new mapboxgl.Marker({ element, anchor: clustered ? 'center' : 'bottom' }).setLngLat([group.lng, group.lat]).addTo(map);
     });
-  }, [projects, requestKey, mapInstanceVersion, mapProvider]);
+  }, [projectGroups, requestKey, mapInstanceVersion, mapProvider]);
 
   useEffect(() => {
     const map = googleMapRef.current;
     const maps = googleMapsRef.current;
     if (mapProvider !== 'google_maps' || !map || !maps) return;
     googleMarkersRef.current.forEach(({ marker, listener }) => { listener?.remove(); marker.setMap(null); });
-    const mapped = projects.filter((project) => project.coordinates && Number.isFinite(project.coordinates.lat) && project.coordinates.lat >= -90 && project.coordinates.lat <= 90 && Number.isFinite(project.coordinates.lng) && project.coordinates.lng >= -180 && project.coordinates.lng <= 180);
-    googleMarkersRef.current = mapped.map((project) => {
+    googleMarkersRef.current = projectGroups.map((group) => {
+      const project = group.items[0];
+      const clustered = group.items.length > 1;
       const marker = new maps.Marker({
-        map, position: { lat: project.coordinates!.lat, lng: project.coordinates!.lng }, title: project.name,
-        label: { text: projectMapPricePresentation(project.minimumPrice, project.maximumPrice, project.currency, project.priceAggregateState).label, color: '#ffffff', fontWeight: '700', fontSize: '11px' },
-        icon: { path: maps.SymbolPath.CIRCLE, scale: 24, fillColor: '#173d32', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2 },
+        map, position: { lat: group.lat, lng: group.lng }, title: clustered ? `${group.items.length} projects` : project.name,
+        label: { text: clustered ? String(group.items.length) : projectMapPricePresentation(project.minimumPrice, project.maximumPrice, project.currency, project.priceAggregateState).label, color: '#ffffff', fontWeight: '700', fontSize: '11px' },
+        icon: { path: maps.SymbolPath.CIRCLE, scale: clustered ? 20 : 24, fillColor: '#173d32', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2 },
       });
-      const listener = marker.addListener('click', () => setSelectedProject({ requestKey, project }));
+      const listener = marker.addListener('click', () => {
+        if (!clustered) setSelectedProject({ requestKey, project });
+        else if ((map.getZoom() ?? 0) >= 18 || group.items.every((item) => item.coordinates?.lat === project.coordinates?.lat && item.coordinates?.lng === project.coordinates?.lng)) setSelectedCluster(group.items);
+        else { map.panTo({ lat: group.lat, lng: group.lng }); map.setZoom(Math.min(18, (map.getZoom() ?? 5) + 2)); }
+      });
       return { marker, listener };
     });
-  }, [projects, requestKey, mapInstanceVersion, mapProvider]);
+  }, [projectGroups, requestKey, mapInstanceVersion, mapProvider]);
 
   const discoveryFrom = (location.state as { discoveryFrom?: string } | null)?.discoveryFrom ?? `/projects${location.search}`;
   const selectedPrice = selected
@@ -328,7 +376,13 @@ const ProjectsMap = ({ embedded = false }: { embedded?: boolean }) => {
             {activeMapResult.truncated ? <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">The map is showing up to {activeMapResult.limit} projects at a time. Zoom in or narrow the area to see more.</p> : null}
             <CatalogueResultInsights diagnostics={activeMapResult.diagnostics} onApplySuggestion={(patch) => { const next = writeCatalogueQuery(patch, { base: searchParams, resetPage: true }); searchParamsRef.current = next; setSearchParams(next); }} />
           </div> : null}
-          {selected ? (
+          {selectedCluster ? (
+            <div className="absolute bottom-5 left-5 z-[1000] max-h-[60%] w-[min(320px,85%)] overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
+              <button type="button" aria-label="Close project group" onClick={() => setSelectedCluster(null)} className="float-right text-secondary"><span className="material-symbols-outlined">close</span></button>
+              <h2 className="mb-3 font-bold">{selectedCluster.length} projects</h2>
+              {selectedCluster.map((project) => <button key={project._id} type="button" className="block w-full border-t border-outline-variant/20 py-3 text-left text-sm font-semibold text-primary" onClick={() => { setSelectedCluster(null); setSelectedProject({ requestKey, project }); }}>{project.name}</button>)}
+            </div>
+          ) : selected ? (
             <div className="absolute bottom-5 left-5 z-[1000] max-w-sm rounded-xl bg-white p-5 shadow-xl">
               <button type="button" onClick={() => setSelectedProject(null)} className="absolute right-3 top-3 text-secondary">
                 <span className="material-symbols-outlined">close</span>

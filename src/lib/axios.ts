@@ -30,6 +30,7 @@ export class ApiRequestError extends Error {
   existingRequestId?: string;
   invalidItems?: unknown;
   invalidFields?: string[];
+  invalidFieldIssues?: Array<{ field: string; code?: string }>;
   unavailableInputs?: string[];
   fieldErrors?: ApiFieldError[];
   passwordChangeRequired?: boolean;
@@ -55,6 +56,7 @@ export class ApiRequestError extends Error {
     existingRequestId?: string;
     invalidItems?: unknown;
     invalidFields?: string[];
+    invalidFieldIssues?: Array<{ field: string; code?: string }>;
     unavailableInputs?: string[];
     fieldErrors?: ApiFieldError[];
     passwordChangeRequired?: boolean;
@@ -95,7 +97,10 @@ const normalizeFieldErrors = (errors: unknown): ApiFieldError[] | undefined => {
     if (!entry) return [];
     const result: ApiFieldError = {};
     if (typeof entry.path === 'string') result.path = entry.path;
+    else if (typeof entry.field === 'string') result.path = entry.field;
     if (typeof entry.msg === 'string') result.msg = entry.msg;
+    else if (typeof entry.message === 'string') result.msg = entry.message;
+    else if (typeof entry.field === 'string') result.msg = 'Please review and correct this field.';
     if ('value' in entry) result.value = entry.value;
     return Object.keys(result).length ? [result] : [];
   });
@@ -129,7 +134,9 @@ const fallbackMessage = (status: number, code?: string, hasFieldErrors = false, 
   if (status === 503) return isReadRequest
     ? 'This information is unavailable right now. Please try again later.'
     : 'We could not confirm whether this action was completed. Check its latest status before trying again.';
-  if (status >= 500) return 'We could not confirm whether this action was completed. Check its latest status before trying again; it may already have gone through.';
+  if (status >= 500) return isReadRequest
+    ? 'This information could not be loaded right now. Please try again shortly.'
+    : 'We could not confirm whether this action was completed. Check its latest status before trying again; it may already have gone through.';
   return 'This action could not be completed.';
 };
 
@@ -210,6 +217,10 @@ export const normalizeApiError = (error: AxiosError<unknown>): Error => {
     existingRequestId: typeof payload?.existingRequestId === 'string' ? payload.existingRequestId : undefined,
     invalidItems: payload?.invalidItems,
     invalidFields: Array.isArray(payload?.invalidFields) ? payload.invalidFields.filter((item): item is string => typeof item === 'string') : undefined,
+    invalidFieldIssues: Array.isArray(payload?.invalidFields) ? payload.invalidFields.flatMap((item: unknown) => {
+      const issue = asObject(item);
+      return typeof issue?.field === 'string' ? [{ field: issue.field, ...(typeof issue.code === 'string' ? { code: issue.code } : {}) }] : [];
+    }) : undefined,
     unavailableInputs: Array.isArray(payload?.unavailableInputs) ? payload.unavailableInputs.filter((item): item is string => typeof item === 'string') : undefined,
     fieldErrors,
     passwordChangeRequired: typeof payload?.passwordChangeRequired === 'boolean' ? payload.passwordChangeRequired : undefined,

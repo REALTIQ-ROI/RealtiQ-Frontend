@@ -1,5 +1,7 @@
 import type { ProjectDetail } from '../types';
 import type { CreateProjectRequest, UpdateProjectRequest } from '../services/projectService';
+import { mediaItemsToProjectMedia, projectMediaToItems } from './projectMedia';
+import type { ProjectMedia } from '../types';
 
 const editableProjectFields = [
   'name', 'projectType', 'description', 'shortDescription', 'address', 'country', 'state', 'city', 'area',
@@ -39,6 +41,9 @@ export const buildProjectEditPatch = (
   const patch: UpdateProjectRequest = { expectedVersion };
   for (const field of editableProjectFields) {
     const value = draft[field];
+    if (field === 'media' && Array.isArray(value) &&
+      JSON.stringify(mediaItemsToProjectMedia(projectMediaToItems(current.media))) ===
+      JSON.stringify(mediaItemsToProjectMedia(projectMediaToItems(value as ProjectMedia[])))) continue;
     if (value === undefined || sameValue(field, current[field], value)) continue;
     (patch as Record<string, unknown>)[field] = value;
   }

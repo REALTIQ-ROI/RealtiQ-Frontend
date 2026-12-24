@@ -240,9 +240,9 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
     handoverBy: current.handoverBy || undefined,
     state: locationSelection.state?.id,
     lga: locationSelection.lga?.id,
-    area: locationSelection.area?.id,
+    area: current.area.trim() || undefined,
     gatedEstate: current.gatedEstate === '' ? undefined : current.gatedEstate === 'true',
-    estateName: locationSelection.estate?.id || undefined,
+    estateName: current.estateName.trim() || undefined,
     reference: current.exactReference.trim() || undefined,
     advertiserType: current.advertiserType || undefined,
     fromAccountsIFollow: current.fromAccountsIFollow || undefined,
@@ -307,11 +307,11 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
       setDynamicError('Choose an advertiser from the available options before applying filters.');
       return;
     }
-    if (Object.entries(locationLabels).some(([level, label]) => Boolean(label?.trim()) && !locationSelection[level as LocationSuggestionLevel])) {
+    if ((['state', 'lga'] as const).some((level) => Boolean(locationLabels[level]?.trim()) && !locationSelection[level])) {
       setDynamicError('Choose each entered location from current suggestions. A typed name is not a valid location ID.');
       return;
     }
-    if (!clearRequested && Object.entries({ state: initialQuery?.get('state'), lga: initialQuery?.get('lga'), area: initialQuery?.get('area') }).some(([level, id]) => Boolean(id) && !locationSelection[level as LocationSuggestionLevel])) {
+    if (!clearRequested && Object.entries({ state: initialQuery?.get('state'), lga: initialQuery?.get('lga') }).some(([level, id]) => Boolean(id) && !locationSelection[level as LocationSuggestionLevel])) {
       setDynamicError('A saved location filter has not been confirmed against the active directory. Select it again before applying filters.');
       return;
     }
@@ -383,7 +383,7 @@ const PropertyFiltersPanel = ({ initialFilters = {}, initialQuery: initialQueryI
       <details className="filter-section" open>
         <summary>Location</summary>
         <div className="grid gap-4">
-          <LocationCascadeFields key={locationVersion} initialIds={{ state: values.state || undefined, lga: values.lga || undefined, area: values.area || undefined, estate: values.estateName || undefined }} includeEstate={values.gatedEstate === 'true' || Boolean(initialQuery?.get('estateName'))} onChange={(selection, labels) => { setLocationSelection(selection); setLocationLabels(labels); setValues((current) => ({ ...current, state: selection.state?.id ?? '', lga: selection.lga?.id ?? '', area: selection.area?.id ?? '', estateName: selection.estate?.id ?? '' })); }} />
+          <LocationCascadeFields key={locationVersion} scope="inventory" initialIds={{ state: values.state || undefined, lga: values.lga || undefined }} initialLabels={{ area: values.area, estate: values.estateName }} includeEstate={values.gatedEstate === 'true' || Boolean(initialQuery?.get('estateName'))} onChange={(selection, labels) => { setLocationSelection(selection); setLocationLabels(labels); setValues((current) => ({ ...current, state: selection.state?.id ?? '', lga: selection.lga?.id ?? '', area: labels.area ?? '', estateName: labels.estate ?? '' })); }} />
           <label className="space-y-1 text-xs font-bold text-secondary">Estate type<select aria-label="Gated estate filter" value={values.gatedEstate} onChange={(event) => { const next = event.target.value; const updated = { ...values, gatedEstate: next, ...(next === 'false' ? { estateName: '' } : {}) }; setValues(updated); if (next === 'false') { setLocationSelection((current) => { const selected = { ...current }; delete selected.estate; return selected; }); setLocationLabels((current) => { const selected = { ...current }; delete selected.estate; return selected; }); } }} className={fieldClass}><option value="">Any estate type</option><option value="true">Gated estate</option><option value="false">Not gated</option></select></label>
           <p className="text-xs text-secondary">Choose from current location suggestions. Changing a broader location clears more specific choices.</p>
         </div>

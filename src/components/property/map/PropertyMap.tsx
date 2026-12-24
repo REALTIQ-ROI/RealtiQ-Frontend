@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import mapboxgl from 'mapbox-gl';
-import { configureMapbox, fitCoordinates, MAPBOX_STYLE, nigeriaCenter } from '../../../lib/mapbox';
+import { configureMapbox, MAPBOX_STYLE, nigeriaCenter } from '../../../lib/mapbox';
 import { propertyPublicReference, propertyRouteReference, type Property } from '../../../types';
 import PropertyMapPreviewCard from './PropertyMapPreviewCard';
 import type { CanonicalMapMarker } from '../../../types/canonicalMap';
@@ -10,6 +10,7 @@ import { useMapConfig } from '../../../contexts/MapConfigContext';
 import Button from '../../ui/Button';
 import { useFxDisplay } from '../../../contexts/FxDisplayContext';
 import { formatCompactCurrencyAmount, getPricePresentation, type FxRateValue } from '../../../utils/fxDisplay';
+import { portfolioMapBounds } from '../../../utils/portfolioMapBounds';
 
 export interface PropertyMapProps {
   properties: Property[];
@@ -25,6 +26,8 @@ export interface PropertyMapProps {
   canonicalMarkers?: CanonicalMapMarker[];
   onSelectCanonicalMarker?: (marker: Extract<CanonicalMapMarker, { kind: 'property' }>) => void | Property | Promise<Property | void>;
   suppressPreview?: boolean;
+  portfolioViewport?: boolean;
+  autoFitEnabled?: boolean;
 }
 
 type Props = PropertyMapProps;
@@ -42,7 +45,7 @@ const priceLabel = (price: number, currency: string | undefined, displayCurrency
   return result.unsupportedCurrency ? result.displayText : formatCompactCurrencyAmount(result.displayAmount, result.displayCurrency);
 };
 
-const MapboxPropertyMap = ({ properties, detailsPath, actions, className = '', onVisiblePropertiesChange, onViewportChange, requestedViewport, onSelectProperty, resolveProperty, onDetailsNavigate, canonicalMarkers, onSelectCanonicalMarker, suppressPreview = false }: Props) => {
+const MapboxPropertyMap = ({ properties, detailsPath, actions, className = '', onVisiblePropertiesChange, onViewportChange, requestedViewport, onSelectProperty, resolveProperty, onDetailsNavigate, canonicalMarkers, onSelectCanonicalMarker, suppressPreview = false, portfolioViewport = false, autoFitEnabled = true }: Props) => {
   const { displayCurrency, officialRate } = useFxDisplay();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -63,6 +66,7 @@ const MapboxPropertyMap = ({ properties, detailsPath, actions, className = '', o
   // The preview is intentionally map-owned: selecting or hovering a card may
   // synchronize the highlighted property, but must not open this map preview.
   const initialFit = useRef(false);
+  const portfolioFitKey = useRef('');
   const missingCount = canonicalMarkers === undefined ? properties.length - mappable.length : 0;
   useEffect(() => { selectCanonicalRef.current = onSelectCanonicalMarker; }, [onSelectCanonicalMarker]);
   useEffect(() => {
@@ -203,8 +207,22 @@ const MapboxPropertyMap = ({ properties, detailsPath, actions, className = '', o
     });
     propertyLookupRef.current = lookup;
     (map.getSource('properties') as mapboxgl.GeoJSONSource).setData({ type: 'FeatureCollection', features });
-    if (mappable.length && !initialFit.current) { initialFit.current = true; fitCoordinates(map, mappable.map((property) => [property.coordinates!.lng, property.coordinates!.lat])); }
-  }, [mapLoaded, mappable, displayCurrency, officialRate?.amount]);
+    if (portfolioViewport) {
+      const points = mappable.map((property) => property.coordinates!);
+      const key = JSON.stringify(points.map(({ lat, lng }) => [lat, lng]).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
+      if (key !== portfolioFitKey.current) {
+        portfolioFitKey.current = key;
+        const bounds = portfolioMapBounds(points);
+        if (bounds) map.fitBounds([[bounds.west, bounds.south], [bounds.east, bounds.north]], { padding: 40, duration: 0 });
+      }
+    } else if (mappable.length && !initialFit.current && autoFitEnabled) {
+      const bounds = portfolioMapBounds(mappable.map((property) => property.coordinates!));
+      if (bounds) {
+        initialFit.current = true;
+        map.fitBounds([[bounds.west, bounds.south], [bounds.east, bounds.north]], { padding: 40, duration: 0 });
+      }
+    }
+  }, [mapLoaded, mappable, displayCurrency, officialRate?.amount, portfolioViewport, autoFitEnabled]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -217,7 +235,15 @@ const MapboxPropertyMap = ({ properties, detailsPath, actions, className = '', o
     });
     canonicalLookupRef.current = lookup;
     (map.getSource('canonical-markers') as mapboxgl.GeoJSONSource).setData({ type: 'FeatureCollection', features });
-  }, [mapLoaded, canonicalMarkers]);
+    if (canonicalMarkers?.length && !initialFit.current && autoFitEnabled) {
+      const bounds = portfolioMapBounds(canonicalMarkers.filter((marker) =>
+        Number.isFinite(marker.lat) && Math.abs(marker.lat) <= 90 && Number.isFinite(marker.lng) && Math.abs(marker.lng) <= 180));
+      if (bounds) {
+        initialFit.current = true;
+        map.fitBounds([[bounds.west, bounds.south], [bounds.east, bounds.north]], { padding: 40, duration: 0 });
+      }
+    }
+  }, [mapLoaded, canonicalMarkers, autoFitEnabled]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -287,11 +313,13 @@ const PropertyMap = (props: Props) => {
   const { state, refresh, hasCredential } = useMapConfig();
   const [lastViewport, setLastViewport] = useState<Props['requestedViewport']>(props.requestedViewport ?? null);
   const [selectedPreview, setSelectedPreview] = useState<Property | null>(null);
+  const userMoved = useRef(false);
   useEffect(() => {
     if (props.requestedViewport) setLastViewport(props.requestedViewport);
   }, [props.requestedViewport]);
 
   const handleViewportChange = useCallback((bounds: NonNullable<Props['requestedViewport']>, userInitiated?: boolean) => {
+    if (userInitiated) userMoved.current = true;
     setLastViewport(bounds);
     props.onViewportChange?.(bounds, userInitiated);
   }, [props.onViewportChange]);
@@ -321,6 +349,7 @@ const PropertyMap = (props: Props) => {
 
   const mapProps: Props = {
     ...props,
+    autoFitEnabled: !props.requestedViewport && !userMoved.current,
     requestedViewport: lastViewport,
     onViewportChange: handleViewportChange,
     onSelectProperty: handleSelectProperty,

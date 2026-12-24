@@ -6,8 +6,10 @@ import {
   type LocationCascadeSelection,
   type LocationSuggestion,
   type LocationSuggestionLevel,
+  type LocationSearchScope,
 } from '../../services/locationService';
 import LocationSuggestionInput from './LocationSuggestionInput';
+import NotificationMessage from '../ui/NotificationMessage';
 
 const levels: LocationSuggestionLevel[] = ['state', 'lga', 'area', 'estate'];
 const labels: Record<LocationSuggestionLevel, string> = {
@@ -22,10 +24,11 @@ interface LocationCascadeFieldsProps {
   initialLabels?: Partial<Record<LocationSuggestionLevel, string>>;
   className?: string;
   includeEstate?: boolean;
+  scope?: LocationSearchScope;
   onChange: (selection: LocationCascadeSelection, labels: Partial<Record<LocationSuggestionLevel, string>>) => void;
 }
 
-const LocationCascadeFields = ({ initialIds = {}, initialLabels = {}, className = '', includeEstate = true, onChange }: LocationCascadeFieldsProps) => {
+const LocationCascadeFields = ({ initialIds = {}, initialLabels = {}, className = '', includeEstate = true, scope = 'directory', onChange }: LocationCascadeFieldsProps) => {
   const [selection, setSelection] = useState<LocationCascadeSelection>({});
   const [text, setText] = useState<Partial<Record<LocationSuggestionLevel, string>>>(initialLabels);
   const [status, setStatus] = useState<GazetteerStatus | null>(null);
@@ -48,17 +51,17 @@ const LocationCascadeFields = ({ initialIds = {}, initialLabels = {}, className 
         setResolvingSaved(true);
         const resolved: LocationCascadeSelection = {};
         let stale = false;
-        for (const level of levels) {
+        for (const level of ['state', 'lga'] as const) {
           const id = initialIds[level];
           if (!id) {
-            if (initialLabels[level]) stale = true;
+            if ((level === 'state' || level === 'lga') && initialLabels[level]) stale = true;
             continue;
           }
           const parentLevel = levels[levels.indexOf(level) - 1];
           const parent = parentLevel ? resolved[parentLevel] : undefined;
           if (level !== 'state' && !parent) { stale = true; continue; }
           try {
-            const result = await locationService.resolve(id, controller.signal);
+            const result = await locationService.resolve(id, controller.signal, scope);
             if (result.location.level !== level || (level !== 'state' && result.location.parentId !== parent?.id)) { stale = true; continue; }
             resolved[level] = result.location;
           } catch {
@@ -114,19 +117,31 @@ const LocationCascadeFields = ({ initialIds = {}, initialLabels = {}, className 
   return <fieldset className={className}>
     <legend className="mb-2 text-xs font-bold uppercase tracking-widest text-secondary">Location directory</legend>
     {loadingStatus ? <p role="status" className="mb-2 text-xs text-secondary">Checking the current location directory…</p> : null}
-    {status && status.state !== 'configured' ? <p role="status" className="mb-2 rounded bg-amber-50 p-2 text-xs text-amber-900">Location choices are temporarily unavailable. Your saved details are kept. Please try again later.</p> : null}
+    <NotificationMessage kind="warning" message={status && status.state !== 'configured' ? 'Location choices are temporarily unavailable. Your saved details are kept. Please try again later.' : null} />
     <div className="grid gap-3 sm:grid-cols-2">
       {levels.map((level, index) => {
         const parentLevel = levels[index - 1];
         const parentId = parentLevel ? selection[parentLevel]?.id : undefined;
-        const visible = level !== 'estate' || (includeEstate && (Boolean(selection.area) || Boolean(initialIds.estate || initialLabels.estate)));
+        const visible = level !== 'estate' || (includeEstate && (Boolean(text.area?.trim()) || Boolean(initialIds.estate || initialLabels.estate)));
         if (!visible) return null;
+        if (level === 'area' || level === 'estate') {
+          const canEnter = level === 'area' ? Boolean(selection.lga) : Boolean(text.area?.trim());
+          return <label key={level} className="space-y-1 text-xs font-bold text-secondary">
+            <span>{level === 'estate' ? 'Estate name' : 'Area'}</span>
+            <input type="text" value={text[level] ?? ''} maxLength={120} disabled={!canEnter}
+              placeholder={level === 'area' ? 'Enter the area name' : 'Enter the estate name'}
+              onChange={(event) => changeText(level, event.target.value)}
+              className="w-full rounded-lg bg-surface-container-low px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60" />
+          </label>;
+        }
         return <div key={level}>
+          <span className="mb-1 block text-xs font-bold text-secondary">{labels[level]}</span>
           <LocationSuggestionInput
             label={labels[level]}
             level={level}
             value={text[level] ?? ''}
             parentId={parentId}
+            scope={scope}
             enabled={enabled && (level === 'state' || Boolean(parentId))}
             onChange={(value) => changeText(level, value)}
             onSelect={(suggestion) => choose(level, suggestion)}
@@ -136,8 +151,8 @@ const LocationCascadeFields = ({ initialIds = {}, initialLabels = {}, className 
       })}
     </div>
     {resolvingSaved ? <p role="status" className="mt-2 text-xs text-secondary">Rechecking saved locations against the active directory…</p> : null}
-    {error ? <p role="alert" className="mt-2 text-xs text-amber-800">{error}</p> : null}
-    <p className="mt-2 text-[11px] text-secondary">Choose each location from current suggestions. Changing a parent clears its child selections.</p>
+    <NotificationMessage message={error} />
+    <p className="mt-2 text-[11px] text-secondary">Choose a state and local government area from the directory, then enter the area name. Changing a parent clears its child details.</p>
   </fieldset>;
 };
 

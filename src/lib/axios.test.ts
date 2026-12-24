@@ -17,6 +17,15 @@ const responseError = (
   } as AxiosError<unknown>;
 };
 
+it('preserves structured listing media issues from the API', () => {
+  const error = normalizeApiError(responseError(422, {
+    code: 'CONTENT_MEDIA_INVALID',
+    invalidFields: [{ field: 'media[0].type', code: 'MEDIA_REFERENCE_TYPE_INVALID' }],
+  }));
+  expect(error).toBeInstanceOf(ApiRequestError);
+  expect((error as ApiRequestError).invalidFieldIssues).toEqual([{ field: 'media[0].type', code: 'MEDIA_REFERENCE_TYPE_INVALID' }]);
+});
+
 describe('API profile context', () => {
   afterEach(() => localStorage.clear());
 

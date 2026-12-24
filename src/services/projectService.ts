@@ -181,7 +181,7 @@ export interface CreateProjectRequest {
   amenities?: string[];
   features?: string[];
   nearbyLandmarks?: Array<{ name: string; distance?: string; type?: string }>;
-  media?: ProjectMedia[];
+  media?: Array<ProjectMedia | import('./propertyService').ListingMediaReference>;
   completionDate?: string;
   launchDate?: string;
   status?: ProjectStatus;

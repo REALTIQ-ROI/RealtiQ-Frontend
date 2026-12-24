@@ -1,0 +1,22 @@
+{
+  "mode": "Built-in image generation",
+  "style": "Photorealistic wide landscape architectural photography, warm ivory finishes, timber accents, charcoal window frames and natural daylight. No people, text, logos or watermarks.",
+  "images": [
+    {
+      "file": "01-exterior.png",
+      "prompt": "Exterior of a fictional contemporary detached two-storey four-bedroom house in Abuja, Nigeria, with warm ivory rendered walls, charcoal flat roof accents, dark bronze windows, timber entrance cladding, paved driveway, landscaped lawn, tropical plants and perimeter wall."
+    },
+    {
+      "file": "02-living-room.png",
+      "prompt": "Living room of a fictional contemporary two-storey detached family home in Abuja, with warm ivory walls, large charcoal-framed windows, pale tiled floors, cream sofas and natural daylight."
+    },
+    {
+      "file": "03-kitchen.png",
+      "prompt": "Modern fitted kitchen in a fictional upscale detached family home in Abuja, with ivory cabinetry, walnut accents, pale stone counters and central island, and a charcoal-framed window overlooking tropical greenery."
+    },
+    {
+      "file": "04-bedroom.png",
+      "prompt": "Spacious main bedroom of a fictional contemporary detached home in Abuja, with warm ivory walls, pale tiled floor, walnut headboard, cream bedding and large charcoal-framed windows overlooking tropical greenery."
+    }
+  ]
+}

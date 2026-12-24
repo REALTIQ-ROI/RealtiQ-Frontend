@@ -2,18 +2,21 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { titleDocumentService } from '../../services/titleDocumentService';
-import type { CanonicalFieldDictionary } from '../../services/canonicalFieldService';
 import type { ManagedTitleDocument } from '../../types';
-import { createCanonicalFieldDictionaryFixture } from '../../test/canonicalFieldDictionaryFixture';
 import TitleDocumentManagement from './TitleDocumentManagement';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const mocks = vi.hoisted(() => ({ stepUp: { begin: vi.fn(), complete: vi.fn(), cancel: vi.fn(), challenge: null, busy: false, error: null } }));
 vi.mock('../../hooks/useBoundStepUp', () => ({ useBoundStepUp: () => mocks.stepUp }));
-const dictionaryMocks = vi.hoisted(() => ({ dictionary: null as CanonicalFieldDictionary | null }));
-vi.mock('../../hooks/useCanonicalFieldDictionary', () => ({
-  useCanonicalFieldDictionary: () => ({ dictionary: dictionaryMocks.dictionary, loading: false, error: null, refresh: vi.fn() }),
+vi.mock('../../hooks/useTitleUploadContract', () => ({
+  titleUploadBlocker: () => 'Unavailable',
+  useTitleUploadContract: () => ({ profileId: 'profile-1', loading: false, refresh: vi.fn(),
+    contract: { stagedUpload: { available: true, authenticatorEnabled: true,
+      documentTypes: [{ key: 'registered_survey', label: 'Registered Survey Plan' }],
+      file: { maxBytes: 52428800, allowedMimeTypes: ['application/pdf'] }, accessPolicy: { allowedModes: ['private'] } } } }),
 }));
+vi.mock('./TitleDocumentStaging', () => ({ TitleDocumentStaging: () => null }));
+
 vi.mock('../../utils/titleUploadStepUp', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../utils/titleUploadStepUp')>();
   return { ...actual, digestTitleUpload: vi.fn().mockResolvedValue('a'.repeat(64)) };
@@ -48,13 +51,25 @@ const rejected: ManagedTitleDocument = {
 describe('TitleDocumentManagement', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    dictionaryMocks.dictionary = createCanonicalFieldDictionaryFixture();
     mocks.stepUp.begin.mockReset().mockResolvedValue(true);
     vi.mocked(titleDocumentService.listManaged).mockResolvedValue([rejected]);
     vi.mocked(titleDocumentService.listAccessRequests).mockResolvedValue({
       requests: [],
       pagination: { page: 1, limit: 50, total: 0, pages: 0 },
     });
+  });
+
+  it('shows decisions for a requested document and binds approval with downloads disabled', async () => {
+    vi.mocked(titleDocumentService.listAccessRequests).mockResolvedValue({ requests: [{
+      id: 'request1', documentId: 'doc1', state: 'requested', version: 0, downloadsAllowed: false,
+      requestedAt: '2026-07-23T10:00:00.000Z', requesterEmail: 'visitor@example.com',
+    }], pagination: { page: 1, limit: 50, total: 1, pages: 1 } });
+    render(<MemoryRouter><TitleDocumentManagement propertyId="prop1" sold={false} /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(mocks.stepUp.begin).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'POST', path: '/api/documents/doc1/grant',
+      body: { requestId: 'request1', decision: 'approve', expectedVersion: 0, downloadsAllowed: false },
+    }));
   });
 
   it('binds a rejected document resubmission to its file and metadata before upload', async () => {
@@ -66,7 +81,8 @@ describe('TitleDocumentManagement', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Submit a new version' }));
     expect(screen.getByRole('button', { name: 'Submit new vault record' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Restricted file'), { target: { files: [new File(['private'], 'title.pdf', { type: 'application/pdf' })] } });
+    expect(screen.getByLabelText(/Restricted file/)).toHaveAttribute('aria-required', 'true');
+    fireEvent.change(screen.getByLabelText(/Restricted file/), { target: { files: [new File(['private'], 'title.pdf', { type: 'application/pdf' })] } });
     fireEvent.submit(screen.getByRole('button', { name: 'Submit new vault record' }).closest('form')!);
     await vi.waitFor(() => expect(mocks.stepUp.begin).toHaveBeenCalledWith(expect.objectContaining({
       method: 'POST',

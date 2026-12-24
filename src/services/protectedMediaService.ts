@@ -98,8 +98,11 @@ export const protectedMediaService = {
     const { data } = await api.get<ProtectedMediaAccessOptions>('/media/access-options', noStore);
     return data;
   },
-  async listItems(resourceKind: ProtectedMediaResourceKind, resourceId: string, params: { unitTypeId?: string; limit?: number; after?: string } = {}): Promise<ProtectedMediaPage<ProtectedMediaItem>> {
-    const { data } = await api.get<{ items: ProtectedMediaItem[]; nextCursor: string | null }>(`/media/resources/${resourceKind}/${encodeURIComponent(resourceId)}/items`, { ...noStore, params });
+  async listItems(resourceKind: ProtectedMediaResourceKind, resourceId: string, params: { unitTypeId?: string; limit?: number; after?: string } = {}, profileId?: string | null): Promise<ProtectedMediaPage<ProtectedMediaItem>> {
+    const config = profileId === undefined ? noStore : profileId
+      ? { headers: { ...noStore.headers, 'X-Profile-ID': profileId } }
+      : { ...noStore, skipAuth: true as const };
+    const { data } = await api.get<{ items: ProtectedMediaItem[]; nextCursor: string | null }>(`/media/resources/${resourceKind}/${encodeURIComponent(resourceId)}/items`, { ...config, params });
     return { items: data.items, nextCursor: data.nextCursor ?? null };
   },
   async uploadItem(resourceKind: ProtectedMediaResourceKind, resourceId: string, body: FormData): Promise<ProtectedMediaItem> {

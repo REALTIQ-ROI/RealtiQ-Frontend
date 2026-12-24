@@ -49,7 +49,7 @@ describe('ProjectForm canonical fields', () => {
   it('hides the configuration-gated mortgage option', () => {
     render(<ProjectForm onSubmit={vi.fn(async () => undefined)} />);
     expect(screen.queryByRole('checkbox', { name: /Mortgage Accepted/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/Mortgage Accepted is unavailable while backend configuration is disabled/)).toBeInTheDocument();
+    expect(screen.getByText(/Mortgage payments are not available yet/)).toBeInTheDocument();
   });
 
   it('updates canonical street address without rewriting a different legacy address', async () => {
@@ -65,7 +65,7 @@ describe('ProjectForm canonical fields', () => {
       },
     } as ProjectDetail;
     render(<ProjectForm initialData={initialData} preserveEmptyValues onSubmit={onSubmit} />);
-    const canonicalAddress = screen.getByLabelText('Canonical street address');
+    const canonicalAddress = screen.getByLabelText('Street address');
     await userEvent.clear(canonicalAddress);
     await userEvent.type(canonicalAddress, 'Updated canonical address');
     await userEvent.click(screen.getByRole('button', { name: 'Save Project' }));

@@ -1,4 +1,5 @@
 import ProfileTrustBadge from '../../../components/trust/ProfileTrustBadge';
+import PropertyDetailsSkeleton from '../../../components/property/PropertyDetailsSkeleton';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -10,7 +11,7 @@ import PropertyMeta from '../../../components/property/PropertyMeta';
 import VirtualTourExperience from '../../../components/virtualTour/VirtualTourExperience';
 import { ownershipService } from '../../../services/ownershipService';
 import { propertyService } from '../../../services/propertyService';
-import { titleDocumentService } from '../../../services/titleDocumentService';
+import { queueTitleViewer } from '../../../utils/titleViewerIntent';
 import {
   propertyRouteReference,
   type ManagedPropertyDetail,
@@ -63,8 +64,7 @@ const Detail = ({
   </div>
 );
 
-const PropertyDetails = () => {
-  const { id } = useParams();
+const PropertyDetailsContent = ({ id }: { id?: string }) => {
   const navigate = useNavigate();
   const [detail, setDetail] = useState<PropertyDetailState>({
     property: null,
@@ -131,10 +131,10 @@ const PropertyDetails = () => {
     }
     setOpeningDocumentId(documentId);
     try {
-      const session = await titleDocumentService.openViewer(documentId);
+      const viewerIntent = queueTitleViewer(documentId);
       navigate('/protected-title-viewer', {
         state: {
-          session,
+          viewerIntent,
           documentId,
           propertyId: propertyReference,
           returnPath: `/dashboard/buyer/property-details/${propertyReference}`,
@@ -158,16 +158,7 @@ const PropertyDetails = () => {
       pageSubtitle='A complete view of your owned property and its protected records.'
     >
       {loading ? (
-        <div className='grid min-h-80 place-items-center rounded-2xl bg-white'>
-          <div className='text-center'>
-            <span className='material-symbols-outlined animate-spin text-4xl text-primary'>
-              progress_activity
-            </span>
-            <p className='mt-3 font-semibold text-slate-500'>
-              Loading complete property details…
-            </p>
-          </div>
-        </div>
+        <PropertyDetailsSkeleton />
       ) : error ? (
         <div
           role='alert'
@@ -649,4 +640,9 @@ const PropertyDetails = () => {
     </BuyerPortalLayout>
   );
 };
+const PropertyDetails = () => {
+  const { id } = useParams();
+  return <PropertyDetailsContent key={id ?? ''} id={id} />;
+};
+
 export default PropertyDetails;

@@ -18,7 +18,7 @@ export interface SubmitTitleVerificationInput {
   propertyId: string;
   documentId: string;
   documentType: TitleDocumentType;
-  feeOrderId: string;
+  feeOrderId?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -59,12 +59,24 @@ export interface ListTitleVerificationsParams {
   status?: TitleVerificationStatus | 'all';
   propertyId?: string;
   limit?: number;
+  page?: number;
+}
+
+export interface TitleVerificationPage {
+  verifications: TitleVerification[];
+  pagination?: { page: number; limit: number; total: number; pages: number };
 }
 
 export interface ReviewTitleVerificationInput {
   decision: 'approve' | 'reject';
   reviewNotes?: string;
   rejectionReason?: string;
+  legalProvenance?: {
+    sourceKey: string;
+    checkedKeys: string[];
+    checkedAt: string;
+    sourceReference: string;
+  };
 }
 
 export interface SubmitTitleVerificationResponse {
@@ -99,15 +111,15 @@ export const titleVerificationService = {
     const { data } = await api.get<{ order: TitleFeeOrder }>(`/title-verifications/fee-orders/${encodeURIComponent(orderId)}`);
     return data.order;
   },
-  async submitTitleVerification(input: SubmitTitleVerificationInput): Promise<SubmitTitleVerificationResponse> {
-    const { data } = await api.post<SubmitTitleVerificationResponse>('/title-verifications', input);
+  async submitTitleVerification(input: SubmitTitleVerificationInput, challengeId: string): Promise<SubmitTitleVerificationResponse> {
+    const { data } = await api.post<SubmitTitleVerificationResponse>('/title-verifications', input, { headers: { 'X-Step-Up-Challenge': challengeId } });
     return data;
   },
 
-  async listTitleVerifications(params?: ListTitleVerificationsParams): Promise<{ verifications: TitleVerification[] }> {
+  async listTitleVerifications(params?: ListTitleVerificationsParams): Promise<TitleVerificationPage> {
     const cleanParams = { ...params };
     if (cleanParams.status === 'all') delete cleanParams.status;
-    const { data } = await api.get<{ verifications: TitleVerification[] }>('/title-verifications', {
+    const { data } = await api.get<TitleVerificationPage>('/title-verifications', {
       params: cleanParams,
     });
     return data;

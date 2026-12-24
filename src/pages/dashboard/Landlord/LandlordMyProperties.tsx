@@ -160,7 +160,7 @@ const LandlordMyProperties = () => {
         </div>
       }
     >
-      <main className="p-8">
+      <main className="min-w-0 p-4 sm:p-6 lg:p-8">
         {archiveStepUp.error && !archiveStepUp.challenge ? <p role="alert" className="mb-5 rounded-lg bg-error-container p-4 text-sm text-on-error-container">{archiveStepUp.error}</p> : null}
         <div className="mb-10">
           <div className="flex items-center gap-2 text-label text-secondary mb-2">
@@ -248,6 +248,7 @@ const LandlordMyProperties = () => {
         </div>
 
         {!listError ? <MapListLayout
+          portfolioLayout
           properties={myProperties}
           detailsPath={(property) => {
             const reference = propertyRouteReference(property);
@@ -342,22 +343,22 @@ const LandlordMyProperties = () => {
               </tbody>
             </table>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 p-6">
+            <div className="owner-property-grid">
               {visibleProperties.length === 0 ? (
-                <div className="md:col-span-2 xl:col-span-3 py-16 text-center text-secondary text-sm">
+                <div className="col-span-full py-16 text-center text-secondary text-sm">
                           {myProperties.length ? 'No properties are visible in the current map view.' : 'No listings on this page match the current filters.'}
                 </div>
               ) : (
                 visibleProperties.map((property) => {
                   const cfg = statusConfig[property.status] ?? statusConfig.available;
                   return (
-                    <div key={propertyRouteReference(property)} className="group bg-surface-container-lowest rounded-xl overflow-hidden">
-                      <div className="h-56 bg-slate-200">
+                    <div key={propertyRouteReference(property)} className="group min-w-0 bg-surface-container-lowest rounded-xl overflow-hidden">
+                      <div className="aspect-[16/10] bg-slate-200">
                         <MediaPreview media={property.media?.[0]} alt={property.title} className="w-full h-full object-cover" />
                       </div>
                       <div className="p-5 space-y-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1 basis-40 break-words">
                             <h3 className="font-bold text-slate-900 group-hover:text-primary transition-colors">{property.title}</h3>
                             <p className="text-sm text-secondary">{property.location}</p>
                             <p className="mt-1 text-xs font-semibold text-secondary">{propertyDisplayReference(property)}</p>
@@ -367,7 +368,7 @@ const LandlordMyProperties = () => {
                           </span>
                         </div>
                         <p className="text-xs font-semibold text-secondary">{approvalLabel(property.approvalStatus)}</p>
-                        <div className="flex items-center justify-between text-sm text-secondary">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-secondary">
                           <span>{property.bedrooms} Beds</span>
                           <span>{property.bathrooms} Baths</span>
                           <span>{askingPriceLabel(property)}</span>

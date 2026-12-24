@@ -1,0 +1,126 @@
+{
+  "listingBasics": {
+    "listingKind": "Single Property",
+    "advertiserDisplay": "type only",
+    "propertyLiveVideo": false,
+    "listingType": "ready",
+    "project": "Standalone property",
+    "title": "Four-Bedroom Detached Duplex in Gwarinpa, Abuja",
+    "category": "houses",
+    "propertyType": "detached_duplex",
+    "askingPrice": 185000000,
+    "priceOnApplication": false,
+    "currency": "ngn",
+    "optionalAlternateAskingPrice": null,
+    "location": "Gwarinpa, Abuja, FCT",
+    "bedrooms": 4,
+    "bathrooms": 5,
+    "internalFloorAreaSquareMetres": 360,
+    "buildStage": "newly_built",
+    "latitude": 9.1045,
+    "longitude": 7.4021,
+    "description": "A newly built four-bedroom detached duplex in a quiet residential part of Gwarinpa, Abuja. The home features a bright double-height living room, a fitted kitchen with a central island, four en-suite bedrooms and a guest bathroom. The compound includes a landscaped lawn, a paved driveway and parking for three cars. A perimeter fence and private gate provide privacy. Available for outright purchase."
+  },
+  "propertyAddress": {
+    "state": "Federal Capital Territory",
+    "localGovernmentArea": "Abuja Municipal Area Council",
+    "area": "Gwarinpa",
+    "otherAmenity": "Landscaped lawn",
+    "gatedEstate": false,
+    "streetAddress": "Cedar Fern Close",
+    "houseNumber": "14",
+    "unitOrFlatNumber": null,
+    "accessRoadConditions": ["tarred"]
+  },
+  "additionalPropertyDetails": {
+    "structuredPropertyFacts": {
+      "areas": {
+        "buildingSquareMetres": 360,
+        "landSquareMetres": 600
+      },
+      "yearBuilt": 2025,
+      "renovationYear": null,
+      "floors": 2,
+      "parkingSpaces": 3,
+      "architecturalStyle": "Contemporary",
+      "neighbourhood": "Gwarinpa",
+      "propertySubtype": "Detached duplex",
+      "condition": "new",
+      "furnishing": "furnished",
+      "roadAccess": "paved",
+      "tenureClassification": "unknown",
+      "geocodePrecision": "neighbourhood",
+      "construction": {
+        "structure": "Reinforced concrete frame",
+        "roof": "Flat concrete roof",
+        "walls": "Rendered blockwork",
+        "foundation": "Reinforced concrete foundation"
+      },
+      "utilities": {
+        "power": true,
+        "water": true
+      }
+    }
+  },
+  "paymentOptions": {
+    "paymentTypes": ["outright"],
+    "publishedPaymentOptions": ["outright_purchase"]
+  },
+  "amenities": [
+    "fitted_kitchen",
+    "private_garden_compound",
+    "balcony_terrace",
+    "dedicated_industrial_borehole",
+    "central_air_conditioning",
+    "fitted_wardrobes"
+  ],
+  "media": [
+    { "file": "01-exterior.png", "use": "Cover photo" },
+    { "file": "02-living-room.png", "use": "Living room" },
+    { "file": "03-kitchen.png", "use": "Kitchen" },
+    { "file": "04-bedroom.png", "use": "Main bedroom" }
+  ],
+  "privateTitleDocuments": [
+    {
+      "file": "05-sample-occupancy.pdf",
+      "documentType": "c_of_o",
+      "title": "Sample occupancy record",
+      "accessPolicy": "private"
+    },
+    {
+      "file": "06-sample-survey.pdf",
+      "documentType": "registered_survey",
+      "title": "Sample survey record",
+      "accessPolicy": "private"
+    }
+  ],
+  "formNotes": {
+    "purpose": "Fictional test listing. All property details and AI-generated images are for demonstration only.",
+    "entryMode": "Enter these values into the form. This file is a field guide and is not a direct API payload.",
+    "dropdowns": "Dropdown values use the exact keys returned by the running field dictionary. See dropdownLabels for the text displayed in the form. Listing kind and advertiser display use literal strings.",
+    "locationDirectory": "Select State, LGA and Area from live suggestions. The form supplies directory IDs. The location directory was configured but returned no state suggestions for Abuja or FCT when checked, so these names remain unverified search terms. The map coordinates are approximate for the neighbourhood.",
+    "conditionalFields": "Standalone ready listing. Project unit, estate address, commercial and off-plan fields do not apply.",
+    "documents": "The supplied PDFs are fictional upload samples with no legal or survey validity. Select the corresponding document type if available in the private staging form.",
+    "publicationAction": "submit_for_review"
+  },
+  "dropdownLabels": {
+    "category": "Houses",
+    "propertyType": "Detached Duplex",
+    "currency": "NGN",
+    "buildStage": "Newly built",
+    "accessRoadConditions": {
+      "tarred": "Tarred"
+    },
+    "publishedPaymentOptions": {
+      "outright_purchase": "Outright Purchase"
+    },
+    "amenities": {
+      "fitted_kitchen": "Fitted Kitchen",
+      "private_garden_compound": "Private Garden / Compound",
+      "balcony_terrace": "Balcony / Terrace",
+      "dedicated_industrial_borehole": "Dedicated / Industrial Borehole",
+      "central_air_conditioning": "Central Air Conditioning",
+      "fitted_wardrobes": "Fitted Wardrobes"
+    }
+  }
+}

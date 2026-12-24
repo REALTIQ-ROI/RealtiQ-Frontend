@@ -79,7 +79,12 @@ export interface MediaItem {
   _id?: string;
   assetId?: string;
   versionId?: string;
-  uploadSection?: string;
+  uploadSection?: string | null;
+  /** Local draft metadata. Never sent in a listing request. */
+  uploadProfileId?: string;
+  /** Server projection of a canonical or protected media field. */
+  canonicalField?: string;
+  protectedMediaItem?: string;
   caption?: string;
   altText?: string;
   source?: string;
@@ -115,6 +120,8 @@ export interface ProjectMedia {
   type: 'image' | 'video';
   assetId?: string;
   versionId?: string;
+  canonicalField?: string;
+  protectedMediaItem?: string;
   uploadSection?: string;
   caption?: string;
   altText?: string;
@@ -1140,6 +1147,9 @@ export interface PublicTitleDocument {
 }
 
 export interface ManagedTitleDocument extends PublicTitleDocument {
+  fileSizeBytes?: number;
+  originalFileName?: string;
+  contentValidation?: { state: string; validatedAt?: string | null };
   version?: number;
   submissionVersion: number;
   previousDocument?: string | null;
@@ -1190,11 +1200,11 @@ export interface ViewerSession {
   sessionToken: string;
   contentUrl: string;
   expiresAt: string;
-  documentVersion?: number;
+  documentVersion?: number | { versionId?: string; submissionVersion?: number; contentHash?: string };
   watermark: {
     heading: string;
     viewer: string;
-    access: string;
+    access?: string;
     property: string;
     timestamp: string;
   };
@@ -1268,6 +1278,8 @@ export interface TitleVerificationPropertyRef {
 
 export interface TitleVerification {
   verificationId: string;
+  documentId?: string;
+  reviewNotes?: string | null;
   propertyId?: string | TitleVerificationPropertyRef;
   property?: string | TitleVerificationPropertyRef;
   owner?: string | User;

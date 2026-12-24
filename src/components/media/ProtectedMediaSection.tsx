@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '../../contexts/AuthContext';
 import StepUpDialog from '../auth/StepUpDialog';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
-import ErrorState from '../ui/ErrorState';
 import LoadingState from '../ui/LoadingState';
 import { useBoundStepUp } from '../../hooks/useBoundStepUp';
 import { useCanonicalFieldDictionary } from '../../hooks/useCanonicalFieldDictionary';
@@ -50,8 +49,21 @@ const isProjectDetail = (value: unknown): value is ProjectDetail => typeof value
 const priceText = (price?: { state: string; amountMinor?: number; currency?: string }) => price?.state === 'configured' && Number.isFinite(price.amountMinor) && price.currency
   ? new Intl.NumberFormat('en-NG', { style: 'currency', currency: price.currency }).format((price.amountMinor ?? 0) / 100)
   : 'Unavailable';
+const inventoryFailure = (raw: unknown): { message: string; retry: boolean } => {
+  if (raw instanceof ApiRequestError) {
+    const reference = raw.requestId ? ` Reference: ${raw.requestId}` : '';
+    if (raw.status === 503 && raw.code === 'FEATURE_POLICY_UNCONFIGURED') return {
+      message: `Protected media access rules are unavailable for this view. If you own this listing, check that the correct workspace is selected.${reference}`, retry: true,
+    };
+    if (raw.status === 401) return { message: 'Sign in again to view protected media.', retry: false };
+    if (raw.status === 403) return { message: `This profile does not have access to this media. Select an authorized workspace.${reference}`, retry: false };
+    if (raw.status === 404) return { message: 'This resource is unavailable or cannot be accessed with the selected profile.', retry: false };
+    if (raw.status === 422) return { message: `The resource or media query is invalid. Check the listing details.${reference}`, retry: false };
+  }
+  return { message: apiErrorMessage(raw, 'Protected media could not be loaded. Please try again.'), retry: true };
+};
 const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = false, property, project, unitType, onPropertyUpdated, onProjectUpdated, onUnitTypeUpdated, unitTypeId }: ProtectedMediaSectionProps) => {
-  const { activeProfile } = useAuth();
+  const { activeProfile, token, isLoading: authLoading } = useAuth();
   const profileId = activeProfile?.id ?? '';
   const isBuyerProfile = activeProfile?.kind === 'buyer';
   const isSellerProfile = ['owner', 'developer', 'agency', 'sellers_agent'].includes(activeProfile?.kind ?? '');
@@ -62,13 +74,20 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
   const actionStepUp = useBoundStepUp<MutationResult>();
   const cancelActionStepUp = actionStepUp.cancel;
   const generation = useRef(0);
+  const identity = useRef({ profileId, token, resourceKind, resourceId, unitTypeId });
+  if (identity.current.profileId !== profileId || identity.current.token !== token ||
+    identity.current.resourceKind !== resourceKind || identity.current.resourceId !== resourceId ||
+    identity.current.unitTypeId !== unitTypeId) {
+    identity.current = { profileId, token, resourceKind, resourceId, unitTypeId };
+    generation.current += 1;
+  }
   const cursorRef = useRef<string | null>(null);
   const viewerRef = useRef<ActiveViewer | null>(null);
   const [items, setItems] = useState<ProtectedMediaItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [options, setOptions] = useState<ProtectedMediaAccessOptions | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string; retry: boolean; append: boolean } | null>(null);
   const [optionsError, setOptionsError] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -118,35 +137,51 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
   }, []);
 
   const load = useCallback(async (append = false) => {
-    if (!resourceId) { setItems([]); setLoading(false); return; }
+    if (authLoading || !resourceId || (sellerMode && (!token || !profileId))) { setItems([]); setLoading(authLoading); return; }
     const requestGeneration = ++generation.current;
-    setLoading(true); setError('');
+    setLoading(true); setError(null);
     const currentCursor = cursorRef.current;
-    const [itemResult, optionResult] = await Promise.allSettled([
-      protectedMediaService.listItems(resourceKind, resourceId, { limit: 25, ...(append && currentCursor ? { after: currentCursor } : {}), ...(unitTypeId ? { unitTypeId } : {}) }),
-      protectedMediaService.getAccessOptions(),
-    ]);
-    if (requestGeneration !== generation.current) return;
-    if (itemResult.status === 'fulfilled') {
-      setItems((current) => append ? [...current, ...itemResult.value.items] : itemResult.value.items);
-      setCursor(itemResult.value.nextCursor);
-      cursorRef.current = itemResult.value.nextCursor;
-    } else { setError(itemResult.reason instanceof Error ? itemResult.reason.message : 'Protected media could not be loaded.'); setItems([]); setCursor(null); }
-    if (optionResult.status === 'fulfilled') { setOptions(optionResult.value); setOptionsError(''); }
-    else { setOptions(null); setOptionsError(apiErrorMessage(optionResult.reason, 'Media access options are unavailable. Try again later.')); }
-    if (canReviewRequests && itemResult.status === 'fulfilled') {
-      const results = await Promise.allSettled(itemResult.value.items.map(async (item) => [item.id, await protectedMediaService.listAccessRequests(item.id, { limit: 25 })] as const));
+    if (append && currentCursor === null) { setLoading(false); return; }
+    try {
+      const page = await protectedMediaService.listItems(resourceKind, resourceId, {
+        limit: 25, ...(append && currentCursor !== null ? { after: currentCursor } : {}), ...(unitTypeId ? { unitTypeId } : {}),
+      }, token && profileId ? profileId : null);
+      if (requestGeneration !== generation.current) return;
+      setItems(current => append ? [...current, ...page.items] : page.items);
+      setCursor(page.nextCursor);
+      cursorRef.current = page.nextCursor;
+      if (canReviewRequests) {
+        const results = await Promise.allSettled(page.items.map(async item => [item.id, await protectedMediaService.listAccessRequests(item.id, { limit: 25 })] as const));
       if (requestGeneration === generation.current) {
-        setRequestsByItem(Object.fromEntries(results.flatMap((result) => result.status === 'fulfilled' ? [[result.value[0], result.value[1].items]] : [])));
-        setRequestCursorsByItem(Object.fromEntries(results.flatMap((result) => result.status === 'fulfilled' ? [[result.value[0], result.value[1].nextCursor]] : [])));
+        const requests = Object.fromEntries(results.flatMap(result => result.status === 'fulfilled' ? [[result.value[0], result.value[1].items]] : []));
+        const cursors = Object.fromEntries(results.flatMap(result => result.status === 'fulfilled' ? [[result.value[0], result.value[1].nextCursor]] : []));
+        setRequestsByItem(current => append ? { ...current, ...requests } : requests);
+        setRequestCursorsByItem(current => append ? { ...current, ...cursors } : cursors);
       }
-    } else { setRequestsByItem({}); setRequestCursorsByItem({}); }
-    setLoading(false);
-  }, [canReviewRequests, resourceId, resourceKind, sellerMode, unitTypeId]);
+      }
+    } catch (raw) {
+      if (requestGeneration !== generation.current) return;
+      setError({ ...inventoryFailure(raw), append });
+      if (!append) { setItems([]); setCursor(null); cursorRef.current = null; }
+    } finally {
+      if (requestGeneration === generation.current) setLoading(false);
+    }
+  }, [authLoading, canReviewRequests, profileId, token, resourceId, resourceKind, sellerMode, unitTypeId]);
 
   useEffect(() => {
+    let current = true;
+    setOptions(null); setOptionsError('');
+    void protectedMediaService.getAccessOptions().then(value => {
+      if (current) setOptions(value);
+    }).catch(raw => {
+      if (current) setOptionsError(apiErrorMessage(raw, 'Media access options are unavailable. Try again later.'));
+    });
+    return () => { current = false; };
+  }, [profileId, token]);
+
+  useLayoutEffect(() => {
     cancelActionStepUp();
-    setItems([]); setCursor(null); cursorRef.current = null; setOptions(null); setRequestsByItem({}); setRequestCursorsByItem({}); setBuyerRequestStates({}); setViewer(null); setOrder(null); setOrderPaymentStatus(''); setOrderAction(null); setOperationKeys({}); orderKeyNameRef.current = ''; setFile(null); setUploadOpen(false); setBusy(false); setError('');
+    setItems([]); setCursor(null); cursorRef.current = null; setRequestsByItem({}); setRequestCursorsByItem({}); setBuyerRequestStates({}); setViewer(null); setOrder(null); setOrderPaymentStatus(''); setOrderAction(null); setOperationKeys({}); orderKeyNameRef.current = ''; setFile(null); setUploadOpen(false); setBusy(false); setError(null);
     viewerRef.current = null;
     void load(false);
     return () => {
@@ -368,7 +403,8 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
       {accessLevel === 'On request' ? <label className="inline-flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={chargeOnRequest} onChange={(event) => setChargeOnRequest(event.target.checked)} /><span>Require payment before approving an access request</span></label> : null}
       <div className="sm:col-span-2"><Button type="button" disabled={busy || !file || !mediaKind || !accessLevel || !itemTitle.trim() || !capturedAt} onClick={() => void beginUpload()}>{busy ? 'Uploading protected media…' : 'Upload protected media'}</Button></div>
     </div> : null}
-    {loading ? <LoadingState label="Loading protected media…" /> : error ? <ErrorState message={error} onRetry={() => void load(false)} /> : items.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">No protected media is available for this resource.</p> : <div className="space-y-3">{items.map((item) => {
+    {error ? <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><p>{error.message}</p>{error.retry ? <Button className="mt-2" type="button" variant="secondary" onClick={() => void load(error.append)}>Retry inventory</Button> : null}</div> : null}
+    {sellerMode && !authLoading && (!token || !profileId) ? <p role="status" className="rounded-lg border p-4 text-sm">Sign in and select the workspace that owns this listing to view its protected media.</p> : loading ? <LoadingState label="Loading protected media…" /> : error && !items.length ? null : items.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-secondary">{cursor !== null ? 'No visible items on this page. Load more to continue.' : 'No protected media is available for this resource.'}</p> : <div className="space-y-3">{items.map((item) => {
       const itemRequests = requestsByItem[item.id] ?? [];
       const requestState = buyerRequestStates[item.id];
       const orderPendingForItem = Boolean(order && order.itemId === item.id && ['pending', 'held'].includes(order.state));
@@ -385,7 +421,7 @@ const ProtectedMediaSection = ({ resourceKind, resourceId, title, sellerMode = f
         {canManageMedia && associationTarget && associateItemId === item.id ? <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]"><label className="text-xs font-semibold">Associate with listing field<select className="mt-1 block w-full rounded border px-3 py-2" value={associateField} onChange={(event) => setAssociateField(event.target.value)}><option value="">Choose a compatible current field</option>{associationFields.map((field) => <option key={field.key} value={field.key}>{pretty(field.key)}</option>)}</select></label><Button type="button" disabled={!associateField || busy || !Number.isInteger(unitType ? project?.version : project?.version ?? property?.version)} onClick={() => void associate()}>Associate</Button></div> : null}
       </article>;
     })}</div>}
-    {cursor ? <Button type="button" variant="secondary" disabled={loading} onClick={() => void load(true)}>Load more</Button> : null}
+    {cursor !== null ? <Button type="button" variant="secondary" disabled={loading} onClick={() => void load(true)}>Load more</Button> : null}
     {options?.prices.buyerPass.state === 'configured' && purchaseUsable('buyerPass') && !sellerMode ? <div className="border-t pt-3"><p className="text-xs text-secondary">Buyer Pass · {priceText(options.prices.buyerPass)}{options.buyerPassDurationHours ? ` · ${options.buyerPassDurationHours} hours` : ''}</p>{isBuyerProfile ? <Button type="button" variant="secondary" disabled={busy || actionStepUp.busy || Boolean(order && ['pending', 'held'].includes(order.state))} onClick={() => void beginOrder(null, 'pass')}>{orderAction === 'pass' && order && ['pending', 'held'].includes(order.state) ? 'Check the current order' : 'Purchase Buyer Pass'}</Button> : <p className="mt-2 text-xs text-secondary">Sign in and select a Buyer profile to purchase a pass.</p>}</div> : options?.readiness?.purchases?.buyerPass?.state === 'unavailable' && !sellerMode ? <p role="status" className="border-t pt-3 text-xs text-secondary">Buyer Pass is unavailable right now. Please try again later.</p> : null}
     {order ? <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm"><p>Purchase status: {purchaseStatusLabel(order.state)}{orderPaymentStatus ? ` · Payment ${purchaseStatusLabel(orderPaymentStatus)}` : ''}. Access is available after your purchase is confirmed.</p><Button className="mt-2" type="button" variant="secondary" disabled={busy} onClick={() => void refreshOrder()}>Check purchase status</Button></div> : null}
     {viewer ? <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/90 p-3 sm:p-8" role="dialog" aria-modal="true" aria-label="Protected media viewer"><div className="flex max-h-full w-full max-w-6xl flex-col rounded-xl bg-white p-3"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">{viewer.item.title}</h3><Button type="button" variant="secondary" onClick={() => void closeViewer()}>Close protected viewer</Button></div><div className="mt-3 min-h-0 flex-1 overflow-auto bg-slate-900 p-2">{viewer.contentType === 'application/pdf' ? <iframe title="Protected media PDF" src={`${viewer.url}#toolbar=0&navpanes=0`} className="h-[78vh] w-full bg-white" /> : viewer.contentType.startsWith('image/') ? <img alt={viewer.item.title} src={viewer.url} className="mx-auto max-h-[78vh] max-w-full object-contain" /> : <video controls className="mx-auto max-h-[78vh] max-w-full" src={viewer.url} />}</div></div></div> : null}

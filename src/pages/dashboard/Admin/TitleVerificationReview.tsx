@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import { toast } from 'sonner';
 import AdminLayout from '../../../components/layout/AdminLayout';
@@ -9,47 +9,75 @@ import Button from '../../../components/ui/Button';
 import LoadingState from '../../../components/ui/LoadingState';
 import RegistryAuditDetails from '../../../components/title/RegistryAuditDetails';
 import TitleVerificationBadge from '../../../components/title/TitleVerificationBadge';
+import TitleLegalProvenanceForm, { parseLegalProvenancePolicy, type LegalProvenance, type LegalProvenancePolicy, type ProvenanceErrors, type ProvenanceField } from '../../../components/title/TitleLegalProvenanceForm';
 import { useAuth } from '../../../contexts/AuthContext';
 import { hasAdminCapability } from '../../../services/adminAccessService';
+import { adminPolicyService } from '../../../services/adminPolicyService';
 import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { useCanonicalFieldDictionary } from '../../../hooks/useCanonicalFieldDictionary';
 import { ApiRequestError } from '../../../lib/axios';
-import { documentService } from '../../../services/documentService';
-import { titleVerificationService } from '../../../services/titleVerificationService';
-import type { TitleDocumentRecord, TitleDocumentType, TitleRiskFlag, TitleVerification, TitleVerificationLog, TitleVerificationStatus } from '../../../types';
+import { propertyService } from '../../../services/propertyService';
+import { queueTitleViewer } from '../../../utils/titleViewerIntent';
+import { titleVerificationService, type ReviewTitleVerificationInput } from '../../../services/titleVerificationService';
+import type { TitleDocumentType, TitleRiskFlag, TitleVerification, TitleVerificationLog, TitleVerificationStatus } from '../../../types';
 import { currentTitleDocumentTypeOptions, documentTypeLabel, externalAnchorLabel, formatDateTime, riskFlagText, shortenHash } from '../../../utils/titleVerification';
 
 const statusOptions: Array<TitleVerificationStatus | 'all'> = ['all', 'pending', 'under_review', 'approved', 'published', 'rejected', 'revoked', 'superseded'];
 type PendingAction = 'approve' | 'reject' | 'revoke' | 'external-anchor' | 'retry-anchor';
 
-const propertyName = (verification: TitleVerification) => {
+const propertyName = (verification: TitleVerification, names: Record<string, string>) => {
   const ref = verification.property ?? verification.propertyId;
-  if (ref && typeof ref !== 'string') return ref.title ?? ref.id ?? ref._id ?? 'Property';
-  return typeof ref === 'string' ? ref : 'Property';
+  if (ref && typeof ref !== 'string') return ref.title || names[ref.id || ref._id || ''] || 'Property';
+  return typeof ref === 'string' ? names[ref] || 'Property details unavailable' : 'Property details unavailable';
 };
 
 const TitleVerificationReview = () => {
   const { token, adminAccess } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedId = searchParams.get('verificationId');
+  const propertyFilter = searchParams.get('propertyId') || undefined;
+  const canReadListings = hasAdminCapability(adminAccess, 'listings.manage');
+  const [propertyNames, setPropertyNames] = useState<Record<string, string>>({});
+  const nameCache = useRef(new Map<string, string | null>());
   const { dictionary } = useCanonicalFieldDictionary();
   const documentTypeOptions = currentTitleDocumentTypeOptions(dictionary);
   const canManageTitleVerification = hasAdminCapability(adminAccess, 'title_verification.manage');
-  const [status, setStatus] = useState<TitleVerificationStatus | 'all'>('pending');
+  const [status, setStatus] = useState<TitleVerificationStatus | 'all'>(requestedId || propertyFilter ? 'all' : 'pending');
   const [documentType, setDocumentType] = useState<TitleDocumentType | 'all'>('all');
   const [riskSeverity, setRiskSeverity] = useState('all');
   const [verifications, setVerifications] = useState<TitleVerification[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(requestedId);
   const [selected, setSelected] = useState<TitleVerification | null>(null);
-  const [selectedDocument, setSelectedDocument] = useState<TitleDocumentRecord | null>(null);
   const [logs, setLogs] = useState<TitleVerificationLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
+  const detailRequest = useRef(0);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [legalPolicy, setLegalPolicy] = useState<LegalProvenancePolicy | null>(null);
+  const [policyState, setPolicyState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [policyRefresh, setPolicyRefresh] = useState(0);
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  const [provenanceErrors, setProvenanceErrors] = useState<ProvenanceErrors>({});
+  useEffect(() => {
+    let current = true;
+    setLegalPolicy(null); setApprovalOpen(false); setProvenanceErrors({});
+    if (!canManageTitleVerification || !token || !adminAccess?.profileId) { setPolicyState('unavailable'); return; }
+    setPolicyState('loading');
+    void adminPolicyService.getPolicy('title_verification_disclosure').then(({ policy }) => {
+      if (!current) return;
+      const parsed = policy.key === 'title_verification_disclosure' ? parseLegalProvenancePolicy(policy) : null;
+      setLegalPolicy(parsed); setPolicyState(parsed ? 'ready' : 'unavailable');
+    }).catch(() => { if (current) setPolicyState('unavailable'); });
+    return () => { current = false; };
+  }, [canManageTitleVerification, token, adminAccess?.profileId, policyRefresh]);
+  useEffect(() => { setApprovalOpen(false); setProvenanceErrors({}); }, [selectedId]);
   const stepUp = useBoundStepUp<string>();
 
   const loadList = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await titleVerificationService.listTitleVerifications({ status, limit: 100 });
+      const response = await titleVerificationService.listTitleVerifications({ status, propertyId: propertyFilter, limit: 100 });
       setVerifications(response.verifications);
       setSelectedId((current) => current ?? response.verifications[0]?.verificationId ?? null);
     } catch (raw) {
@@ -59,23 +87,21 @@ const TitleVerificationReview = () => {
     } finally {
       setLoading(false);
     }
-  }, [status]);
+  }, [status, propertyFilter]);
 
   const loadDetail = async (id: string) => {
+    const request = ++detailRequest.current;
     setDetailLoading(true);
-    setSelectedDocument(null);
+    setSelected(null);
     try {
       const response = await titleVerificationService.getTitleVerification(id);
+      if (request !== detailRequest.current) return;
       setSelected(response.verification);
       setLogs(response.logs ?? []);
-      if (response.verification.document) {
-        const documentResponse = await documentService.getDocument(String(response.verification.document));
-        setSelectedDocument(documentResponse.document);
-      }
     } catch (raw) {
-      toast.error(raw instanceof Error ? raw.message : 'Unable to load title verification.');
+      if (request === detailRequest.current) toast.error(raw instanceof Error ? raw.message : 'Unable to load title verification.');
     } finally {
-      setDetailLoading(false);
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   };
 
@@ -84,8 +110,52 @@ const TitleVerificationReview = () => {
   }, [loadList]);
 
   useEffect(() => {
+    if (requestedId) setSelectedId(requestedId);
+  }, [requestedId]);
+
+  useEffect(() => {
+    let current = true;
+    nameCache.current.clear();
+    setPropertyNames({});
+    if (canReadListings) void propertyService.listPendingApprovalProperties().then(response => {
+      if (!current) return;
+      const names = Object.fromEntries((response.properties ?? []).filter(p => p.title).map(p => [p._id, p.title]));
+      Object.entries(names).forEach(([id, name]) => nameCache.current.set(id, name));
+      setPropertyNames(previous => ({ ...previous, ...names }));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [canReadListings, adminAccess?.profileId]);
+
+  useEffect(() => {
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId]);
+
+  useEffect(() => {
+    let current = true;
+    const ids = [...new Set([...verifications, ...(selected ? [selected] : [])].flatMap(item => {
+      const ref = item.property ?? item.propertyId;
+      return typeof ref === 'string' ? [ref] : ref && !ref.title && (ref.id || ref._id) ? [ref.id || ref._id!] : [];
+    }))];
+    let index = 0;
+    const resolve = async () => {
+      while (current && index < ids.length) {
+        const id = ids[index++];
+        if (nameCache.current.has(id)) continue;
+        try {
+          const property = canReadListings
+            ? (await propertyService.getPropertyApprovalDetail(id)).property
+            : await propertyService.getPublicProperty(id);
+          if (!current) return;
+          nameCache.current.set(id, property.title || null);
+          if (property.title) setPropertyNames(names => ({ ...names, [id]: property.title }));
+        } catch {
+          if (current) nameCache.current.set(id, null);
+        }
+      }
+    };
+    for (let worker = 0; worker < Math.min(4, ids.length); worker++) void resolve();
+    return () => { current = false; };
+  }, [verifications, selected, canReadListings, adminAccess?.profileId]);
 
   const filtered = useMemo(() => verifications.filter((item) => {
     const typeMatches = documentType === 'all' || item.documentType === documentType;
@@ -98,24 +168,12 @@ const TitleVerificationReview = () => {
     if (id) await loadDetail(id);
   };
 
-  const review = async (decision: 'approve' | 'reject') => {
+  const startReview = async (body: ReviewTitleVerificationInput) => {
     if (!canManageTitleVerification) return;
     if (!selected) return;
-    const result = await Swal.fire<string>({
-      title: decision === 'approve' ? 'Approve title verification?' : 'Reject title verification?',
-      input: 'textarea',
-      inputLabel: decision === 'approve' ? 'Review notes' : 'Rejection reason',
-      inputPlaceholder: decision === 'approve' ? 'Title documents reviewed and approved.' : 'Explain what needs correction.',
-      showCancelButton: true,
-      confirmButtonText: decision === 'approve' ? 'Approve and Publish' : 'Reject',
-      confirmButtonColor: decision === 'approve' ? '#173d32' : '#b42318',
-      inputValidator: (value) => decision === 'reject' && !value.trim() ? 'Enter a rejection reason.' : undefined,
-    });
-    if (!result.isConfirmed) return;
+    const decision = body.decision;
+    if (decision === 'approve' && !legalPolicy) return;
     const verificationId = selected.verificationId;
-    const body = decision === 'approve'
-      ? { decision, reviewNotes: result.value || 'Title documents reviewed and approved.' }
-      : { decision, rejectionReason: result.value };
     setPendingAction(decision);
     const started = await stepUp.begin({
       method: 'PATCH',
@@ -125,14 +183,80 @@ const TitleVerificationReview = () => {
       execute: async (challengeId, exactBody) => {
         try {
           const response = await titleVerificationService.reviewTitleVerification(verificationId, exactBody, challengeId, token);
+          setSelected(response.verification);
           return response.verification.verificationId;
         } catch (raw) {
-          if (raw instanceof ApiRequestError && raw.status === 409) await refreshAll(verificationId);
+          if (raw instanceof ApiRequestError) {
+            if (raw.code === 'INPUT_TITLE_PROVENANCE_INVALID') {
+              const errors: ProvenanceErrors = {};
+              const messages: Record<ProvenanceField, string> = {
+                legalProvenance: 'Review the Legal approval details.',
+                sourceKey: 'Choose a currently approved source.',
+                checkedKeys: 'Select current checks you actually performed.',
+                checkedAt: 'Enter a valid UTC time that is not in the future.',
+                sourceReference: 'Enter a valid private source reference.',
+              };
+              for (const issue of raw.invalidFieldIssues ?? []) {
+                const field = issue.field as ProvenanceField;
+                if (Object.hasOwn(messages, field)) errors[field] = field === 'checkedAt' && issue.code === 'FUTURE_TIMESTAMP'
+                  ? 'The check time is in the future according to the server. Correct the time and try again.'
+                  : field === 'checkedAt' ? 'Enter a valid check date and time.' : messages[field];
+              }
+              setProvenanceErrors(Object.keys(errors).length ? errors : { legalProvenance: messages.legalProvenance });
+              if (raw.invalidFieldIssues?.some(issue => issue.code === 'NOT_APPROVED')) setPolicyRefresh(n => n + 1);
+              throw new ApiRequestError('Correct the Legal approval details before trying again.', { code: raw.code, status: raw.status });
+            }
+            if (raw.code === 'TITLE_REVIEW_POLICY_CHANGED' || raw.code === 'FEATURE_POLICY_UNCONFIGURED') {
+              setPolicyRefresh(n => n + 1);
+              await refreshAll(verificationId);
+              throw new ApiRequestError('Legal policy changed or is unavailable. Review the current policy and evidence before continuing.', { code: raw.code, status: raw.status });
+            }
+            if (raw.code === 'TITLE_REVIEW_STATE_CONFLICT' || raw.status === 409) {
+              setApprovalOpen(false);
+              await refreshAll(verificationId);
+            }
+            if (!raw.status || raw.status >= 500) {
+              setApprovalOpen(false);
+              await refreshAll(verificationId);
+              throw new ApiRequestError('The review outcome could not be confirmed. Check the refreshed case before starting another decision.', { status: raw.status });
+            }
+            if (decision === 'approve') {
+              const message = raw.status === 403
+                ? 'Your current staff profile cannot approve this title review.'
+                : 'The title approval could not be completed. Review the case before trying again.';
+              throw new ApiRequestError(message, { code: raw.code, status: raw.status, requestId: raw.requestId });
+            }
+          }
+          if (decision === 'approve') {
+            setApprovalOpen(false);
+            await refreshAll(verificationId);
+            throw new Error('The title approval could not be confirmed. Review the refreshed case before trying again.');
+          }
           throw raw;
         }
       },
     });
     if (!started) setPendingAction(null);
+  };
+
+  const review = async (decision: 'approve' | 'reject') => {
+    if (!canManageTitleVerification || !selected) return;
+    if (decision === 'approve') {
+      if (legalPolicy) { setProvenanceErrors({}); setApprovalOpen(true); }
+      return;
+    }
+    const result = await Swal.fire<string>({
+      title: 'Reject title verification?',
+      input: 'textarea',
+      inputLabel: 'Rejection reason',
+      inputPlaceholder: 'Explain what needs correction.',
+      showCancelButton: true,
+      confirmButtonText: 'Reject',
+      confirmButtonColor: '#b42318',
+      inputValidator: (value) => !value.trim() ? 'Enter a rejection reason.' : undefined,
+    });
+    if (!result.isConfirmed) return;
+    await startReview({ decision: 'reject', rejectionReason: result.value });
   };
 
   const revoke = async () => {
@@ -228,7 +352,7 @@ const TitleVerificationReview = () => {
       return false;
     }
     setPendingAction(null);
-    if (action === 'approve') toast.success('Title verification approved and published in the RealtIQ registry.');
+    if (action === 'approve') { setApprovalOpen(false); setProvenanceErrors({}); toast.success('Title verification decision recorded.'); }
     else if (action === 'reject') toast.success('Title verification rejected.');
     else if (action === 'revoke') toast.success('Title verification revoked. The public registry page remains visible with revoked status.');
     else if (action === 'external-anchor') toast.success('External anchor requested.');
@@ -268,7 +392,7 @@ const TitleVerificationReview = () => {
                       onClick={() => setSelectedId(item.verificationId)}
                       className={`w-full rounded-xl border p-4 text-left transition-colors ${item.verificationId === selectedId ? 'border-primary bg-primary/5' : 'border-outline-variant/20 bg-white'}`}
                     >
-                      <span className="block text-sm font-bold text-primary">{propertyName(item)}</span>
+                      <span className="block text-sm font-bold text-primary">{propertyName(item, propertyNames)}</span>
                       <span className="mt-1 block text-xs text-secondary">{documentTypeLabel(item.documentType)}</span>
                       <span className="mt-3 block"><TitleVerificationBadge summary={{ status: item.status === 'superseded' ? 'revoked' : item.status, badgeLabel: item.badgeLabel, publicVerificationId: item.publicVerificationId ?? undefined, externalAnchorStatus: item.externalAnchorStatus }} context="admin" /></span>
                       <span className="mt-3 block break-all font-mono text-[11px] text-secondary">{shortenHash(item.submissionHash)}</span>
@@ -301,7 +425,7 @@ const TitleVerificationReview = () => {
                     {filtered.map((item) => (
                       <tr key={item.verificationId} className={item.verificationId === selectedId ? 'bg-primary/5' : ''}>
                         <td className="px-3 py-4 align-top">
-                          <button className="block max-w-full break-words text-left font-bold text-primary hover:underline" onClick={() => setSelectedId(item.verificationId)}>{propertyName(item)}</button>
+                          <button className="block max-w-full break-words text-left font-bold text-primary hover:underline" onClick={() => setSelectedId(item.verificationId)}>{propertyName(item, propertyNames)}</button>
                         </td>
                         <td className="break-words px-3 py-4 align-top">{documentTypeLabel(item.documentType)}</td>
                         <td className="px-3 py-4 align-top"><TitleVerificationBadge summary={{ status: item.status === 'superseded' ? 'revoked' : item.status, badgeLabel: item.badgeLabel, publicVerificationId: item.publicVerificationId ?? undefined, externalAnchorStatus: item.externalAnchorStatus }} context="admin" /></td>
@@ -323,20 +447,29 @@ const TitleVerificationReview = () => {
               <div className="space-y-5">
                 <div>
                   <p className="text-xs uppercase tracking-widest text-secondary">Selected Verification</p>
-                  <h2 className="mt-1 text-xl font-bold">{propertyName(selected)}</h2>
+                  <h2 className="mt-1 text-xl font-bold">{propertyName(selected, propertyNames)}</h2>
                   <div className="mt-3"><TitleVerificationBadge summary={{ status: selected.status === 'superseded' ? 'revoked' : selected.status, badgeLabel: selected.badgeLabel, publicVerificationId: selected.publicVerificationId ?? undefined, externalAnchorStatus: selected.externalAnchorStatus }} context="admin" /></div>
                 </div>
                 <dl className="grid gap-3 text-sm">
-                  <div><dt className="font-bold">Document ID</dt><dd className="break-all text-secondary">{selected.document ?? 'Not recorded'}</dd></div>
+                  <div><dt className="font-bold">Document</dt><dd className="text-secondary">{selected.originalFileName || documentTypeLabel(selected.documentType)}</dd></div>
                   <div>
                     <dt className="font-bold">Actual document</dt>
                     <dd>
-                      {selectedDocument ? (
-                        <span className="text-secondary">Protected viewer access is available from the property management panel.</span>
+                      {selected.documentId || selected.document ? (
+                        <button type="button" className="font-bold text-primary underline" onClick={() => {
+                          const documentId = selected.documentId || selected.document!;
+                          const viewerIntent = queueTitleViewer(documentId);
+                          navigate('/protected-title-viewer', { state: { viewerIntent, documentId, returnPath: window.location.pathname + window.location.search } });
+                        }}>Open protected viewer</button>
                       ) : <span className="text-secondary">Document details unavailable</span>}
                     </dd>
                   </div>
                   <div><dt className="font-bold">Document type</dt><dd>{documentTypeLabel(selected.documentType)}</dd></div>
+                  {selected.fileSizeBytes != null ? <div><dt className="font-bold">File size</dt><dd>{selected.fileSizeBytes.toLocaleString()} bytes</dd></div> : null}
+                  {selected.mimeType ? <div><dt className="font-bold">File format</dt><dd>{selected.mimeType}</dd></div> : null}
+                  {selected.submittedAt ? <div><dt className="font-bold">Submitted</dt><dd>{formatDateTime(selected.submittedAt)}</dd></div> : null}
+                  {selected.reviewedAt ? <div><dt className="font-bold">Reviewed</dt><dd>{formatDateTime(selected.reviewedAt)}</dd></div> : null}
+                  {selected.reviewNotes ? <div><dt className="font-bold">Review notes</dt><dd>{selected.reviewNotes}</dd></div> : null}
                   <div><dt className="font-bold">Submitted hash</dt><dd className="break-all font-mono text-xs">{selected.submissionHash ?? 'Not recorded'}</dd></div>
                   <div><dt className="font-bold">Verified hash</dt><dd className="break-all font-mono text-xs">{selected.verifiedDocumentHash ?? 'Pending legal approval'}</dd></div>
                   <div><dt className="font-bold">Public registry ID</dt><dd className="break-all">{selected.publicVerificationId ? <Link className="text-primary font-bold hover:underline" to={`/title-verification/${selected.publicVerificationId}`}>{selected.publicVerificationId}</Link> : 'Not published'}</dd></div>
@@ -352,7 +485,7 @@ const TitleVerificationReview = () => {
                 ) : null}
                 {canManageTitleVerification ? <div className="flex flex-wrap gap-2">
                   {['pending', 'under_review'].includes(selected.status) ? (
-                    <Button disabled={stepUp.busy || Boolean(stepUp.challenge) || pendingAction === 'approve'} aria-busy={pendingAction === 'approve'} onClick={() => void review('approve')}>
+                    <Button disabled={!legalPolicy || stepUp.busy || Boolean(stepUp.challenge) || pendingAction === 'approve'} aria-busy={pendingAction === 'approve'} onClick={() => void review('approve')}>
                       {pendingAction === 'approve' ? <><LoaderCircle className="mr-2 inline-block h-4 w-4 animate-spin align-middle" aria-hidden="true" />Approving...</> : 'Approve'}
                     </Button>
                   ) : null}
@@ -380,12 +513,25 @@ const TitleVerificationReview = () => {
                     })()
                   ) : null}
                 </div> : <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">This staff profile has read-only access to title-verification records.</p>}
+                {canManageTitleVerification && ['pending', 'under_review'].includes(selected.status) && policyState !== 'ready' ?
+                  <div role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">
+                    {policyState === 'loading' ? 'Loading approved Legal policy…' : 'Approval requires an available, approved Legal provenance policy. Rejection remains available.'}
+                    {policyState === 'unavailable' ? <button type="button" className="ml-2 font-bold underline" onClick={() => setPolicyRefresh(n => n + 1)}>Reload policy</button> : null}
+                  </div> : null}
+                {approvalOpen && legalPolicy && canManageTitleVerification && ['pending', 'under_review'].includes(selected.status) ?
+                  <TitleLegalProvenanceForm key={selected.verificationId + ':' + legalPolicy.revision} policy={legalPolicy}
+                    serverErrors={provenanceErrors} busy={stepUp.busy || Boolean(stepUp.challenge) || Boolean(pendingAction)}
+                    onCancel={() => { setApprovalOpen(false); setProvenanceErrors({}); }}
+                    onSubmit={(legalProvenance: LegalProvenance, notes: string) => {
+                      setProvenanceErrors({});
+                      void startReview({ decision: 'approve', ...(notes ? { reviewNotes: notes } : {}), legalProvenance });
+                    }} /> : null}
                 {canManageTitleVerification ? <p className="text-xs text-secondary">These actions require confirmation with your authenticator app. Your department access and reviewer independence are checked before any decision is made.</p> : null}
                 <RegistryAuditDetails publicVerificationId={selected.publicVerificationId} />
                 <div>
                   <h3 className="font-bold">Audit Logs</h3>
                   <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
-                    {logs.map((log) => <div key={log._id} className="rounded-lg bg-surface-container-low p-3 text-xs"><p className="font-bold">{log.action.replaceAll('_', ' ')}</p><p className="text-secondary">{formatDateTime(log.createdAt)}</p>{log.note ? <p className="mt-1">{log.note}</p> : null}</div>)}
+                    {logs.map((log, index) => <div key={log._id || index} className="rounded-lg bg-surface-container-low p-3 text-xs"><p className="font-bold">{log.action.replaceAll('_', ' ')}</p><p className="text-secondary">{formatDateTime(log.createdAt)}</p>{log.note ? <p className="mt-1">{log.note}</p> : null}</div>)}
                     {!logs.length ? <p className="text-sm text-secondary">No activity has been recorded yet.</p> : null}
                   </div>
                 </div>

@@ -77,7 +77,7 @@ describe('shared property vocabulary', () => {
         { label: 'Space & Layout', entries: [{ key: 'boys_quarters', label: 'Boys’ Quarters (BQ)', priority: true }] },
         { label: 'Leisure', entries: [{ key: 'swimming_pool', label: 'Swimming Pool', priority: false }] },
       ],
-      fields: [field('amenities', ['swimming_pool'])],
+      fields: [field('unitFeatures', ['swimming_pool'])],
       configuration: {},
     });
     expect(amenityGroupsForField(restricted, restricted.fields[0])).toEqual([

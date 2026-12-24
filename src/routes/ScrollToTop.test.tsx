@@ -6,7 +6,7 @@ import ScrollToTop from './ScrollToTop';
 let navigate: NavigateFunction;
 const Harness = ({ section }: { section?: string }) => {
   navigate = useNavigate();
-  return <><ScrollToTop />{section && <section id={section}>Section content</section>}</>;
+  return <><ScrollToTop /><div data-page-scroll data-testid="page-scroll" />{section && <section id={section}>Section content</section>}</>;
 };
 
 const open = (entry: string | { pathname: string; hash?: string; state: unknown }, section?: string) =>
@@ -72,5 +72,13 @@ describe('Page navigation scrolling', () => {
   it('keeps the explicit return-to-results position', () => {
     open({ pathname: '/properties', state: { restoreScrollY: 640 } });
     expect(window.scrollTo).toHaveBeenCalledWith({ top: 640, left: 0, behavior: 'instant' });
+  });
+
+  it('resets the page content scroller on navigation', () => {
+    const view = open('/first');
+    const container = view.getByTestId('page-scroll');
+    container.scrollTop = 400;
+    act(() => { void navigate('/second'); });
+    expect(container.scrollTop).toBe(0);
   });
 });

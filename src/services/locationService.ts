@@ -1,13 +1,14 @@
 import api, { ApiRequestError } from '../lib/axios';
 
 export type LocationSuggestionLevel = 'state' | 'lga' | 'area' | 'estate';
+export type LocationSearchScope = 'inventory' | 'directory';
 export interface LocationSuggestion {
   id: string;
   level: LocationSuggestionLevel;
   name: string;
   parentId: string | null;
   breadcrumbs: Array<{ id: string; level: LocationSuggestionLevel; name: string }>;
-  publishedStockCount: number;
+  publishedStockCount?: number;
   revision?: number;
 }
 
@@ -40,7 +41,7 @@ export const locationService = {
     return data;
   },
 
-  async suggestions(input: { level: LocationSuggestionLevel; q: string; parentId?: string; limit?: number }, signal?: AbortSignal) {
+  async suggestions(input: { level: LocationSuggestionLevel; q: string; parentId?: string; limit?: number; scope?: LocationSearchScope }, signal?: AbortSignal) {
     const query = input.q.trim();
     if (query.length < 2 || query.length > 80) throw new Error('Search text must be between 2 and 80 characters.');
     if (input.level !== 'state' && !input.parentId) throw new Error('Select the parent location before searching this level.');
@@ -52,13 +53,13 @@ export const locationService = {
     return { ...data, suggestions: data.suggestions.map((suggestion) => ({ ...suggestion, revision: data.revision })) };
   },
 
-  async resolve(id: string, signal?: AbortSignal): Promise<{ location: ResolvedLocation }> {
-    const { data } = await api.get<{ location: ResolvedLocation }>(`/locations/${encodeURIComponent(id)}`, { signal });
+  async resolve(id: string, signal?: AbortSignal, scope?: LocationSearchScope): Promise<{ location: ResolvedLocation }> {
+    const { data } = await api.get<{ location: ResolvedLocation }>(`/locations/${encodeURIComponent(id)}`, { signal, ...(scope ? { params: { scope } } : {}) });
     return data;
   },
 };
 
-const cascadeLevels: LocationSuggestionLevel[] = ['state', 'lga', 'area', 'estate'];
+const cascadeLevels: LocationSuggestionLevel[] = ['state', 'lga'];
 
 /** Re-resolve selected IDs against the current dataset before a form submits them. */
 export const resolveCurrentLocationCascade = async (selection: LocationCascadeSelection): Promise<LocationCascadeSelection> => {
@@ -72,7 +73,7 @@ export const resolveCurrentLocationCascade = async (selection: LocationCascadeSe
     const parentLevel = cascadeLevels[cascadeLevels.indexOf(level) - 1];
     const parent = parentLevel ? resolved[parentLevel] : undefined;
     if (level !== 'state' && !parent) throw new Error(`Select a current ${parentLevel} before submitting ${level}.`);
-    const { location } = await locationService.resolve(selected.id);
+    const { location } = await locationService.resolve(selected.id, undefined, 'directory');
     if (location.level !== level || (level !== 'state' && location.parentId !== parent?.id)) {
       throw new Error(`The selected ${level} is no longer under its current parent. Choose it again from the location directory.`);
     }

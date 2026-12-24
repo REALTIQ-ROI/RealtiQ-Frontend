@@ -7,6 +7,7 @@ export interface UploadTitleDocumentInput {
   documentType?: TitleDocumentType;
   title?: string;
   file: File;
+  accessPolicy?: { mode: string };
 }
 
 export interface ListPropertyDocumentsParams {
@@ -26,9 +27,11 @@ export interface TitleAssetUploadResponse {
 
 export interface TitleDocumentUploadResponse {
   document: TitleDocumentRecord;
-  verification?: TitleVerification;
+  verification?: TitleVerification | null;
   verificationExisting?: boolean;
   riskDetected?: boolean;
+  nextAction?: string | null;
+  verificationErrorCode?: string | null;
 }
 
 export interface ProjectSurveyDocument extends TitleDocumentRecord {
@@ -117,23 +120,12 @@ export const sha256FileHex = async (file: File): Promise<string> => {
 };
 
 export const documentService = {
-  async uploadTitleAsset(file: File, onProgress?: (percent: number) => void): Promise<TitleAssetUploadResponse> {
-    const form = new FormData();
-    form.append('file', file);
-    const { data } = await api.post<TitleAssetUploadResponse>('/documents/title-asset-upload', form, {
-      onUploadProgress: (event) => {
-        if (event.total && onProgress) onProgress(Math.round((event.loaded * 100) / event.total));
-      },
-    });
-    return data;
-  },
-
-  async uploadTitleDocument(input: UploadTitleDocumentInput, challengeId: string, boundBody: TitleUploadStepUpBody): Promise<TitleDocumentUploadResponse> {
+  async uploadTitleDocument(input: UploadTitleDocumentInput, challengeId: string, boundBody: TitleUploadStepUpBody, profileId: string): Promise<TitleDocumentUploadResponse> {
     const form = buildBoundTitleUploadFormData(input.file, boundBody);
     const { data } = await api.post<TitleDocumentUploadResponse>(
       `/documents/properties/${encodeURIComponent(input.propertyId)}/title-upload`,
       form,
-      { headers: { 'X-Step-Up-Challenge': challengeId } },
+      { headers: { 'X-Step-Up-Challenge': challengeId, 'X-Profile-ID': profileId } },
     );
     return data;
   },

@@ -4,7 +4,7 @@ import AdminLayout from '../../../components/layout/AdminLayout';
 import ProjectMediaGallery from '../../../components/project/ProjectMediaGallery';
 import PropertyCard from '../../../components/property/PropertyCard';
 import ErrorState from '../../../components/ui/ErrorState';
-import LoadingState from '../../../components/ui/LoadingState';
+import ProjectDetailsSkeleton from '../../../components/project/ProjectDetailsSkeleton';
 import { useAsync } from '../../../hooks/useAsync';
 import { projectService } from '../../../services/projectService';
 import type { ProjectDetail, Property } from '../../../types';
@@ -38,8 +38,7 @@ const loadAdminProjectDetails = async (id: string): Promise<AdminProjectDetailsD
   }
 };
 
-const AdminProjectDetails = () => {
-  const { id = '' } = useParams();
+const AdminProjectDetailsContent = ({ id }: { id: string }) => {
   const currentProjectId = useRef(id);
   currentProjectId.current = id;
   const [extraProperties, setExtraProperties] = useState<Property[]>([]);
@@ -81,8 +80,8 @@ const AdminProjectDetails = () => {
   return (
     <AdminLayout>
       <main className="mx-auto max-w-7xl space-y-8 p-6 lg:p-10">
-        <Link to="/dashboard/admin/projects" className="text-sm font-bold text-primary hover:underline">Back to projects</Link>
-        {loading ? <LoadingState label="Loading project details..." /> : null}
+        {!loading ? <Link to="/dashboard/admin/projects" className="text-sm font-bold text-primary hover:underline">Back to projects</Link> : null}
+        {loading ? <ProjectDetailsSkeleton /> : null}
         {error ? <ErrorState message={error} onRetry={() => void execute()} /> : null}
         {!loading && !error && project ? (
           <>
@@ -173,6 +172,11 @@ const AdminProjectDetails = () => {
       </main>
     </AdminLayout>
   );
+};
+
+const AdminProjectDetails = () => {
+  const { id = '' } = useParams();
+  return <AdminProjectDetailsContent key={id} id={id} />;
 };
 
 export default AdminProjectDetails;

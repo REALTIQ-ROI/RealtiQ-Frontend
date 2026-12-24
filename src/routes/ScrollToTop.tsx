@@ -20,6 +20,11 @@ const ScrollToTop = () => {
       const top = typeof requestedPosition === 'number' && Number.isFinite(requestedPosition)
         ? Math.max(0, requestedPosition) : 0;
       window.scrollTo({ top, left: 0, behavior: 'instant' });
+      if (top === 0) {
+        document.querySelectorAll<HTMLElement>('[data-page-scroll]').forEach((container) => {
+          container.scrollTop = 0;
+        });
+      }
       return;
     }
 

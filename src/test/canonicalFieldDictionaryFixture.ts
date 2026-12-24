@@ -76,6 +76,8 @@ export const createCanonicalFieldDictionaryFixture = (): CanonicalFieldDictionar
   ]);
   const buildStages = ['Off-plan', 'Under construction', 'Uncompleted building', 'Semi-finished (Advanced Shell / Lock-up)', 'Newly built', 'Renovated', 'Previously owned', 'Old'];
   const fields = [
+    field('headline', 'text'),
+    field('description', 'text'),
     field('category', 'enum', categories),
     field('propertyType', 'enum', propertyTypes.map(({ key, label }) => ({ key, label }))),
     field('projectType', 'enum', objectOptions([['estate', 'Estate']] ), 'project'),
@@ -85,11 +87,12 @@ export const createCanonicalFieldDictionaryFixture = (): CanonicalFieldDictionar
       mutationOperations: { project: { set: true, setNull: true, unset: true, resetToInherit: true }, project_unit: { set: true, setNull: true, unset: true, resetToInherit: true } },
       inheritance: 'project > unit type',
     }),
-    field('currency', 'enum', ['NGN', 'USD']),
+    field('currency', 'enum', objectOptions([['ngn', 'NGN'], ['usd', 'USD']])),
     field('askingPrice', 'integer', undefined, 'property', { minimum: 0, validationConstraints: { minimum: 0 } }),
     field('secondAskingPrice', 'integer', undefined, 'property', { minimum: 0, validationConstraints: { minimum: 0 } }),
     field('priceOnApplication', 'boolean'),
     field('gatedEstate', 'boolean'),
+    ...['streetAddress', 'houseNumber', 'unitOrFlatNumber', 'estateName', 'estateAccessStreet', 'estateInternalStreet', 'estateHouseUnitNumber'].map(key => field(key, 'text')),
     field('commercialFrontage', 'decimal', undefined, 'property', { minimum: 0, unit: 'm', validationConstraints: { minimum: 0 } }),
     field('paymentOptions', 'multi_enum', ['Outright Purchase', 'Instalment Plan', 'Mortgage Accepted'], 'project'),
     field('availability', 'enum', ['Available', 'Under Offer', 'Sold', 'Not released']),
@@ -157,7 +160,7 @@ export const createCanonicalFieldDictionaryFixture = (): CanonicalFieldDictionar
     occupancyValues: objectOptions([['Vacant possession', 'Vacant possession'], ['Sold with occupiers', 'Sold with occupiers']]),
     paymentOptionValues: objectOptions([['outright_purchase', 'Outright Purchase'], ['instalment_plan', 'Instalment Plan'], ['mortgage_accepted', 'Mortgage Accepted']]),
     availabilityValues: objectOptions([['available', 'Available'], ['under_offer', 'Under Offer'], ['sold', 'Sold'], ['not_released', 'Not released']]),
-    currencyValues: objectOptions([['NGN', 'NGN'], ['USD', 'USD']]),
+    currencyValues: objectOptions([['ngn', 'NGN'], ['usd', 'USD']]),
     fitOutValues: objectOptions([['shell_core', 'Shell & core'], ['partly_fitted', 'Partly fitted'], ['fully_fitted', 'Fully fitted']]),
   };
   return {

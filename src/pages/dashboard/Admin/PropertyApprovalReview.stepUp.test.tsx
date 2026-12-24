@@ -60,9 +60,9 @@ const renderReview = async () => {
 const confirmDecision = () => vi.mocked(Swal.fire).mockResolvedValue({ isConfirmed: true } as never);
 
 const submitTotp = async (code = '123456') => {
-  const input = await screen.findByRole('textbox', { name: 'Six-digit authenticator code' });
+  const input = await screen.findByRole('textbox', { name: '6-digit code from your authenticator app' });
   fireEvent.change(input, { target: { value: code } });
-  const submit = screen.getByRole('button', { name: 'Verify and continue' });
+  const submit = screen.getByRole('button', { name: 'Confirm and continue' });
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);
 };
@@ -76,6 +76,20 @@ describe('admin listing approval bound step-up', () => {
     vi.mocked(stepUpService.start).mockResolvedValue(futureChallenge());
     vi.mocked(stepUpService.verify).mockResolvedValue(undefined);
     vi.mocked(propertyService.updatePropertyApproval).mockResolvedValue({ property: property('approved') } as never);
+  });
+
+  it('shows publication blockers and leaves rejection available', async () => {
+    await renderReview();
+    confirmDecision();
+    vi.mocked(propertyService.updatePropertyApproval).mockRejectedValueOnce(new ApiRequestError('Listing is not ready', {
+      status: 422, code: 'CONTENT_PUBLICATION_NOT_READY',
+      details: { blockers: [{ field: 'transactionFeePayer', code: 'LISTING_PUBLICATION_FIELD_REQUIRED' }] },
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve Listing' }));
+    await submitTotp();
+    expect(await screen.findByText(/owner must correct these details/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve Listing' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reject Listing' })).toBeEnabled();
   });
 
   it('confirms approval before creating a challenge and submits the exact bound body with its challenge', async () => {
@@ -150,7 +164,7 @@ describe('admin listing approval bound step-up', () => {
     await submitTotp();
 
     expect(await screen.findByText(/Wait at least 8 seconds/)).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Six-digit authenticator code' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '6-digit code from your authenticator app' })).toBeInTheDocument();
     expect(propertyService.updatePropertyApproval).not.toHaveBeenCalled();
     expect(stepUpService.start).toHaveBeenCalledTimes(1);
   });
@@ -167,10 +181,10 @@ describe('admin listing approval bound step-up', () => {
     await waitFor(() => expect(stepUpService.start).toHaveBeenCalledTimes(1));
     await submitTotp();
 
-    expect(await screen.findByText(/does not match the current session or request/i)).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Request a fresh authenticator challenge' })).toBeInTheDocument();
+    expect(await screen.findByText(/security confirmation could not be matched to this action/i)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Request a fresh authenticator confirmation' })).toBeInTheDocument();
     expect(propertyService.updatePropertyApproval).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Request a fresh authenticator challenge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Request a fresh authenticator confirmation' }));
     await waitFor(() => expect(stepUpService.start).toHaveBeenCalledTimes(2));
     expect(propertyService.updatePropertyApproval).toHaveBeenCalledTimes(1);
   });
@@ -186,7 +200,7 @@ describe('admin listing approval bound step-up', () => {
     await submitTotp();
     expect(propertyService.updatePropertyApproval).not.toHaveBeenCalled();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Request a fresh authenticator challenge' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Request a fresh authenticator confirmation' }));
     await waitFor(() => expect(stepUpService.start).toHaveBeenCalledTimes(2));
     await submitTotp();
     await waitFor(() => expect(propertyService.updatePropertyApproval).toHaveBeenCalledWith(
@@ -203,11 +217,11 @@ describe('admin listing approval bound step-up', () => {
       .mockResolvedValueOnce(futureChallenge('new-challenge'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve Listing' }));
-    expect(await screen.findByText(/server returned an expired challenge/i)).toBeInTheDocument();
+    expect(await screen.findByText(/security confirmation expired/i)).toBeInTheDocument();
     expect(stepUpService.verify).not.toHaveBeenCalled();
     expect(propertyService.updatePropertyApproval).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Request a fresh authenticator challenge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Request a fresh authenticator confirmation' }));
     await waitFor(() => expect(stepUpService.start).toHaveBeenCalledTimes(2));
     await submitTotp();
     await waitFor(() => expect(propertyService.updatePropertyApproval).toHaveBeenCalledWith(
@@ -250,7 +264,7 @@ describe('admin listing approval bound step-up', () => {
     await waitFor(() => expect(stepUpService.start).toHaveBeenCalledTimes(1));
     await submitTotp();
 
-    await screen.findByRole('button', { name: 'Request a fresh authenticator challenge' });
+    await screen.findByRole('button', { name: 'Request a fresh authenticator confirmation' });
     const patchIndex = requestOrder.indexOf('patch');
     expect(requestOrder.slice(patchIndex)).toEqual(['patch', 'detail', 'queue']);
     expect(propertyService.updatePropertyApproval).toHaveBeenCalledTimes(1);

@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '../lib/axios';
-import type { CreatePropertyPayload } from './propertyService';
+import type { CreatePropertyRequest } from './propertyService';
 import { propertyService } from './propertyService';
 
 vi.mock('../lib/axios', () => ({
   default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
-const payload: CreatePropertyPayload = {
+const payload: CreatePropertyRequest = {
   title: 'Waterfront Home',
   price: 75_000_000,
   location: 'Lagos',

@@ -3,6 +3,12 @@ import { canonicalFieldRegistry, getCanonicalFields, inspectCanonicalPresence, p
 import { createCanonicalFieldDictionaryFixture } from '../test/canonicalFieldDictionaryFixture';
 
 describe('canonical field registry', () => {
+  it('serializes map pins with canonical latitude and longitude names', () => {
+    const pin = canonicalFieldRegistry.find((field) => field.key === 'projectPin')!;
+    expect(parseCanonicalInput(pin, '{"lat":6.45,"lng":3.39}')).toEqual({ ok: true, value: { latitude: 6.45, longitude: 3.39 } });
+    expect(parseCanonicalInput(pin, '{"latitude":6.45,"longitude":3.39}')).toEqual({ ok: true, value: { latitude: 6.45, longitude: 3.39 } });
+    expect(parseCanonicalInput(pin, '{"latitude":91,"longitude":3.39}').ok).toBe(false);
+  });
   it('keeps documented entity applicability and inheritance rules', () => {
     expect(canonicalFieldRegistry.find((field) => field.key === 'developerProfile')).toBeUndefined();
     expect(getCanonicalFields('unit').find((field) => field.key === 'bedrooms')).toMatchObject({ entities: ['unit'], inherits: true, min: 0 });

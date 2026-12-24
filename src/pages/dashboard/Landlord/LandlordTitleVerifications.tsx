@@ -9,16 +9,19 @@ import RegistryAuditDetails from '../../../components/title/RegistryAuditDetails
 import TitleVerificationBadge from '../../../components/title/TitleVerificationBadge';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
-import { useCanonicalFieldDictionary } from '../../../hooks/useCanonicalFieldDictionary';
+import { useTitleUploadCooldown } from '../../../hooks/useTitleUploadCooldown';
+import { titleUploadError } from '../../../utils/titleUploadError';
+import { useTitleUploadContract, titleUploadBlocker } from '../../../hooks/useTitleUploadContract';
+import { formatTitleUploadLimit, titleUploadMimeLabels } from '../../../utils/titleUploadLimits';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
+import { RequiredMark } from '../../../components/ui/RequiredMark';
 import { useProperties } from '../../../contexts/PropertiesContext';
 import { documentService } from '../../../services/documentService';
 import { titleVerificationService, type TitleFeeOrder, type TitleFeeQuote } from '../../../services/titleVerificationService';
 import { formatMoneyMinor } from '../../../utils/moneyMinor';
-import { titleDocumentService } from '../../../services/titleDocumentService';
+import { queueTitleViewer } from '../../../utils/titleViewerIntent';
 import {
   propertyDisplayReference,
-  propertyPublicReference,
   propertyRouteReference,
   resolvePropertyOwnerId,
   type TitleDocumentRecord,
@@ -26,10 +29,9 @@ import {
   type TitleRiskFlag,
   type TitleVerification,
 } from '../../../types';
-import { currentDocumentTypeLabel, currentTitleDocumentTypeOptions, documentTypeLabel, formatDateTime, riskFlagText, shortenHash } from '../../../utils/titleVerification';
+import { documentTypeLabel, formatDateTime, riskFlagText, shortenHash } from '../../../utils/titleVerification';
 import { buildTitleUploadStepUpBody, digestTitleUpload, validateTitleUploadFile } from '../../../utils/titleUploadStepUp';
 
-const TITLE_DOCUMENT_ACCEPT = '.pdf,image/jpeg,image/png,image/webp';
 
 const LandlordTitleVerifications = () => {
   const { user, activeProfile } = useAuth();
@@ -47,9 +49,18 @@ const LandlordTitleVerifications = () => {
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadOutcomeUnknown, setUploadOutcomeUnknown] = useState(false);
+  const [vaultReviewed, setVaultReviewed] = useState(false);
+  const uploadScope = useRef('');
+  const cooldown = useTitleUploadCooldown();
   const titleUploadStepUp = useBoundStepUp<Awaited<ReturnType<typeof documentService.uploadTitleDocument>>>();
-  const { dictionary, loading: dictionaryLoading } = useCanonicalFieldDictionary();
-  const documentTypeOptions = currentTitleDocumentTypeOptions(dictionary);
+  const { contract, profileId, loading: contractLoading, error: contractError, refresh: refreshContract } = useTitleUploadContract();
+  const capability = contract?.stagedUpload;
+  const limitLabel = formatTitleUploadLimit(capability?.file?.maxBytes);
+  const mimeLabels = titleUploadMimeLabels(capability?.file?.allowedMimeTypes);
+  const uploadReady = Boolean(limitLabel && mimeLabels);
+  const documentTypeOptions = (capability?.documentTypes ?? []).map(t => ({ value: t.key, label: t.label }));
+  const [uploadMode, setUploadMode] = useState('private');
+  const verificationStepUp = useBoundStepUp<Awaited<ReturnType<typeof titleVerificationService.submitTitleVerification>>>();
   const [openingDocumentId, setOpeningDocumentId] = useState('');
   const [verifications, setVerifications] = useState<TitleVerification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,7 +83,8 @@ const LandlordTitleVerifications = () => {
     () => ownProperties.find((property) => propertyRouteReference(property) === propertyId) ?? null,
     [ownProperties, propertyId],
   );
-  const selectedPropertyPublicReference = selectedProperty ? propertyPublicReference(selectedProperty) : '';
+  const selectedPropertyId = selectedProperty?._id ?? '';
+  uploadScope.current = profileId + ':' + selectedPropertyId;
   const feeOrderStorageKey = selectedProperty && activeProfile ? `realtiq.titleFeeOrder:${activeProfile.id}:${selectedProperty._id}` : '';
   const feeOperationStorageKey = feeOrderStorageKey ? `${feeOrderStorageKey}:operation` : '';
 
@@ -131,22 +143,27 @@ const LandlordTitleVerifications = () => {
       setDocuments([]);
       return;
     }
+    const requestedScope = uploadScope.current;
     setDocumentsLoading(true);
     try {
       const response = await documentService.listPropertyDocuments({ propertyId: reference, category: 'title_document' });
+      if (uploadScope.current !== requestedScope) return false;
       setDocuments(response.documents ?? []);
       setSelectedDocumentId((current) => current || response.documents?.[0]?.publicReference || response.documents?.[0]?._id || '');
+      return true;
     } catch (raw) {
+      if (uploadScope.current !== requestedScope) return false;
       toast.error(raw instanceof Error ? raw.message : 'Unable to load title documents.');
       setDocuments([]);
+      return false;
     } finally {
-      setDocumentsLoading(false);
+      if (uploadScope.current === requestedScope) setDocumentsLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadDocuments(selectedPropertyPublicReference);
-  }, [selectedPropertyPublicReference]);
+    void loadDocuments(selectedPropertyId);
+  }, [selectedPropertyId]);
 
   const load = async () => {
     setLoading(true);
@@ -165,14 +182,20 @@ const LandlordTitleVerifications = () => {
     void load();
   }, []);
 
+  useEffect(() => {
+    titleUploadStepUp.cancel(); verificationStepUp.cancel();
+    setUploadFile(null); setUploadTitle(''); setDocumentType(''); setUploadMode('private');
+    setUploadOutcomeUnknown(false); setVaultReviewed(false); setSelectedDocumentId(''); setDocuments([]);
+  }, [profileId, selectedPropertyId]);
+
   const uploadTitleDocument = async () => {
     setRiskFlags([]);
-    if (user?.phoneVerified !== true) {
-      toast.error('Confirm your account phone number in Settings before uploading a title document.');
+    if (cooldown.seconds > 0 || !uploadReady || !capability?.available || !capability.authenticatorEnabled) {
+      toast.error('Private title upload is not available for this workspace.');
       return;
     }
-    if (!selectedPropertyPublicReference) {
-      toast.error('Select a property with a RealtIQ public reference before uploading.');
+    if (!selectedPropertyId) {
+      toast.error('Select a property before uploading.');
       return;
     }
     if (!uploadFile) {
@@ -184,41 +207,46 @@ const LandlordTitleVerifications = () => {
       return;
     }
     if (uploadOutcomeUnknown || titleUploadStepUp.busy || titleUploadStepUp.challenge) return;
-    const fileError = validateTitleUploadFile(uploadFile);
+    const fileError = validateTitleUploadFile(uploadFile, capability.file);
     if (fileError) { toast.error(fileError); return; }
     setUploading(true);
     try {
       const input = {
-        propertyId: selectedPropertyPublicReference,
+        propertyId: selectedPropertyId,
         documentType: documentType as TitleDocumentType,
         title: uploadTitle,
         file: uploadFile,
+        accessPolicy: { mode: uploadMode },
       };
+      const scope = profileId + ":" + selectedPropertyId;
       const digest = await digestTitleUpload(uploadFile);
-      const body = buildTitleUploadStepUpBody({ documentType: documentType as TitleDocumentType, title: uploadTitle }, digest);
+      if (uploadScope.current !== scope) return;
+      const body = buildTitleUploadStepUpBody({ documentType, title: uploadTitle, accessPolicy: { mode: uploadMode } }, digest);
       await titleUploadStepUp.begin({
         method: 'POST',
-        path: `/api/documents/properties/${encodeURIComponent(selectedPropertyPublicReference)}/title-upload`,
+        path: `/api/documents/properties/${encodeURIComponent(selectedPropertyId)}/title-upload`,
         body,
         label: 'Upload this title document to the selected property vault',
         execute: async (challengeId, exactBody) => {
           setUploading(true);
           try {
-            const response = await documentService.uploadTitleDocument(input, challengeId, exactBody);
+            const response = await documentService.uploadTitleDocument(input, challengeId, exactBody, profileId);
+            if (uploadScope.current !== scope) return response;
             setUploadOutcomeUnknown(false);
-            const publicReference = response.document.publicReference;
             const verification = response.verification;
             if (verification) {
               setVerifications((current) => [verification, ...current.filter((item) => item.verificationId !== verification.verificationId)]);
               setRiskFlags(verification.riskFlags ?? []);
             }
-            toast.success(response.verificationExisting ? 'Title document uploaded. Existing title review is active.' : publicReference ? `Title document uploaded as ${publicReference}. Title review pending.` : 'Title document uploaded. Title review pending.');
+            if (verification) toast.success(response.verificationExisting ? 'The existing title review remains active.' : 'Title document uploaded and submitted for review.');
+            else toast.info(response.nextAction === 'content_validation_required' ? 'Document uploaded. Content validation needs attention.' : 'Document uploaded. Check its status before submitting for review.');
             if (response.riskDetected) toast.warning('Legal review is required for this title document before verification can be published.');
             setUploadFile(null);
             setUploadTitle('Certificate of Occupancy');
-            await Promise.all([loadDocuments(selectedPropertyPublicReference), load(), refreshProperties()]);
+            await Promise.all([loadDocuments(selectedPropertyId), load(), refreshProperties()]);
             return response;
           } catch (raw) {
+            cooldown.record(raw); toast.error(titleUploadError(raw));
             if (!(raw instanceof ApiRequestError) || !raw.status || raw.status >= 500) setUploadOutcomeUnknown(true);
             throw raw;
           } finally { setUploading(false); }
@@ -246,9 +274,9 @@ const LandlordTitleVerifications = () => {
 
     setOpeningDocumentId(reference);
     try {
-      const session = await titleDocumentService.openViewer(reference);
+      const viewerIntent = queueTitleViewer(reference);
       navigate('/protected-title-viewer', {
-        state: { session, documentId: reference, propertyId: selectedPropertyPublicReference },
+        state: { viewerIntent, documentId: reference, propertyId: selectedPropertyId, returnPath: window.location.pathname },
       });
     } catch (raw) {
       toast.error(raw instanceof Error ? raw.message : 'Unable to open title document.');
@@ -260,10 +288,10 @@ const LandlordTitleVerifications = () => {
   const submitForLegalReview = async () => {
     const document = documents.find((item) => (item.publicReference || item._id) === selectedDocumentId);
     if (!feeOrder || feeOrder.state !== 'paid' || feeOrder.propertyId !== selectedProperty?._id) {
-      setSubmissionError('Confirm that the title fee has been paid before submitting this for legal review. Refresh its status.');
+      setSubmissionError('Confirm that the title fee has been paid before submitting for legal review.');
       return;
     }
-    if (!document || !selectedPropertyPublicReference) {
+    if (!document || !selectedPropertyId) {
       toast.error('Select a restricted title document before submitting it for legal review.');
       return;
     }
@@ -272,32 +300,22 @@ const LandlordTitleVerifications = () => {
       toast.error('This document type is not in the current title document dictionary. Refresh the document list and select a current document type.');
       return;
     }
-    setSubmittingVerification(true);
-    setRiskFlags([]);
+    const body = { propertyId: selectedPropertyId, documentId: document._id || selectedDocumentId,
+      documentType: selectedDocumentType as TitleDocumentType,
+      ...(feeOrder?.state === 'paid' && feeOrder.propertyId === selectedProperty?._id ? { feeOrderId: feeOrder.id } : {}) };
     setSubmissionError(null);
-    try {
-      const response = await titleVerificationService.submitTitleVerification({
-        propertyId: selectedProperty._id,
-        documentId: selectedDocumentId,
-        documentType: selectedDocumentType as TitleDocumentType,
-        feeOrderId: feeOrder.id,
-        metadata: { source: 'title_document_upload' },
-      });
-      setVerifications((current) => [
-        response.verification,
-        ...current.filter((item) => item.verificationId !== response.verification.verificationId),
-      ]);
-      toast.success(response.existing ? 'The existing legal review remains active.' : 'Submitted for legal review.');
-    } catch (raw) {
-      setSubmissionError(raw instanceof Error ? raw.message : 'Unable to submit the document for legal review.');
-      if (raw instanceof ApiRequestError && raw.details && typeof raw.details === 'object' && 'riskFlags' in raw.details) {
-        const flags = (raw.details as { riskFlags?: TitleRiskFlag[] }).riskFlags;
-        if (Array.isArray(flags)) setRiskFlags(flags);
-      }
-      toast.error(raw instanceof Error ? raw.message : 'Unable to submit the document for legal review.');
-    } finally {
-      setSubmittingVerification(false);
-    }
+    await verificationStepUp.begin({ method: 'POST', path: '/api/title-verifications', body,
+      label: 'Submit the saved document for legal review', execute: async (challenge, exact) => {
+        setSubmittingVerification(true);
+        try {
+          const response = await titleVerificationService.submitTitleVerification(exact, challenge);
+          setVerifications(old => [response.verification, ...old.filter(v => v.verificationId !== response.verification.verificationId)]);
+          toast.success(response.existing ? 'The existing legal review remains active.' : 'Submitted for legal review.');
+          await Promise.all([loadDocuments(selectedPropertyId), load()]);
+          return response;
+        } finally { setSubmittingVerification(false); }
+      } });
+
   };
 
   return (
@@ -310,7 +328,7 @@ const LandlordTitleVerifications = () => {
 
         <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
           <section className="rounded-xl bg-white p-6 shadow-sm">
-            {user?.phoneVerified === true ? <>
+            {<>
             <h2 className="text-xl font-bold">Upload Title Document</h2>
             <section className="mt-5 rounded-xl border border-outline-variant/20 bg-surface-container-low p-4" aria-label="Title verification fee order">
               <h3 className="font-bold">Title verification fee</h3>
@@ -336,16 +354,17 @@ const LandlordTitleVerifications = () => {
                 <select
                   className="mt-1 w-full rounded-lg bg-surface-container-low px-4 py-3 text-sm"
                   value={documentType}
-                  disabled={dictionaryLoading || !documentTypeOptions.length || uploading || titleUploadStepUp.busy || Boolean(titleUploadStepUp.challenge)}
+                  disabled={contractLoading || !capability?.available || !documentTypeOptions.length || uploading || titleUploadStepUp.busy || Boolean(titleUploadStepUp.challenge)}
                   onChange={(event) => {
                     const nextType = event.target.value;
                     setDocumentType(nextType);
-                    setUploadTitle(currentDocumentTypeLabel(dictionary, nextType));
+                    setUploadTitle(documentTypeOptions.find(t => t.value === nextType)?.label ?? '');
                   }}
                 >
                   <option value="">Choose a document type</option>
                   {documentTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
+                <span className="block text-xs text-secondary">Choose a document type to continue in this form.</span>
               </label>
               {documents.length ? (
                 <div className="sm:col-span-2 rounded-lg border border-outline-variant/20 bg-surface-container-low p-4">
@@ -358,7 +377,7 @@ const LandlordTitleVerifications = () => {
                           <div>
                             <p className="font-bold">{document.title || document.originalFileName || 'Title document'}</p>
                             <p className="mt-1 text-xs text-secondary">
-                              {document.publicReference || 'Reference pending'} - {documentTypeLabel(document.documentType)} - {document.resourceType || 'metadata only'}
+                              {document.publicReference || 'Reference pending'} - {documentTypeLabel(document.documentType)}{document.fileSizeBytes ? ' · ' + Math.ceil(document.fileSizeBytes / 1024) + ' KB' : ''}
                             </p>
                           </div>
                           <Button
@@ -390,7 +409,7 @@ const LandlordTitleVerifications = () => {
                       })}
                     </select>
                   </label>
-                  <Button type="button" className="mt-3" disabled={submittingVerification || !selectedDocumentId || feeOrder?.state !== 'paid'} onClick={() => void submitForLegalReview()}>
+                  <Button type="button" className="mt-3" disabled={submittingVerification || verificationStepUp.busy || Boolean(verificationStepUp.challenge) || !selectedDocumentId || feeOrder?.state !== 'paid'} onClick={() => void submitForLegalReview()}>
                     {submittingVerification ? 'Submitting…' : 'Submit for legal review'}
                   </Button>
                 </div>
@@ -398,20 +417,28 @@ const LandlordTitleVerifications = () => {
               {!documents.length && !documentsLoading ? <p className="sm:col-span-2 rounded-lg bg-surface-container-low p-4 text-sm text-secondary">No title documents uploaded for this property yet.</p> : null}
               {documentsLoading ? <div className="sm:col-span-2"><LoadingState label="Loading title documents..." /></div> : null}
             </div>
+            {contractLoading ? <p role="status">Checking upload availability…</p> : null}
+            {contractError ? <p role="alert">{contractError} <button type="button" onClick={refreshContract}>Retry</button></p> : null}
+            {capability && !capability.available ? (capability.blockingReasons.length ? capability.blockingReasons : ['']).map((r,i) => <p key={i} role="status">{titleUploadBlocker(r)}</p>) : null}
+            {capability && !capability.authenticatorEnabled ? <p role="status">Set up your authenticator before uploading. <a className="font-bold underline" href="/account/security">Open account security</a></p> : null}
+            {capability?.available && (uploadReady ? <p className="text-xs text-secondary">{mimeLabels} · Maximum {limitLabel}</p> : <p role="status">The title upload limit or supported formats are unavailable. <button type="button" onClick={refreshContract}>Refresh upload settings</button></p>)}
             <div className="mt-5 rounded-lg border border-outline-variant/20 bg-surface-container-low p-4">
               <p className="text-sm font-bold">Upload a restricted title document</p>
               <p className="mt-1 text-xs text-secondary">RealtIQ stores the file in the restricted Document Vault. Review submission and fee-order confirmation are separate steps.</p>
               <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                <select className="rounded-lg bg-white px-3 py-2 text-sm" value={uploadTitle} disabled={dictionaryLoading || !documentTypeOptions.length || uploading || titleUploadStepUp.busy || Boolean(titleUploadStepUp.challenge)} onChange={(event) => { const option = documentTypeOptions.find((item) => item.label === event.target.value); if (option) { setDocumentType(option.value); setUploadTitle(option.label); } }}>
-                  <option value="">Choose a document title</option>{documentTypeOptions.map((option) => <option key={option.value} value={option.label}>{option.label}</option>)}
+                <select aria-label="Access policy" className="rounded-lg bg-white px-3 py-2 text-sm" value={uploadMode} disabled={uploading || Boolean(titleUploadStepUp.challenge)} onChange={e => setUploadMode(e.target.value)}>
+                  {(capability?.accessPolicy.allowedModes ?? ['private']).map(m => <option key={m} value={m}>{m.replaceAll('_', ' ')}</option>)}
                 </select>
-                <input className="rounded-lg bg-white px-3 py-2 text-sm" type="file" accept={TITLE_DOCUMENT_ACCEPT} disabled={uploading || titleUploadStepUp.busy || Boolean(titleUploadStepUp.challenge)} onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} />
-                <Button type="button" variant="secondary" onClick={() => void uploadTitleDocument()} disabled={uploading || titleUploadStepUp.busy || Boolean(titleUploadStepUp.challenge) || !uploadFile || uploadOutcomeUnknown}>
+                <div><label htmlFor="restricted-title-file" className="block text-xs font-bold">Restricted title document file<RequiredMark /></label>
+                <input id="restricted-title-file" aria-required="true" className="rounded-lg bg-white px-3 py-2 text-sm" type="file" accept={uploadReady ? capability?.file?.allowedMimeTypes.join(',') : undefined} disabled={!uploadReady || uploading || titleUploadStepUp.busy || Boolean(titleUploadStepUp.challenge)} onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} />
+                </div>
+                <Button type="button" variant="secondary" onClick={() => void uploadTitleDocument()} disabled={!uploadReady || uploading || titleUploadStepUp.busy || Boolean(titleUploadStepUp.challenge) || cooldown.seconds > 0 || !uploadFile || !capability?.available || !capability.authenticatorEnabled || uploadOutcomeUnknown}>
                   {uploading ? 'Uploading...' : 'Upload'}
                 </Button>
               </div>
             </div>
-            {uploadOutcomeUnknown ? <div role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950"><p>The upload response was not confirmed. Do not upload the file again until the title-document list has been refreshed.</p><Button type="button" variant="secondary" className="mt-2" onClick={() => void loadDocuments(selectedPropertyPublicReference).then(() => setUploadOutcomeUnknown(false))}>Refresh documents and review</Button></div> : null}
+            {cooldown.seconds > 0 ? <p role="status">Try uploading again in {cooldown.seconds} seconds.</p> : null}
+            {uploadOutcomeUnknown ? <div role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950"><p>The upload response was not confirmed. Do not upload the file again until the title-document list has been refreshed.</p><Button type="button" variant="secondary" className="mt-2" onClick={() => void loadDocuments(selectedPropertyId).then(ok => setVaultReviewed(ok === true))}>Refresh documents and review</Button>{vaultReviewed ? <Button type="button" variant="secondary" className="mt-2" onClick={() => { setUploadOutcomeUnknown(false); setVaultReviewed(false); setUploadFile(null); }}>I checked the vault; start a new upload</Button> : null}</div> : null}
             {titleUploadStepUp.error && !titleUploadStepUp.challenge ? <p role="alert" className="mt-3 text-xs text-error">{titleUploadStepUp.error}</p> : null}
             <p className="mt-3 text-xs text-secondary">Title document formats accepted: PDF, JPEG, PNG, and WebP. PDFs are stored as raw files; images are stored as image files.</p>
             {riskFlags.length ? (
@@ -423,14 +450,7 @@ const LandlordTitleVerifications = () => {
               </div>
             ) : null}
             {submissionError ? <p role="alert" className="mt-3 text-sm text-red-700">{submissionError}</p> : null}
-            </> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-5" role="status">
-              <h2 className="text-lg font-bold text-amber-950">Phone verification needed</h2>
-              <p className="mt-2 text-sm text-amber-900">Confirm your account phone number before uploading a title document or submitting one for legal review.</p>
-              {user?.phoneVerified === false ? <Link className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:opacity-90" to="/dashboard/landlord/settings">Go to account settings</Link> : <>
-                <p className="mt-2 text-sm text-amber-900">We can’t confirm your phone status right now. Check your account settings and refresh this page.</p>
-                <Link className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:opacity-90" to="/dashboard/landlord/settings">Check account settings</Link>
-              </>}
-            </div>}
+            </>}
           </section>
 
           <aside className="rounded-xl bg-surface-container-low p-6">
@@ -477,6 +497,7 @@ const LandlordTitleVerifications = () => {
             </div>
           )}
         </section>
+        <StepUpDialog challenge={verificationStepUp.challenge} busy={verificationStepUp.busy || submittingVerification} error={verificationStepUp.error} onCancel={verificationStepUp.cancel} onSubmit={async code => (await verificationStepUp.complete(code)).ok} />
         <StepUpDialog challenge={titleUploadStepUp.challenge} busy={uploading || titleUploadStepUp.busy} error={titleUploadStepUp.error} onCancel={titleUploadStepUp.cancel} onSubmit={submitTitleUploadStepUp} />
         <StepUpDialog challenge={feeOrderStepUp.challenge} busy={feeOrderStepUp.busy} error={feeOrderStepUp.error} onCancel={feeOrderStepUp.cancel} onSubmit={completeFeeOrder} />
       </main>

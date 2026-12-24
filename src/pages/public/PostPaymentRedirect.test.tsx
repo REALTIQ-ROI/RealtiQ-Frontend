@@ -14,7 +14,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), info: vi.fn() } }));
 vi.mock('../../contexts/AuthContext', () => ({
   useAuth: vi.fn(() => ({ isAuthenticated: true, user: { _id: 'buyer1', role: 'buyer' }, activeProfile: { id: 'buyer-profile', kind: 'buyer' } })),
 }));
-vi.mock('../../services/paymentService', () => ({ paymentService: { getPendingPaymentReference: vi.fn(), verifyPayment: vi.fn(), clearPendingPayment: vi.fn() } }));
+vi.mock('../../services/paymentService', () => ({ paymentService: { getPendingPaymentReference: vi.fn(), getPendingPaymentResourceKey: vi.fn(), verifyPayment: vi.fn(), clearPendingPayment: vi.fn() } }));
 vi.mock('../../services/escrowService', () => ({ escrowService: { getPendingId: vi.fn(), getPendingReference: vi.fn(), get: vi.fn(), clearPending: vi.fn() } }));
 vi.mock('../../services/cartService', () => ({
   cartService: {
@@ -28,6 +28,7 @@ vi.mock('../../services/titleDocumentService', () => ({
   titleDocumentService: {
     getPendingPayment: vi.fn(() => ({ documentId: null, propertyId: null, reference: null, profileId: null })),
     accessStatus: vi.fn(),
+    visitorAccessStatus: vi.fn(),
     clearPendingPayment: vi.fn(),
     openViewer: vi.fn(),
   },
@@ -56,11 +57,23 @@ describe('PostPaymentRedirect', () => {
     vi.mocked(titleDocumentService.accessStatus).mockResolvedValue({ hasAccess: true, purchaseState: 'active', paymentRequired: false, price: 5000, mode: 'view_once', remainingViews: 1 });
     render(<MemoryRouter initialEntries={['/post-payment-redirect?reference=RTQ-DOC-PAY-1']}><PostPaymentRedirect /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Document access ready' })).toBeInTheDocument();
-    expect(screen.getByText(/server confirms that this Buyer profile has document access/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open protected viewer' })).toBeInTheDocument();
+    expect(screen.getByText(/Payment is confirmed. You can view the document now/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View document' })).toBeInTheDocument();
     expect(titleDocumentService.openViewer).not.toHaveBeenCalled();
     expect(titleDocumentService.accessStatus).toHaveBeenCalledWith('doc1');
     expect(paymentService.verifyPayment).not.toHaveBeenCalled();
+  });
+  it('checks public access after payment without treating the redirect as confirmation', async () => {
+    vi.mocked(escrowService.getPendingId).mockReturnValue(null);
+    vi.mocked(escrowService.getPendingReference).mockReturnValue(null);
+    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: false, activeProfile: null } as ReturnType<typeof useAuth>);
+    vi.mocked(titleDocumentService.getPendingPayment).mockReturnValue({ documentId: 'doc1', propertyId: 'prop1', reference: 'RTQ-DOC-PAY-1', profileId: null });
+    vi.mocked(titleDocumentService.visitorAccessStatus).mockResolvedValue({ hasAccess: false, purchaseState: 'processing', paymentRequired: true, price: 5000 });
+    render(<MemoryRouter initialEntries={['/post-payment-redirect?reference=RTQ-DOC-PAY-1']}><PostPaymentRedirect /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Checking document access' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View document' })).not.toBeInTheDocument();
+    expect(titleDocumentService.visitorAccessStatus).toHaveBeenCalledWith('doc1');
+    expect(titleDocumentService.openViewer).not.toHaveBeenCalled();
   });
   it('keeps document access pending when the current server status has not activated access', async () => {
     vi.mocked(escrowService.getPendingId).mockReturnValue(null);
@@ -92,7 +105,7 @@ describe('PostPaymentRedirect', () => {
       verified: false,
     });
     render(<MemoryRouter initialEntries={['/post-payment-redirect?reference=pending-ref']}><PostPaymentRedirect /></MemoryRouter>);
-    expect(await screen.findByText(/provider has not confirmed this payment yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/payment has not been confirmed yet/i)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Payment Successful' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Payment Failed' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check payment status again' })).toBeInTheDocument();
@@ -169,7 +182,7 @@ describe('PostPaymentRedirect', () => {
     vi.mocked(protectedMediaService.getOrder).mockResolvedValue({ order: { id: 'order-1', kind: 'purchase', itemId: 'item-1', paymentReference: 'media-ref', amountMinor: 400000, currency: 'NGN', state: 'pending', checkoutUrl: null, expiresAt: null, lastErrorCode: null, createdAt: '', updatedAt: '' }, paymentStatus: 'pending' });
     render(<MemoryRouter initialEntries={['/post-payment-redirect?reference=media-ref']}><PostPaymentRedirect /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Protected media order pending' })).toBeInTheDocument();
-    expect(screen.getByText(/server has not confirmed access yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/payment is still being checked/i)).toBeInTheDocument();
     expect(protectedMediaService.getOrder).toHaveBeenCalledWith('order-1');
     expect(protectedMediaService.clearPendingOrder).not.toHaveBeenCalled();
     expect(paymentService.verifyPayment).not.toHaveBeenCalled();

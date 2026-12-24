@@ -4,12 +4,13 @@ import { ApiRequestError } from '../../lib/axios';
 import { useBoundStepUp } from '../../hooks/useBoundStepUp';
 import { projectService, type UnitTypeDto } from '../../services/projectService';
 import type { ProjectDetail } from '../../types';
-import { reconcileCanonicalFieldRegistry, serializeCanonicalMutationDrafts, type CanonicalMutationDraft } from '../../utils/canonicalFieldRegistry';
+import { canonicalMutationAllowed, reconcileCanonicalFieldRegistry, serializeCanonicalMutationDrafts, type CanonicalMutationDraft } from '../../utils/canonicalFieldRegistry';
 import { useCanonicalFieldDictionary } from '../../hooks/useCanonicalFieldDictionary';
 import CanonicalFieldMutationsEditor from '../canonical/CanonicalFieldMutationsEditor';
 import StepUpDialog from '../auth/StepUpDialog';
 import ActionConfirmModal from '../proxyNetwork/ActionConfirmModal';
 import Button from '../ui/Button';
+import { removeCanonicalMediaReference } from '../../utils/listingMediaRemoval';
 import { dictionaryVocabularyOptions, fieldVocabularyLabel, propertyTypesForCategory } from '../../utils/propertyVocabulary';
 
 interface UnitTypeManagementProps {
@@ -41,6 +42,20 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
   const stepUp = useBoundStepUp<unknown>();
   const { dictionary } = useCanonicalFieldDictionary();
   const registry = useMemo(() => dictionary ? reconcileCanonicalFieldRegistry(dictionary) : [], [dictionary]);
+  const mediaFields = ['unitTypePhotos', 'unitTypeRenders', 'recordedWalkthrough'];
+  const removeTypeMedia = (type: UnitTypeDto, field: string, index: number) => {
+    setDrafts(current => {
+      const existing = current[type.id] ?? [];
+      const draft = existing.find(item => item.field === field);
+      let values: unknown = type.canonicalFields[field];
+      if (draft?.operation === 'set') {
+        try { values = JSON.parse(draft.rawValue); } catch { return current; }
+      } else if (draft) return current;
+      if (!Array.isArray(values)) return current;
+      const remaining = removeCanonicalMediaReference(values, index, field === 'unitTypePhotos');
+      return { ...current, [type.id]: [...existing.filter(item => item.field !== field), { field, operation: 'set', rawValue: JSON.stringify(remaining) }] };
+    });
+  };
   const categoryOptions = useMemo(() => dictionaryVocabularyOptions(dictionary, 'categories', dictionary?.fields.find((field) => field.key === 'category')), [dictionary]);
   const allPropertyTypeOptions = useMemo(() => dictionaryVocabularyOptions(dictionary, 'propertyTypes', dictionary?.fields.find((field) => field.key === 'propertyType')), [dictionary]);
   const selectedCategoryKey = categoryOptions.find((option) => option.value === category)?.key ?? category;
@@ -207,7 +222,26 @@ const UnitTypeManagement = ({ project, onChanged }: UnitTypeManagementProps) => 
     {stepUp.error ? <p role="alert" className="rounded-lg bg-error-container p-3 text-sm text-on-error-container">{stepUp.error}</p> : null}
     {types.map((unitType) => <details key={unitType.id} className="rounded-lg border border-outline-variant/20 p-4">
       <details className="mt-2 rounded bg-surface-container-low p-3 text-xs"><summary className="cursor-pointer font-bold">Details used by this type and its units</summary><p className="mt-2 text-secondary">Values saved here are shared with units unless a unit has its own value.</p><dl className="mt-2 grid gap-2 sm:grid-cols-2">{[...new Set([...Object.keys(unitType.canonicalFields), ...Object.keys(unitType.effectiveFields)])].map((key) => <div key={key} className="rounded bg-white p-2"><dt className="font-semibold">{fieldLabel(key)}</dt><dd className="mt-1">Saved on this type: {Object.prototype.hasOwnProperty.call(unitType.canonicalFields, key) ? formatValue(key, unitType.canonicalFields[key]) : 'No value saved'}</dd><dd>Value used by units: {Object.prototype.hasOwnProperty.call(unitType.effectiveFields, key) ? formatValue(key, unitType.effectiveFields[key]) : 'Not available'}</dd><dd className="text-secondary">{unitType.fieldSources[key]?.sourceLevel === 'project' ? 'From the project' : unitType.fieldSources[key]?.sourceLevel === 'unitType' || unitType.fieldSources[key]?.sourceLevel === 'unit_type' ? 'From this unit type' : unitType.fieldSources[key]?.sourceLevel === 'unit' ? 'Set on the unit' : ''}</dd></div>)}</dl>{impactById[unitType.id] ? <p className="mt-3 font-semibold">This change affects {impactById[unitType.id].affectedUnits} unit(s). {Object.entries(impactById[unitType.id].fields).map(([field, impact]) => `${fieldLabel(field)}: ${impact.inheritingUnits} use this value, ${impact.overriddenUnits} keep their own value`).join(' · ')}</p> : null}</details>
+      <p className="mt-3 text-xs text-secondary">To change an inherited transaction fee payer, edit the project or add the fee payer to this unit type’s shared details where permitted.</p>
       <CanonicalFieldMutationsEditor target="unit_type" title="Edit shared details" value={drafts[unitType.id] ?? []} onChange={(value) => setDrafts((current) => ({ ...current, [unitType.id]: value }))} canonicalFields={unitType.canonicalFields} effectiveFields={unitType.effectiveFields} fieldSources={unitType.fieldSources} />
+      {mediaFields.map(field => {
+        const saved = unitType.canonicalFields[field];
+        const draft = drafts[unitType.id]?.find(item => item.field === field);
+        let values: unknown = saved;
+        if (draft?.operation === 'set') { try { values = JSON.parse(draft.rawValue); } catch { return null; } }
+        else if (draft) values = [];
+        if (!Array.isArray(saved) || !saved.length || !Array.isArray(values) ||
+          !canonicalMutationAllowed(registry.find(item => item.key === field), 'unit_type', 'set')) return null;
+        return <div key={field} className="mt-3 rounded-lg border p-3">
+          <p className="text-sm font-bold">{fieldLabel(field)}</p>
+          <p className="text-xs text-secondary">Changes take effect after saving the type.</p>
+          {values.map((_, index) => <button key={index} type="button" disabled={savingTypeId === unitType.id}
+            className="mt-2 mr-3 text-xs font-bold text-primary underline" onClick={() => removeTypeMedia(unitType, field, index)}>Remove item {index + 1} on save</button>)}
+          {draft ? <button type="button" className="mt-2 text-xs font-bold underline" onClick={() => setDrafts(current => ({
+            ...current, [unitType.id]: (current[unitType.id] ?? []).filter(item => item.field !== field),
+          }))}>Restore saved media</button> : null}
+        </div>;
+      })}
       <div className="mt-3 flex flex-wrap gap-2"><Button type="button" disabled={savingTypeId === unitType.id || !(drafts[unitType.id]?.length)} onClick={() => void saveType(unitType)}>{savingTypeId === unitType.id ? 'Saving…' : 'Save type fields'}</Button></div>
       <details className="mt-3 border-t border-outline-variant/20 pt-3"><summary className="cursor-pointer text-xs font-bold text-secondary">Advanced type actions</summary><p className="mt-2 text-xs text-secondary">You can remove this unit type only when no current or past units use it.</p><Button type="button" variant="secondary" className="mt-2" disabled={Boolean(stepUp.challenge) || stepUp.busy} onClick={() => setTypePendingRemoval(unitType)}>Remove unused type</Button></details>
     </details>)}

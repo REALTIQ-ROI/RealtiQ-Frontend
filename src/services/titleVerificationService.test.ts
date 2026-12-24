@@ -20,10 +20,13 @@ describe('titleVerificationService', () => {
   it('sends admin approve, reject, and revoke payloads with bound step-up', async () => {
     mockedApi.patch.mockResolvedValue({ data: { verification: { verificationId: 'tv1', status: 'published' } } });
 
-    await titleVerificationService.reviewTitleVerification('tv1', { decision: 'approve', reviewNotes: 'Reviewed.' }, 'challenge-approve');
+    await titleVerificationService.reviewTitleVerification('tv1', { decision: 'approve', reviewNotes: 'Reviewed.', legalProvenance: {
+      sourceKey: 'official_registry', checkedKeys: ['record_match'], checkedAt: '2026-12-23T13:50:00.000Z', sourceReference: 'Docket 123',
+    } }, 'challenge-approve');
     expect(mockedApi.patch).toHaveBeenCalledWith('/title-verifications/tv1/review', {
       decision: 'approve',
       reviewNotes: 'Reviewed.',
+      legalProvenance: { sourceKey: 'official_registry', checkedKeys: ['record_match'], checkedAt: '2026-12-23T13:50:00.000Z', sourceReference: 'Docket 123' },
     }, { headers: { 'X-Step-Up-Challenge': 'challenge-approve' } });
 
     await titleVerificationService.reviewTitleVerification('tv1', { decision: 'reject', rejectionReason: 'Mismatch.' }, 'challenge-reject');

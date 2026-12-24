@@ -1,18 +1,25 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import NotificationMessage from '../ui/NotificationMessage';
+import { readProjectPin } from '../../utils/projectPin';
+import { addressFromCanonicalFields, formatCanonicalPropertyAddress } from '../../utils/propertyAddress';
 import { ApiRequestError } from '../../lib/axios';
+import { listingMediaIssueMessages, listingMediaReferences } from '../../utils/listingMedia';
+import { assertMediaProfile } from '../../utils/listingMediaRemoval';
 import MediaUploader from './MediaUploader';
+import { readPropertyWizardDraft, writePropertyWizardDraft, clearPropertyWizardDraft } from './propertyWizardDraft';
 import LocationCascadeFields from './LocationCascadeFields';
 import { resolveCurrentLocationCascade, type LocationCascadeSelection, type LocationSuggestionLevel } from '../../services/locationService';
-import { documentService } from '../../services/documentService';
+import { RequiredMark, FieldError } from '../ui/RequiredMark';
+import { TitleDocumentStaging } from '../title/TitleDocumentStaging';
 import { projectService } from '../../services/projectService';
 import type { CreatePropertyPayload, TitleDocumentUploadMetadata } from '../../services/propertyService';
-import type { ListingType, MediaItem, OffPlanDevelopmentStatus, OffPlanPaymentMilestone, ProjectCard, Property, PropertyPaymentType, TitleDocumentPolicyMode, TitleDocumentType } from '../../types';
-import { documentTypeLabel } from '../../utils/titleVerification';
+import type { ListingType, MediaItem, OffPlanDevelopmentStatus, OffPlanPaymentMilestone, ProjectCard, Property, PropertyPaymentType } from '../../types';
 import StructuredFactsFields from './StructuredFactsFields';
 import { sellerStructuredFacts, validateStructuredFacts } from '../../features/phase45/structuredFacts';
 import type { StructuredPropertyFacts } from '../../types/phase45';
 import { parseCanonicalInput, serializeCanonicalChanges } from '../../utils/canonicalFieldRegistry';
+import { PropertyListingDetails, propertyDetailKeys, propertyDetailSections } from './PropertyListingDetails';
 import CanonicalFieldMutationsEditor from '../canonical/CanonicalFieldMutationsEditor';
 import { useCanonicalFieldDictionary } from '../../hooks/useCanonicalFieldDictionary';
 import { canonicalMutationAllowed, reconcileCanonicalFieldRegistry, serializeCanonicalMutationDrafts, type CanonicalMutationDraft } from '../../utils/canonicalFieldRegistry';
@@ -24,6 +31,9 @@ import {
   propertyPaymentTypeLabels,
 } from '../../utils/propertyPaymentTypes';
 import { amenityGroupsForField, dictionaryVocabularyOptions, fieldVocabularyOptions, propertyTypesForCategory } from '../../utils/propertyVocabulary';
+import { isTransactionFeePayer, listingBlockerErrors, listingBlockers, listingControl, transactionFeePayers } from '../../utils/listingReadiness';
+
+const commercialExtraFields = ['commercialUse', 'powerCapacity', 'powerBackup'];
 
 export type PropertyFormPayload = Omit<CreatePropertyPayload, 'publicationAction'> & {
   publicationAction?: 'save_draft' | 'submit_for_review';
@@ -36,6 +46,10 @@ interface PropertyFormProps {
   submitLabel?: string;
   allowSubmitForReview?: boolean;
   mode?: 'create' | 'edit';
+  localDraftScope?: string;
+  mediaIssues?: Array<{ field: string; code?: string }>;
+  onMediaIssuesCleared?: () => void;
+  submissionError?: ApiRequestError | null;
 }
 
 const LISTING_TYPE_OPTIONS: Array<{ value: ListingType; label: string }> = [
@@ -43,36 +57,12 @@ const LISTING_TYPE_OPTIONS: Array<{ value: ListingType; label: string }> = [
   { value: 'off_plan', label: 'Off-Plan' },
 ];
 const DEVELOPMENT_STATUS_OPTIONS: OffPlanDevelopmentStatus[] = ['planned', 'pre_construction', 'foundation', 'structural', 'roofing', 'finishing', 'completed'];
-const TITLE_DOCUMENT_ACCEPT = '.pdf,image/jpeg,image/png,image/webp';
-const MAX_TITLE_DOCUMENT_BYTES = 50 * 1024 * 1024;
-
-interface TitleDocumentRow {
-  key: string;
-  file: File | null;
-  documentType: string;
-  title: string;
-  mode: TitleDocumentPolicyMode;
-  assetId?: string;
-  expiresAt?: string;
-  progress: number;
-  status: 'idle' | 'uploading' | 'staged' | 'failed';
-  error?: string;
-}
-
-const createTitleDocumentRow = (): TitleDocumentRow => ({
-  key: crypto.randomUUID(),
-  file: null,
-  documentType: '',
-  title: '',
-  mode: 'private',
-  progress: 0,
-  status: 'idle',
-});
-
 const inputClass =
   'w-full bg-surface-container-low rounded-lg px-4 py-3 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all';
 const labelClass = 'block text-[11px] font-bold uppercase tracking-widest text-secondary mb-1.5';
 const errorClass = 'text-error text-xs mt-1';
+const AddressFieldFeedback = ({ field, message }: { field: string; message?: string }) =>
+  message ? <span id={`address-validation-${field}`} className="sr-only">{message}</span> : null;
 
 const canonicalText = (fields: Record<string, unknown> | undefined, key: string): string => {
   const value = fields?.[key];
@@ -110,8 +100,8 @@ const savedCanonicalValue = (fields: Record<string, unknown>, key: string): stri
   if (value === 0) return '0 (explicit)';
   if (value === '') return 'Empty string (explicit)';
   if (key === 'projectPin' && value && typeof value === 'object') {
-    const pin = value as { lat?: unknown; lng?: unknown };
-    return `${String(pin.lat ?? '—')}, ${String(pin.lng ?? '—')}`;
+    const pin = readProjectPin(value);
+    return `${String(pin?.latitude ?? '—')}, ${String(pin?.longitude ?? '—')}`;
   }
   if (Array.isArray(value)) return value.map(String).join(', ') || 'Empty array (explicit)';
   return typeof value === 'string' || typeof value === 'number' ? String(value) : 'Current value';
@@ -124,7 +114,8 @@ const validate = (data: PropertyFormPayload & { status?: string }, mode: 'create
   if (!priceOnApplication && data.price === undefined && mode === 'create' && submittingForReview) errs.price = 'Enter an asking price or select Price on application.';
   if (data.price !== undefined && data.price < 0) errs.price = 'Price cannot be negative';
   if (data.price !== undefined && !Number.isFinite(data.price)) errs.price = 'Price must be a valid number';
-  if (mode === 'create' && submittingForReview && !data.location?.trim()) errs.location = 'Location is required';
+  if (mode === 'create' && submittingForReview && !data.location?.trim() &&
+    !data.canonicalFields?.streetAddress && !data.canonicalFields?.estateAccessStreet) errs.location = 'Enter a location or the applicable street address.';
   if (!data.propertyType && mode === 'create' && submittingForReview) errs.propertyType = 'Property type is required';
   if (data.bedrooms !== undefined && (!Number.isInteger(data.bedrooms) || data.bedrooms < 0)) errs.bedrooms = 'Bedrooms must be a non-negative whole number';
   if (data.bathrooms !== undefined && (!Number.isInteger(data.bathrooms) || data.bathrooms < 0)) errs.bathrooms = 'Bathrooms must be a non-negative whole number';
@@ -171,6 +162,18 @@ const validate = (data: PropertyFormPayload & { status?: string }, mode: 'create
   return errs;
 };
 
+const propertyStepForError = (key: string) => {
+      if (key === 'transactionFeePayer') return 3;
+      if (key === 'bedrooms' || key === 'bathrooms') return 0;
+      if (propertyDetailKeys.has(key)) return 2;
+      if (/titleDocuments|^media$/.test(key)) return 4;
+      if (/^(paymentTypes|paymentOptions)$/.test(key)) return 3;
+      if (key === 'location') return 0;
+      if (/location|state|lga|area|coordinates|street|houseNumber|estate|gated|accessRoad/i.test(key)) return 1;
+      if (/title|headline|description|price|category|propertyType|bedrooms|bathrooms|currency|buildStage|projectId|canonicalUnitTypeId|unitNumber/i.test(key)) return 0;
+      return 2;
+    };
+
 const PropertyForm = ({
   initialData,
   onSubmit,
@@ -178,6 +181,10 @@ const PropertyForm = ({
   submitLabel = 'Save Property',
   allowSubmitForReview = false,
   mode = 'create',
+  localDraftScope,
+  mediaIssues,
+  onMediaIssuesCleared,
+  submissionError,
 }: PropertyFormProps) => {
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const initialProject = initialData?.project;
@@ -186,24 +193,27 @@ const PropertyForm = ({
   const initialPriceOnApplication = initialCanonical?.priceOnApplication === true;
   const initialFormTitle = typeof initialCanonical?.headline === 'string' ? initialCanonical.headline : initialData?.title ?? '';
   const initialFormDescription = typeof initialCanonical?.description === 'string' ? initialCanonical.description : initialData?.description ?? '';
-  const initialPin = initialCanonical?.projectPin && typeof initialCanonical.projectPin === 'object'
-    ? initialCanonical.projectPin as { lat?: unknown; lng?: unknown }
-    : undefined;
+  const initialPin = readProjectPin(initialCanonical?.projectPin);
+  const [action, setAction] = useState<'save_draft' | 'submit_for_review'>(allowSubmitForReview ? 'submit_for_review' : 'save_draft');
   const [title, setTitle] = useState(initialFormTitle);
   const [price, setPrice] = useState(initialPriceOnApplication ? '' : canonicalTextOrFallback(initialCanonical, 'askingPrice', initialData?.price));
   const [location, setLocation] = useState(initialData?.location ?? '');
   const [propertyType, setPropertyType] = useState(canonicalTextOrFallback(initialCanonical, 'propertyType', initialData?.propertyType));
   const [bedrooms, setBedrooms] = useState(initialData?.bedrooms?.toString() ?? '');
-  const [bathrooms, setBathrooms] = useState(initialData?.bathrooms?.toString() ?? '');
-  const [internalFloorArea, setInternalFloorArea] = useState(() => canonicalText(initialCanonical, 'internalFloorArea'));
+  const [bathrooms, setBathrooms] = useState(() => canonicalTextOrFallback(initialCanonical, 'fullBathrooms', initialData?.bathrooms));
+  const [transactionFeePayer, setTransactionFeePayer] = useState(() => {
+    const saved = initialCanonical?.transactionFeePayer;
+    return isTransactionFeePayer(saved) ? saved : '';
+  });
+  const [internalFloorArea, setInternalFloorArea] = useState(() => canonicalText(initialCanonical, 'internalFloorArea') || String(initialData?.structuredFacts?.areas?.buildingSquareMetres ?? ''));
   const [structuredFacts, setStructuredFacts] = useState<StructuredPropertyFacts>(() => sellerStructuredFacts(initialData?.structuredFacts ?? {}));
   const [structuredFactsTouched, setStructuredFactsTouched] = useState(false);
   const [description, setDescription] = useState(initialFormDescription);
   const [category, setCategory] = useState(canonicalTextOrFallback(initialCanonical, 'category', initialData?.category));
   const [completionStage, setCompletionStage] = useState(() => canonicalTextOrFallback(initialCanonical, 'buildStage', initialData?.completionStage));
-  const [currency, setCurrency] = useState(canonicalTextOrFallback(initialCanonical, 'currency', initialData?.currency));
-  const [coordinatesLat, setCoordinatesLat] = useState((typeof initialPin?.lat === 'number' ? initialPin.lat : initialData?.coordinates?.lat)?.toString() ?? '');
-  const [coordinatesLng, setCoordinatesLng] = useState((typeof initialPin?.lng === 'number' ? initialPin.lng : initialData?.coordinates?.lng)?.toString() ?? '');
+  const [currency, setCurrency] = useState(() => canonicalTextOrFallback(initialCanonical, 'currency', initialData?.currency).toUpperCase());
+  const [coordinatesLat, setCoordinatesLat] = useState((initialPin?.latitude ?? initialData?.coordinates?.lat)?.toString() ?? '');
+  const [coordinatesLng, setCoordinatesLng] = useState((initialPin?.longitude ?? initialData?.coordinates?.lng)?.toString() ?? '');
   const [priceChangeReason, setPriceChangeReason] = useState('');
   const [amenities, setAmenities] = useState<string[]>(initialData?.amenities ?? []);
   const [paymentOptions, setPaymentOptions] = useState<string[]>(() => Array.isArray(initialCanonical?.paymentOptions) ? initialCanonical.paymentOptions.filter((item): item is string => typeof item === 'string') : []);
@@ -213,7 +223,20 @@ const PropertyForm = ({
     const value = initialCanonical?.secondAskingPrice;
     return typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value : '';
   });
-  const [media, setMedia] = useState<MediaItem[]>(initialData?.media ?? []);
+  const [media, setMedia] = useState<MediaItem[]>(() => (initialData?.media ?? []).filter(item => !item.protectedMediaItem));
+  const [mediaUploadBusy, setMediaUploadBusy] = useState(false);
+  const [mediaUploadPending, setMediaUploadPending] = useState(false);
+  const [mediaItemErrors, setMediaItemErrors] = useState<Record<number, string>>({});
+  const changeMedia = useCallback((items: MediaItem[]) => {
+    setMedia(items);
+    setMediaItemErrors({});
+    onMediaIssuesCleared?.();
+    setErrors(current => {
+      if (!current.media) return current;
+      const { media: _media, ...rest } = current;
+      return rest;
+    });
+  }, [onMediaIssuesCleared]);
   const [locationSelection, setLocationSelection] = useState<LocationCascadeSelection>({});
   const [locationLabels, setLocationLabels] = useState<Partial<Record<LocationSuggestionLevel, string>>>({});
   const [accessRoadConditions, setAccessRoadConditions] = useState<string[]>(() => Array.isArray(initialCanonical?.accessRoadConditions) ? initialCanonical.accessRoadConditions.filter((item): item is string => typeof item === 'string') : []);
@@ -249,6 +272,7 @@ const PropertyForm = ({
   const [projectId, setProjectId] = useState(initialProjectId);
   const [canonicalUnitTypeId, setCanonicalUnitTypeId] = useState(initialData?.canonicalUnitTypeId ?? '');
   const [projectUnitTypes, setProjectUnitTypes] = useState<ProjectUnitTypeSummary[]>([]);
+  const [inheritedProjectAddress, setInheritedProjectAddress] = useState('');
   const [unitTypesLoading, setUnitTypesLoading] = useState(false);
   const [unitTypesError, setUnitTypesError] = useState<string | null>(null);
   const [canonicalMutationDrafts, setCanonicalMutationDrafts] = useState<CanonicalMutationDraft[]>([]);
@@ -280,11 +304,263 @@ const PropertyForm = ({
   const [refundPolicy, setRefundPolicy] = useState(initialData?.offPlan?.refundPolicy ?? '');
   const [riskDisclosure, setRiskDisclosure] = useState(initialData?.offPlan?.riskDisclosure ?? '');
   const [milestones, setMilestones] = useState<OffPlanPaymentMilestone[]>(initialData?.offPlan?.paymentMilestones ?? []);
-  const [titleDocumentRows, setTitleDocumentRows] = useState<TitleDocumentRow[]>([]);
-  const [uploadingTitleDocument, setUploadingTitleDocument] = useState(false);
+  const projectUnit = mode === 'create' && Boolean(projectId || initialProjectId);
+  const reviewRequired = mode === 'create' && !projectUnit && allowSubmitForReview && action === 'submit_for_review';
+  const applicableAddress = gatedEstate === 'true' ? estateAccessStreet.trim() : gatedEstate === 'false' ? streetAddress.trim() : '';
+  const locationRequired = reviewRequired && !applicableAddress;
+  const addressRequired = reviewRequired && !location.trim();
+  const addressPreview = formatCanonicalPropertyAddress({ gatedEstate, streetAddress, houseNumber, unitOrFlatNumber, estateAccessStreet, estateInternalStreet, estateHouseUnitNumber });
+  const selectedProject = projects.find(project => project._id === projectId);
+  const projectAddressPreview = inheritedProjectAddress || (selectedProject ? [selectedProject.location?.area, selectedProject.location?.city, selectedProject.location?.state].filter(Boolean).join(', ') : '');
+  const [titleDocuments, setTitleDocuments] = useState<TitleDocumentUploadMetadata[]>([]);
+  const [titleDocumentsPending, setTitleDocumentsPending] = useState(false);
+  const [titleUploadBusy, setTitleUploadBusy] = useState(false);
+  const [stagingRevision, setStagingRevision] = useState(0);
+  const updateTitleDocuments = useCallback((documents: TitleDocumentUploadMetadata[], pending: boolean) => {
+    setTitleDocuments(documents); setTitleDocumentsPending(pending);
+    if (!pending) setErrors(current => {
+      if (!current.titleDocuments) return current;
+      const { titleDocuments: _resolved, ...remaining } = current;
+      return remaining;
+    });
+  }, []);
   const [submitting, setSubmitting] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const saving = isLoading || uploadingTitleDocument || submitting;
+  const [submittedAction, setSubmittedAction] = useState<'save_draft' | 'submit_for_review' | null>(null);
+  const [validationErrors, setErrors] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!submissionError) return;
+    const rows = listingBlockers(submissionError);
+    if (!rows.length && ['LISTING_RESERVE_EXCEEDS_ASKING', 'DECISION_POA_RESERVE_BOUND_REQUIRED'].includes(submissionError.code ?? ''))
+      rows.push({ field: 'reservePrice', code: submissionError.code });
+    if (rows.length) {
+      setErrors(listingBlockerErrors(rows));
+      const known = new Set(['title', 'description', 'price', 'propertyType', 'category', 'currency', 'bedrooms', 'bathrooms', 'transactionFeePayer', 'paymentOptions', 'reservePrice', ...propertyDetailKeys]);
+      if (submissionError.requestId && rows.some(row => !known.has(listingControl(row.field))))
+        toast.error(`Some listing details need review. Contact support with reference ${submissionError.requestId} if you cannot locate the field.`, { id: 'property-validation' });
+    }
+  }, [submissionError]);
+  useEffect(() => {
+    if (!mediaIssues?.length) return;
+    const issues = listingMediaIssueMessages(mediaIssues);
+    if (!Object.keys(issues).length) return;
+    setMediaItemErrors(issues);
+    setErrors(current => ({ ...current, media: 'Check the highlighted media files before saving.' }));
+  }, [mediaIssues]);
+  const validationProps = (key: string) => ({
+    'aria-invalid': Boolean(validationErrors[key]) || undefined,
+    'aria-describedby': validationErrors[key] ? `form-validation-${key}` : undefined,
+  });
+  // Validation messages are delivered through the global notification system.
+  const errors: Record<string, string> = {};
+
+  const wizard = mode === 'create';
+  const [step, setStep] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const previousStep = useRef(step);
+  useLayoutEffect(() => {
+    if (wizard && previousStep.current !== step) {
+      formRef.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    }
+    previousStep.current = step;
+  }, [step, wizard]);
+  const [hydrated, setHydrated] = useState(false);
+  const [restoredNotice, setRestoredNotice] = useState(false);
+  const [localStorageUnavailable, setLocalStorageUnavailable] = useState(false);
+  const [privateFilesNotice, setPrivateFilesNotice] = useState(false);
+  const [restored] = useState(() => localDraftScope ? readPropertyWizardDraft(localDraftScope) : null);
+  const finished = useRef(false);
+  const snapshot = {
+    title,
+    price,
+    location,
+    propertyType,
+    bedrooms,
+    bathrooms,
+    transactionFeePayer,
+    internalFloorArea,
+    structuredFacts,
+    structuredFactsTouched,
+    description,
+    category,
+    completionStage,
+    currency,
+    coordinatesLat,
+    coordinatesLng,
+    priceChangeReason,
+    amenities,
+    paymentOptions,
+    paymentOptionsTouched,
+    priceOnApplication,
+    secondAskingPrice,
+    media: media.filter(item => /^https?:\/\//i.test(item.url)),
+    locationSelection,
+    locationLabels,
+    accessRoadConditions,
+    accessRoadTouched,
+    listingKind,
+    advertiserDisplay,
+    propertyLiveVideo,
+    otherAmenity,
+    gatedEstate,
+    estateName,
+    streetAddress,
+    houseNumber,
+    unitOrFlatNumber,
+    estateAccessStreet,
+    estateInternalStreet,
+    estateHouseUnitNumber,
+    commercialFrontage,
+    commercialFloorsOrUnits,
+    loadingVehicleAccess,
+    loadingVehicleAccessType,
+    liftCount,
+    fitOut,
+    paymentTypes,
+    projectId,
+    canonicalUnitTypeId,
+    canonicalMutationDrafts: canonicalMutationDrafts.filter(draft => draft.field !== 'reservePrice'),
+    unitNumber,
+    listingType,
+    offPlanTouched,
+    developmentStatus,
+    constructionProgress,
+    expectedCompletionDate,
+    constructionStartDate,
+    handoverDate,
+    reservationAmount,
+    minimumInitialDeposit,
+    offPlanInstallmentAvailable,
+    installmentDurationMonths,
+    paymentPlanDescription,
+    totalUnitsPlanned,
+    unitsAvailable,
+    unitType,
+    floorPlanAvailable,
+    showUnitAvailable,
+    developerGuaranteeInformation,
+    refundPolicy,
+    riskDisclosure,
+    milestones
+  };
+  type Snapshot = typeof snapshot;
+  const latest = useRef({ snapshot, step, privateFiles: false });
+  latest.current = { snapshot, step, privateFiles: titleDocumentsPending || titleDocuments.length > 0 || privateFilesNotice };
+
+  useEffect(() => {
+    if (!wizard) return;
+    const saved = restored;
+    if (saved) {
+      const draft = saved.values as Partial<Snapshot>;
+      if (draft.title !== undefined) setTitle(draft.title);
+      if (draft.price !== undefined) setPrice(draft.price);
+      if (draft.location !== undefined) setLocation(draft.location);
+      if (draft.propertyType !== undefined) setPropertyType(draft.propertyType);
+      if (draft.bedrooms !== undefined) setBedrooms(draft.bedrooms);
+      if (draft.bathrooms !== undefined) setBathrooms(draft.bathrooms);
+      if (isTransactionFeePayer(draft.transactionFeePayer)) setTransactionFeePayer(draft.transactionFeePayer);
+      if (draft.internalFloorArea !== undefined) setInternalFloorArea(draft.internalFloorArea);
+      if (draft.structuredFacts !== undefined) setStructuredFacts(draft.structuredFacts);
+      if (draft.structuredFactsTouched !== undefined) setStructuredFactsTouched(draft.structuredFactsTouched);
+      if (draft.description !== undefined) setDescription(draft.description);
+      if (draft.category !== undefined) setCategory(draft.category);
+      if (draft.completionStage !== undefined) setCompletionStage(draft.completionStage);
+      if (draft.currency !== undefined) setCurrency(draft.currency.toUpperCase());
+      if (draft.coordinatesLat !== undefined) setCoordinatesLat(draft.coordinatesLat);
+      if (draft.coordinatesLng !== undefined) setCoordinatesLng(draft.coordinatesLng);
+      if (draft.priceChangeReason !== undefined) setPriceChangeReason(draft.priceChangeReason);
+      if (draft.amenities !== undefined) setAmenities(draft.amenities);
+      if (draft.paymentOptions !== undefined) setPaymentOptions(draft.paymentOptions);
+      if (draft.paymentOptionsTouched !== undefined) setPaymentOptionsTouched(draft.paymentOptionsTouched);
+      if (draft.priceOnApplication !== undefined) setPriceOnApplication(draft.priceOnApplication);
+      if (draft.secondAskingPrice !== undefined) setSecondAskingPrice(draft.secondAskingPrice);
+      if (draft.media !== undefined) {
+        const profileId = localStorage.getItem('activeProfileId');
+        const currentMedia = draft.media.filter(item => Boolean(profileId) && item.uploadProfileId === profileId);
+        setMedia(currentMedia);
+        if (currentMedia.length !== draft.media.length) toast.warning('Some draft uploads could not be matched to this profile. Upload them again before submitting.');
+      }
+      if (draft.locationSelection !== undefined) setLocationSelection(draft.locationSelection);
+      if (draft.locationLabels !== undefined) setLocationLabels(draft.locationLabels);
+      if (draft.accessRoadConditions !== undefined) setAccessRoadConditions(draft.accessRoadConditions);
+      if (draft.accessRoadTouched !== undefined) setAccessRoadTouched(draft.accessRoadTouched);
+      if (draft.listingKind !== undefined) setListingKind(draft.listingKind);
+      if (draft.advertiserDisplay !== undefined) setAdvertiserDisplay(draft.advertiserDisplay);
+      if (draft.propertyLiveVideo !== undefined) setPropertyLiveVideo(draft.propertyLiveVideo);
+      if (draft.otherAmenity !== undefined) setOtherAmenity(draft.otherAmenity);
+      if (draft.gatedEstate !== undefined) setGatedEstate(draft.gatedEstate);
+      if (draft.estateName !== undefined) setEstateName(draft.estateName);
+      if (draft.streetAddress !== undefined) setStreetAddress(draft.streetAddress);
+      if (draft.houseNumber !== undefined) setHouseNumber(draft.houseNumber);
+      if (draft.unitOrFlatNumber !== undefined) setUnitOrFlatNumber(draft.unitOrFlatNumber);
+      if (draft.estateAccessStreet !== undefined) setEstateAccessStreet(draft.estateAccessStreet);
+      if (draft.estateInternalStreet !== undefined) setEstateInternalStreet(draft.estateInternalStreet);
+      if (draft.estateHouseUnitNumber !== undefined) setEstateHouseUnitNumber(draft.estateHouseUnitNumber);
+      if (draft.commercialFrontage !== undefined) setCommercialFrontage(draft.commercialFrontage);
+      if (draft.commercialFloorsOrUnits !== undefined) setCommercialFloorsOrUnits(draft.commercialFloorsOrUnits);
+      if (draft.loadingVehicleAccess !== undefined) setLoadingVehicleAccess(draft.loadingVehicleAccess);
+      if (draft.loadingVehicleAccessType !== undefined) setLoadingVehicleAccessType(draft.loadingVehicleAccessType);
+      if (draft.liftCount !== undefined) setLiftCount(draft.liftCount);
+      if (draft.fitOut !== undefined) setFitOut(draft.fitOut);
+      if (draft.paymentTypes !== undefined) setPaymentTypes(draft.paymentTypes);
+      if (draft.projectId !== undefined) setProjectId(draft.projectId);
+      if (draft.canonicalUnitTypeId !== undefined) setCanonicalUnitTypeId(draft.canonicalUnitTypeId);
+      if (draft.canonicalMutationDrafts !== undefined) setCanonicalMutationDrafts(draft.canonicalMutationDrafts);
+      if (draft.unitNumber !== undefined) setUnitNumber(draft.unitNumber);
+      if (draft.listingType !== undefined) setListingType(draft.listingType);
+      if (draft.offPlanTouched !== undefined) setOffPlanTouched(draft.offPlanTouched);
+      if (draft.developmentStatus !== undefined) setDevelopmentStatus(draft.developmentStatus);
+      if (draft.constructionProgress !== undefined) setConstructionProgress(draft.constructionProgress);
+      if (draft.expectedCompletionDate !== undefined) setExpectedCompletionDate(draft.expectedCompletionDate);
+      if (draft.constructionStartDate !== undefined) setConstructionStartDate(draft.constructionStartDate);
+      if (draft.handoverDate !== undefined) setHandoverDate(draft.handoverDate);
+      if (draft.reservationAmount !== undefined) setReservationAmount(draft.reservationAmount);
+      if (draft.minimumInitialDeposit !== undefined) setMinimumInitialDeposit(draft.minimumInitialDeposit);
+      if (draft.offPlanInstallmentAvailable !== undefined) setOffPlanInstallmentAvailable(draft.offPlanInstallmentAvailable);
+      if (draft.installmentDurationMonths !== undefined) setInstallmentDurationMonths(draft.installmentDurationMonths);
+      if (draft.paymentPlanDescription !== undefined) setPaymentPlanDescription(draft.paymentPlanDescription);
+      if (draft.totalUnitsPlanned !== undefined) setTotalUnitsPlanned(draft.totalUnitsPlanned);
+      if (draft.unitsAvailable !== undefined) setUnitsAvailable(draft.unitsAvailable);
+      if (draft.unitType !== undefined) setUnitType(draft.unitType);
+      if (draft.floorPlanAvailable !== undefined) setFloorPlanAvailable(draft.floorPlanAvailable);
+      if (draft.showUnitAvailable !== undefined) setShowUnitAvailable(draft.showUnitAvailable);
+      if (draft.developerGuaranteeInformation !== undefined) setDeveloperGuaranteeInformation(draft.developerGuaranteeInformation);
+      if (draft.refundPolicy !== undefined) setRefundPolicy(draft.refundPolicy);
+      if (draft.riskDisclosure !== undefined) setRiskDisclosure(draft.riskDisclosure);
+      if (draft.milestones !== undefined) setMilestones(draft.milestones);
+      setStep(saved.step);
+      setRestoredNotice(true);
+      setPrivateFilesNotice(saved.privateFiles);
+    }
+    setHydrated(true);
+  // The form is keyed by the selected profile at its entry point.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wizard]);
+
+  const saveLocally = useCallback((nextStep?: number) => {
+    if (!wizard || !localDraftScope || finished.current) return;
+    const current = latest.current;
+    const saved = writePropertyWizardDraft(localDraftScope, {
+      values: current.snapshot, step: nextStep ?? current.step, privateFiles: current.privateFiles,
+    });
+    setLocalStorageUnavailable(!saved);
+  }, [wizard, localDraftScope]);
+
+  useEffect(() => {
+    if (!wizard || !hydrated || !localDraftScope) return;
+    saveLocally();
+    const flush = () => saveLocally();
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, [wizard, hydrated, localDraftScope, saveLocally, JSON.stringify(snapshot), step, privateFilesNotice, titleDocumentsPending, titleDocuments.length]);
+
+  const goToStep = (next: number) => {
+    if (mediaUploadBusy) return;
+    saveLocally(next);
+    setStep(next);
+  };
+  const saving = isLoading || submitting;
+  const savingDraft = saving && submittedAction === 'save_draft';
+  const submittingReview = saving && submittedAction === 'submit_for_review';
   const categoryField = dictionary?.fields.find((field) => field.key === 'category');
   const propertyTypeField = dictionary?.fields.find((field) => field.key === 'propertyType');
   const categoryOptions = useMemo(() => dictionaryVocabularyOptions(dictionary, 'categories', categoryField), [categoryField, dictionary]);
@@ -300,19 +576,43 @@ const PropertyForm = ({
   const fitOutOptions = dictionaryVocabularyOptions(dictionary, 'fitOutValues', dictionary?.fields.find((field) => field.key === 'fitOut'));
   const listingKindOptions = fieldVocabularyOptions(dictionary?.fields.find((field) => field.key === 'listingKind'), dictionary);
   const advertiserDisplayOptions = fieldVocabularyOptions(dictionary?.fields.find((field) => field.key === 'advertiserDisplay'), dictionary);
-  const titleDocumentOptions = dictionaryVocabularyOptions(dictionary, 'titleDocumentTypes');
-  const amenityGroups = amenityGroupsForField(dictionary, dictionary?.fields.find((field) => field.key === 'amenities') ?? null);
+  const amenityGroups = amenityGroupsForField(dictionary, dictionary?.fields.find((field) => field.key === 'unitFeatures') ?? null);
   const parsedPrice = Number(price) || 0;
   const initialPrice = Number(initialData?.price ?? 0);
   const priceChanged = mode === 'edit' && Number.isFinite(parsedPrice) && initialPrice > 0 && parsedPrice !== initialPrice;
   const isCommercial = /commercial|mixed.use/i.test(categoryOptions.find((option) => option.value === category)?.label ?? category) ||
     /commercial|mixed.use/i.test(allPropertyTypeOptions.find((option) => option.value === propertyType)?.category ?? '');
+  const furnishingValues: Record<string, string> = { furnished: 'Furnished', semi_furnished: 'Semi-Furnished', unfurnished: 'Unfurnished' };
+  const styleOptions = fieldVocabularyOptions(dictionary?.fields.find((field) => field.key === 'architecturalStyle'), dictionary);
+  const legacyStyle = structuredFacts.architecturalStyle;
+  const matchedStyle = styleOptions.find((option) => option.value.toLowerCase() === legacyStyle?.toLowerCase() || option.label.toLowerCase() === legacyStyle?.toLowerCase());
+  const detailFallback: Record<string, unknown> = {
+    parkingSpaces: structuredFacts.parkingSpaces,
+    terraceFloors: structuredFacts.floors,
+    furnishing: furnishingValues[structuredFacts.furnishing ?? ''],
+    architecturalStyle: matchedStyle?.value,
+    architecturalStyleOther: legacyStyle && !matchedStyle ? legacyStyle : undefined,
+  };
+  const detailValue = (key: string) => {
+    const draft = canonicalMutationDrafts.find((item) => item.field === key);
+    return draft ? draft.operation === 'set' ? draft.rawValue : '' : String(initialCanonical?.[key] ?? detailFallback[key] ?? '');
+  };
+  const detailSections = projectUnit ? [] : propertyDetailSections({
+    category: selectedCategoryKey, propertyType, stage: completionStage, bedrooms,
+    completedBeforeHandover: detailValue('completedBeforeHandover') === 'true',
+    hasArchitecturalStyle: Boolean(detailValue('architecturalStyle')),
+  });
+  const visibleDetailKeys = new Set(detailSections.flatMap((section) => section.fields.map((field) => field.key)));
+  const retainedDetailDrafts = canonicalMutationDrafts.filter((draft) =>
+    (!commercialExtraFields.includes(draft.field) || isCommercial || draft.operation === 'unset') &&
+    (!propertyDetailKeys.has(draft.field) || visibleDetailKeys.has(draft.field) || draft.operation === 'unset'));
+  const previousDetailDrafts = canonicalMutationDrafts.filter((draft) => !propertyDetailKeys.has(draft.field) && !commercialExtraFields.includes(draft.field));
   const incompleteCanonicalIntake = [
     !title.trim() && 'headline',
     !description.trim() && 'description',
     !locationSelection.state && 'state',
     !locationSelection.lga && 'Local Government Area',
-    !locationSelection.area && 'area',
+    !locationLabels.area?.trim() && 'area',
     (!coordinatesLat.trim() || !coordinatesLng.trim()) && 'map pin',
     !accessRoadConditions.length && 'access road conditions',
     !listingKind && 'listing kind',
@@ -336,7 +636,6 @@ const PropertyForm = ({
   }, []);
 
   useEffect(() => {
-    setCanonicalUnitTypeId(initialData?.project?._id === projectId ? initialData.canonicalUnitTypeId ?? '' : '');
     if (!projectId) { setProjectUnitTypes([]); setUnitTypesLoading(false); setUnitTypesError(null); return; }
     let current = true;
     setUnitTypesLoading(true);
@@ -348,6 +647,17 @@ const PropertyForm = ({
     return () => { current = false; };
   }, [projectId, initialData?.canonicalUnitTypeId, initialData?.project?._id]);
 
+  useEffect(() => {
+    setInheritedProjectAddress('');
+    if (!projectUnit || !projectId) return;
+    let current = true;
+    void Promise.resolve().then(() => projectService.getProjectManage(projectId)).then(({ project }) => {
+      if (!current) return;
+      setInheritedProjectAddress(addressFromCanonicalFields(project.canonicalEffectiveFields ?? project.canonicalFields) || project.address || '');
+    }).catch(() => { /* The project remains authoritative when its preview is unavailable. */ });
+    return () => { current = false; };
+  }, [projectId, projectUnit]);
+
   const togglePaymentType = (type: PropertyPaymentType) => {
     setPaymentTypes((current) => {
       const selected = current.includes(type)
@@ -358,37 +668,44 @@ const PropertyForm = ({
     setErrors((current) => ({ ...current, paymentTypes: '' }));
   };
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = async (e: { preventDefault: () => void }, requested: 'save_draft' | 'submit_for_review') => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || titleUploadBusy || mediaUploadBusy) return;
+    if (mediaUploadPending) {
+      setErrors({ media: 'Retry or remove the files that did not finish uploading before saving.' });
+      return;
+    }
 
-    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-    const canSubmitForReview = allowSubmitForReview && !projectId;
-    const submittingForReview = canSubmitForReview && submitter?.value === 'submit_for_review';
+    const canSubmitForReview = allowSubmitForReview && !projectId && !projectUnit;
+    const submittingForReview = canSubmitForReview && requested === 'submit_for_review';
     const requestedAction = submittingForReview ? 'submit_for_review' : 'save_draft';
+    if (mode === 'edit' && submittingForReview && !initialData?.project && !isTransactionFeePayer(transactionFeePayer)) {
+      setErrors({ transactionFeePayer: 'Choose who pays the transaction fee before submitting.' });
+      return;
+    }
 
     if (submittingForReview && !priceOnApplication && price.trim() === '') {
       setErrors((current) => ({ ...current, price: 'Enter an asking price, including 0 when explicitly intended.' }));
       return;
     }
 
-    if (Object.entries(locationLabels).some(([level, label]) => Boolean(label?.trim()) && !locationSelection[level as LocationSuggestionLevel])) {
+    if (!projectUnit && (['state', 'lga'] as const).some((level) => Boolean(locationLabels[level]?.trim()) && !locationSelection[level])) {
       setErrors((current) => ({ ...current, locationDirectory: 'Choose each place from the suggestions. Typing a name alone does not select it.' }));
       return;
     }
-    if (mode === 'edit' && ['state', 'lga', 'area'].some((level) => Object.prototype.hasOwnProperty.call(initialCanonical ?? {}, level) && initialCanonical?.[level] !== null && initialCanonical?.[level] !== '' && !locationSelection[level as LocationSuggestionLevel])) {
+    if (mode === 'edit' && ['state', 'lga'].some((level) => Object.prototype.hasOwnProperty.call(initialCanonical ?? {}, level) && initialCanonical?.[level] !== null && initialCanonical?.[level] !== '' && !locationSelection[level as LocationSuggestionLevel])) {
       setErrors((current) => ({ ...current, locationDirectory: 'The saved location has not been confirmed against the active directory. Wait for resolution or choose it again before saving.' }));
       return;
     }
     let resolvedLocations: LocationCascadeSelection;
     try {
-      resolvedLocations = await resolveCurrentLocationCascade(locationSelection);
+      resolvedLocations = projectUnit ? {} : await resolveCurrentLocationCascade(locationSelection);
     } catch (raw: unknown) {
       setErrors((current) => ({ ...current, locationDirectory: raw instanceof Error ? raw.message : 'The current location directory could not confirm this selection.' }));
       return;
     }
-    if (gatedEstate === 'true' && !resolvedLocations.estate) {
-      setErrors((current) => ({ ...current, locationDirectory: 'Choose a current gated estate from the location directory.' }));
+    if (!projectUnit && gatedEstate === 'true' && !estateName.trim()) {
+      setErrors((current) => ({ ...current, locationDirectory: 'Enter the estate name.' }));
       return;
     }
 
@@ -396,17 +713,17 @@ const PropertyForm = ({
       headline: title,
       description,
       otherAmenity,
-      gatedEstate,
-      unitOrFlatNumber,
+      ...(!projectUnit ? { gatedEstate } : {}),
+      ...(!projectUnit && gatedEstate !== 'true' ? { unitOrFlatNumber } : {}),
       listingKind,
       advertiserDisplay,
       propertyLiveVideo,
-      ...(gatedEstate === 'true' ? {
+      ...(!projectUnit && gatedEstate === 'true' ? {
         estateName,
         estateAccessStreet,
         estateInternalStreet,
         estateHouseUnitNumber,
-      } : gatedEstate === 'false' ? {
+      } : !projectUnit && gatedEstate === 'false' ? {
         streetAddress,
         houseNumber,
       } : {}),
@@ -423,6 +740,15 @@ const PropertyForm = ({
     if (mode === 'edit' && !Object.prototype.hasOwnProperty.call(initialCanonical ?? {}, 'description') && description === (initialData?.description ?? '')) delete canonicalInputs.description;
     const canonicalErrors: Record<string, string> = {};
     const canonicalDraft: Record<string, unknown> = {};
+    if (!projectUnit) {
+      if (!initialData?.project && isTransactionFeePayer(transactionFeePayer) && transactionFeePayer !== initialCanonical?.transactionFeePayer)
+        canonicalDraft.transactionFeePayer = transactionFeePayer;
+      if (!initialData?.project && bathrooms.trim() !== '' && !isCommercial && (!Number.isInteger(Number(bathrooms)) || Number(bathrooms) < 0)) {
+        setErrors({ bathrooms: 'Bathrooms must be a non-negative whole number.' }); return;
+      }
+      if (!initialData?.project && bathrooms.trim() !== '' && !isCommercial && Number(bathrooms) !== initialCanonical?.fullBathrooms)
+        canonicalDraft.fullBathrooms = Number(bathrooms);
+    }
     const hasCanonicalValue = (key: string) => Object.prototype.hasOwnProperty.call(initialCanonical ?? {}, key) && initialCanonical?.[key] !== null && initialCanonical?.[key] !== '';
     const oldEstatePathKeys = ['estateName', 'estateAccessStreet', 'estateInternalStreet', 'estateHouseUnitNumber'];
     const oldStandardPathKeys = ['streetAddress', 'houseNumber'];
@@ -430,13 +756,12 @@ const PropertyForm = ({
       const fieldsToClear = gatedEstate === 'true' ? oldStandardPathKeys : oldEstatePathKeys;
       if (fieldsToClear.some(hasCanonicalValue)) canonicalErrors.gatedEstate = 'Changing the address type would leave saved details in the other address. Keep those details or restore the address before continuing.';
     }
-    for (const level of ['state', 'lga', 'area'] as const) {
+    for (const level of ['state', 'lga'] as const) {
       const selected = resolvedLocations[level];
       if (selected && (!Object.prototype.hasOwnProperty.call(initialCanonical ?? {}, level) || initialCanonical?.[level] !== selected.id)) canonicalDraft[level] = selected.id;
     }
-    if (resolvedLocations.estate && (!Object.prototype.hasOwnProperty.call(initialCanonical ?? {}, 'estateName') || initialCanonical?.estateName !== resolvedLocations.estate.name)) {
-      canonicalDraft.estateName = resolvedLocations.estate.name;
-    }
+    if (!projectUnit && locationLabels.area?.trim() && initialCanonical?.area !== locationLabels.area.trim()) canonicalDraft.area = locationLabels.area.trim();
+    if (mode === 'edit' && hasCanonicalValue('area') && !locationLabels.area?.trim()) canonicalErrors.area = 'Keep an area name or restore the saved value.';
     if (mode === 'edit' && loadingVehicleAccess === 'false' && hasCanonicalValue('loadingVehicleAccessType')) {
       canonicalErrors.loadingVehicleAccess = 'The saved loading access type cannot be cleared here. Keep it or choose another supported value.';
     }
@@ -454,7 +779,8 @@ const PropertyForm = ({
       }
       if (value.trim() === '') continue;
       const definition = canonicalFieldDefinitions.find((field) => field.key === key);
-      const parsed = definition ? parseCanonicalInput(definition, value) : null;
+      const addressKey = ['streetAddress', 'houseNumber', 'unitOrFlatNumber', 'estateAccessStreet', 'estateInternalStreet', 'estateHouseUnitNumber'].includes(key);
+      const parsed = definition ? parseCanonicalInput(definition, addressKey ? value.trim() : value) : null;
       if (!parsed || !parsed.ok) canonicalErrors[key] = parsed && !parsed.ok ? parsed.error : 'This detail cannot be changed here right now.';
       else canonicalDraft[key] = parsed.value;
     }
@@ -486,9 +812,10 @@ const PropertyForm = ({
     }
     if (currency) {
       const definition = canonicalFieldDefinitions.find((field) => field.key === 'currency');
-      const parsed = definition ? parseCanonicalInput(definition, currency) : null;
+      const canonicalCurrency = currencyOptions.find((option) => option.value.toUpperCase() === currency)?.value;
+      const parsed = definition && canonicalCurrency ? parseCanonicalInput(definition, canonicalCurrency) : null;
       if (!parsed || !parsed.ok) canonicalErrors.currency = parsed && !parsed.ok ? parsed.error : 'Choose one of the available currencies.';
-      else if (parsed.value !== baselineValue('currency', initialData?.currency)) canonicalDraft.currency = parsed.value;
+      else if (String(parsed.value).toUpperCase() !== String(baselineValue('currency', initialData?.currency) ?? '').toUpperCase()) canonicalDraft.currency = parsed.value;
     }
     if (!priceOnApplication && price.trim() !== '') {
       const definition = canonicalFieldDefinitions.find((field) => field.key === 'askingPrice');
@@ -516,8 +843,9 @@ const PropertyForm = ({
       }
     }
     if (coordinatesLat.trim() !== '' && coordinatesLng.trim() !== '') {
-      canonicalDraft.projectPin = { lat: Number(coordinatesLat), lng: Number(coordinatesLng) };
+      canonicalDraft.projectPin = { latitude: Number(coordinatesLat), longitude: Number(coordinatesLng) };
     }
+    if (mode === 'create' && initialProjectId && !projectId) canonicalErrors.projectId = 'Choose the project for this unit.';
     if (mode === 'create' && projectId) {
       if (!canonicalUnitTypeId || !projectUnitTypes.some((unitType) => unitType.id === canonicalUnitTypeId)) canonicalErrors.canonicalUnitTypeId = unitTypesError ? 'We could not load the unit types for this project. Refresh the list before creating a unit.' : 'Choose one of this project’s available unit types.';
       if (!unitNumber.trim()) canonicalErrors.unitNumber = 'Enter a unique unit number for this project.';
@@ -529,12 +857,53 @@ const PropertyForm = ({
     }
     const canonicalFields = serializeCanonicalChanges(initialCanonical, canonicalDraft);
     let canonicalFieldMutations: CreatePropertyPayload['canonicalFieldMutations'] = [];
-    if (canonicalMutationDrafts.length) {
+    if (retainedDetailDrafts.length) {
       if (!dictionary) { setErrors({ canonicalFields: 'Property detail choices are unavailable. Refresh the form and try again.' }); return; }
-      const serialized = serializeCanonicalMutationDrafts(canonicalMutationDrafts, canonicalFieldDefinitions, 'property');
+      const serialized = serializeCanonicalMutationDrafts(retainedDetailDrafts, canonicalFieldDefinitions, 'property');
       if (Object.keys(serialized.errors).length) { setErrors(serialized.errors); return; }
       if (mode === 'edit') canonicalFieldMutations = serialized.mutations;
       else Object.assign(canonicalFields, Object.fromEntries(serialized.mutations.filter((item) => item.operation === 'set').map((item) => [item.field, item.value])));
+    }
+    // Older drafts may contain structured versions of these same facts. Carry them
+    // into the listing fields when creating, and keep legacy projections aligned on edits.
+    if (mode === 'create') {
+      for (const [key, value] of Object.entries(detailFallback)) {
+        if (visibleDetailKeys.has(key) && value != null && !canonicalMutationDrafts.some((draft) => draft.field === key) && !Object.prototype.hasOwnProperty.call(canonicalFields, key)) canonicalFields[key] = value;
+      }
+    }
+    let syncedFacts = structuredFacts;
+    let sharedFactsChanged = false;
+    const sharedValues: Record<string, unknown> = { ...canonicalFields };
+    for (const mutation of canonicalFieldMutations ?? []) sharedValues[mutation.field] = mutation.operation === 'set' ? mutation.value : undefined;
+    if (mode === 'create') for (const draft of retainedDetailDrafts) {
+      if (draft.operation === 'unset') sharedValues[draft.field] = undefined;
+    }
+    if (!internalFloorArea.trim() && (initialCanonical?.internalFloorArea != null || initialData?.structuredFacts?.areas?.buildingSquareMetres != null)) {
+      sharedValues.internalFloorArea = undefined;
+      if (mode === 'edit' && initialCanonical?.internalFloorArea != null) {
+        const definition = canonicalFieldDefinitions.find((field) => field.key === 'internalFloorArea');
+        if (canonicalMutationAllowed(definition, 'property', 'unset')) canonicalFieldMutations = [...(canonicalFieldMutations ?? []), { field: 'internalFloorArea', operation: 'unset' }];
+      }
+    }
+    if ('internalFloorArea' in sharedValues && sharedValues.internalFloorArea !== structuredFacts.areas?.buildingSquareMetres) {
+      syncedFacts = { ...syncedFacts, areas: { ...syncedFacts.areas, buildingSquareMetres: sharedValues.internalFloorArea as number | undefined } };
+      sharedFactsChanged = true;
+    }
+    if ('parkingSpaces' in sharedValues && sharedValues.parkingSpaces !== structuredFacts.parkingSpaces) {
+      syncedFacts = { ...syncedFacts, parkingSpaces: sharedValues.parkingSpaces as number | undefined };
+      sharedFactsChanged = true;
+    }
+    if ('terraceFloors' in sharedValues && sharedValues.terraceFloors !== structuredFacts.floors) {
+      syncedFacts = { ...syncedFacts, floors: sharedValues.terraceFloors as number | undefined }; sharedFactsChanged = true;
+    }
+    if ('furnishing' in sharedValues) {
+      const furnishing = (Object.entries(furnishingValues).find(([, label]) => label === sharedValues.furnishing)?.[0] ?? undefined) as StructuredPropertyFacts['furnishing'];
+      if (furnishing !== structuredFacts.furnishing) { syncedFacts = { ...syncedFacts, furnishing }; sharedFactsChanged = true; }
+    }
+    if ('architecturalStyle' in sharedValues || 'architecturalStyleOther' in sharedValues) {
+      const style = sharedValues.architecturalStyle ?? sharedValues.architecturalStyleOther;
+      const label = styleOptions.find((option) => option.value === style)?.label ?? (typeof style === 'string' ? style : undefined);
+      if (label !== structuredFacts.architecturalStyle) { syncedFacts = { ...syncedFacts, architecturalStyle: label }; sharedFactsChanged = true; }
     }
     if (mode === 'edit' && priceOnApplication && (Object.prototype.hasOwnProperty.call(initialCanonical ?? {}, 'askingPrice') || typeof initialData?.price === 'number')) {
       const askingPriceField = dictionary ? reconcileCanonicalFieldRegistry(dictionary).find((field) => field.key === 'askingPrice') : undefined;
@@ -556,14 +925,14 @@ const PropertyForm = ({
       ...(title.trim() ? { title: mode === 'edit' && title === initialFormTitle ? initialData?.title ?? title.trim() : title.trim() } : {}),
       ...(!priceOnApplication && price.trim() !== '' ? { price: Number(price) } : {}),
       ...(paymentTypes.length || (mode === 'edit' && Boolean(initialData?.paymentTypes?.length)) ? { paymentTypes: normalizePaymentTypesForForm(parsedPrice, paymentTypes) } : {}),
-      ...(location.trim() ? { location: location.trim() } : {}),
+      ...(!projectUnit && location.trim() && (mode === 'edit' || !addressPreview) ? { location: location.trim() } : {}),
       ...(propertyType ? { propertyType } : {}),
-      ...(mode === 'create' || structuredFactsTouched ? { structuredFacts: sellerStructuredFacts(structuredFacts) } : {}),
+      ...(mode === 'create' || structuredFactsTouched || sharedFactsChanged ? { structuredFacts: sellerStructuredFacts(syncedFacts) } : {}),
       ...(description.trim() ? { description: mode === 'edit' && description === initialFormDescription ? initialData?.description ?? description.trim() : description.trim() } : {}),
       ...(amenities.length ? { amenities } : {}),
       ...(media.length || (mode === 'edit' && Boolean(initialData?.media?.length)) ? { media } : {}),
       ...(category ? { category } : {}),
-      ...(currency ? { currency } : {}),
+      ...(['NGN', 'USD'].includes(currency.toUpperCase()) ? { currency: currency.toUpperCase() } : {}),
       ...(mode === 'create' || Object.keys(canonicalFields).length ? { canonicalFields } : {}),
       ...(canonicalFieldMutations.length ? { canonicalFieldMutations } : {}),
       coordinates:
@@ -571,7 +940,7 @@ const PropertyForm = ({
           ? { lat: Number(coordinatesLat), lng: Number(coordinatesLng) }
           : undefined,
       bedrooms: isCommercial || bedrooms.trim() === '' ? undefined : Number(bedrooms),
-      bathrooms: isCommercial || bathrooms.trim() === '' ? undefined : Number(bathrooms),
+      bathrooms: undefined,
       ...(priceChanged && priceChangeReason.trim() ? { priceChangeReason: priceChangeReason.trim().slice(0, 500) } : {}),
       ...(mode === 'create' && projectId ? {
         publicationAction: 'save_draft' as const,
@@ -615,92 +984,71 @@ const PropertyForm = ({
     }
     if (mode === 'create' && dictionaryLoading) { setErrors({ dictionary: 'Wait for the current property vocabulary to load before creating a listing.' }); return; }
     if (submittingForReview && !category) canonicalErrors.category = 'Choose an available property category.';
-    if (category && !categoryOptions.some((option) => option.value === category)) canonicalErrors.category = 'Choose a category from the available options.';
+    if (category && !categoryOptions.some((option) => option.value === category)) canonicalErrors.category = 'Choose a category from the current backend dictionary.';
     if (submittingForReview && !propertyType) canonicalErrors.propertyType = 'Choose a property type from the selected category.';
     if (propertyType && !propertyTypeOptions.some((option) => option.value === propertyType)) canonicalErrors.propertyType = 'Choose a property type from the selected category.';
     if (submittingForReview && dictionary && dictionary.fields.some((field) => field.key === 'buildStage' && field.requiredness === 'required') && !completionStage) canonicalErrors.buildStage = 'Choose a build stage.';
     if (!priceOnApplication && price.trim() !== '' && (!Number.isInteger(Number(price)) || !Number.isFinite(Number(price)))) canonicalErrors.price = 'Asking price must be a whole-number amount.';
     if (Object.keys(canonicalErrors).length) { setErrors(canonicalErrors); return; }
     const errs = { ...validate(basePayload, mode, Boolean(initialData?.paymentTypes?.length), priceOnApplication, submittingForReview), ...validateStructuredFacts(basePayload.structuredFacts) };
+    if (submittingForReview && !initialData?.project) {
+      if (!isTransactionFeePayer(transactionFeePayer)) errs.transactionFeePayer = 'Choose who pays the transaction fee before submitting.';
+      if (['houses', 'flats_apartments'].includes(category)) {
+        if (!bedrooms.trim()) errs.bedrooms = 'Enter the number of bedrooms.';
+        if (!bathrooms.trim()) errs.bathrooms = 'Enter the number of full bathrooms.';
+      }
+    }
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
       return;
     }
     setErrors({});
 
-    let titleDocuments: TitleDocumentUploadMetadata[] | undefined;
-    if (mode === 'create' && titleDocumentRows.length > 0) {
-      const duplicateTypes = titleDocumentRows.filter(
-        (row, index, rows) => rows.findIndex((candidate) => candidate.documentType === row.documentType) !== index,
-      );
-      if (duplicateTypes.length > 0) {
-        setErrors((current) => ({ ...current, titleDocuments: 'Each active title document must use a different type.' }));
-        return;
-      }
-      if (titleDocumentRows.some((row) => !row.file)) {
-        setErrors((current) => ({ ...current, titleDocuments: 'Choose a file for every title document row.' }));
-        return;
-      }
-
-      setUploadingTitleDocument(true);
-      try {
-        const stagedRows: TitleDocumentRow[] = [];
-        for (const row of titleDocumentRows) {
-          if (row.assetId && row.expiresAt && new Date(row.expiresAt).getTime() > Date.now()) {
-            stagedRows.push(row);
-            continue;
-          }
-          setTitleDocumentRows((current) =>
-            current.map((item) => item.key === row.key ? { ...item, status: 'uploading', progress: 0, error: undefined } : item),
-          );
-          try {
-            const upload = await documentService.uploadTitleAsset(row.file!, (progress) => {
-              setTitleDocumentRows((current) =>
-                current.map((item) => item.key === row.key ? { ...item, progress } : item),
-              );
-            });
-            const asset = upload.titleDocumentAsset;
-            const staged = { ...row, assetId: asset.assetId, expiresAt: asset.expiresAt, status: 'staged' as const, progress: 100 };
-            stagedRows.push(staged);
-            setTitleDocumentRows((current) => current.map((item) => item.key === row.key ? staged : item));
-          } catch (raw) {
-            const message = raw instanceof Error ? raw.message : 'Unable to stage this title document.';
-            setTitleDocumentRows((current) =>
-              current.map((item) => item.key === row.key ? { ...item, status: 'failed', error: message } : item),
-            );
-            throw raw;
-          }
-        }
-        titleDocuments = stagedRows.map((row) => ({
-          assetId: row.assetId!,
-          title: row.title.trim() || documentTypeLabel(row.documentType),
-          documentType: row.documentType as TitleDocumentType,
-          accessPolicy: { enabled: row.mode !== 'private', mode: row.mode },
-        }));
-      } catch (raw) {
-        const message = raw instanceof Error ? raw.message : 'Unable to upload title document.';
-        toast.error(`${message} Retry the affected title document; ordinary property details have been retained.`);
-        setUploadingTitleDocument(false);
-        return;
-      }
-      setUploadingTitleDocument(false);
+    if (mode === 'create' && titleDocumentsPending) {
+      setErrors({ titleDocuments: 'Stage each selected document securely or remove it before saving.' });
+      return;
     }
-
-    const payload = titleDocuments ? { ...basePayload, titleDocuments } : basePayload;
+    const payload = mode === 'create' && titleDocuments.length ? { ...basePayload, titleDocuments } : basePayload;
+    if (media.length) {
+      try {
+        assertMediaProfile(media, localStorage.getItem('activeProfileId'), mode === 'create');
+        if (mode === 'create') listingMediaReferences(media);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Please check the uploaded media.';
+        setErrors({ media: message });
+        const index = /^Media (\d+)/.exec(message);
+        if (index) setMediaItemErrors({ [Number(index[1]) - 1]: message });
+        return;
+      }
+    }
+    setSubmittedAction(requestedAction);
     setSubmitting(true);
     try {
       const savedProperty = await onSubmit(payload);
+      if (savedProperty && localDraftScope) { finished.current = true; clearPropertyWizardDraft(localDraftScope); }
       if (savedProperty?.paymentTypes) {
         setPaymentTypes(normalizePaymentTypesForForm(savedProperty.price, savedProperty.paymentTypes));
       }
-      if (savedProperty) setTitleDocumentRows([]);
     } catch (raw) {
       const message = raw instanceof Error ? raw.message : 'Unable to create the property.';
+      if (raw instanceof ApiRequestError) {
+        const blockers = listingBlockers(raw);
+        if (blockers.length) setErrors(current => ({ ...current, ...listingBlockerErrors(blockers) }));
+        else if (raw.code === 'LISTING_RESERVE_EXCEEDS_ASKING' || raw.code === 'DECISION_POA_RESERVE_BOUND_REQUIRED')
+          setErrors(current => ({ ...current, ...listingBlockerErrors([{ field: 'reservePrice', code: raw.code }]) }));
+        const issues = listingMediaIssueMessages(raw.invalidFieldIssues);
+        if (Object.keys(issues).length) {
+          setMediaItemErrors(issues);
+          setErrors(current => ({ ...current, media: 'Check the highlighted media files before saving.' }));
+        }
+      }
       if (raw instanceof ApiRequestError && raw.fieldErrors?.length) {
         const serverErrors: Record<string, string> = {};
         for (const item of raw.fieldErrors) {
           if (!item.path || !item.msg) continue;
-          serverErrors[item.path.replace(/^canonicalFields\./, '')] = item.msg;
+          const field = item.path.replace(/^(?:body\.)?canonicalFields\./, '');
+          const control = ({ headline: 'title', askingPrice: 'price' } as Record<string, string>)[field] ?? field;
+          serverErrors[control] = item.msg;
         }
         setErrors((current) => ({ ...current, ...serverErrors }));
       }
@@ -716,54 +1064,175 @@ const PropertyForm = ({
           ?.msg;
         setErrors((current) => ({ ...current, paymentTypes: fieldMessage || message }));
       }
-      if (
-        raw instanceof ApiRequestError &&
-        raw.status === 409 &&
-        /\b(asset|expired|consumed)\b/i.test(message)
-      ) {
-        setTitleDocumentRows((current) => current.map((row) => ({
-          ...row,
-          assetId: undefined,
-          expiresAt: undefined,
-          status: 'failed',
-          error: 'This staged asset expired or was already consumed. Select the file again to create a fresh private asset.',
-        })));
+      if (raw instanceof ApiRequestError && raw.status === 409 && /\b(asset|expired|consumed)\b/i.test(message)) {
+        setTitleDocuments([]);
+        setTitleDocumentsPending(true);
+        setStagingRevision(n => n + 1);
       }
-      toast.error(message);
+      toast.error(message, { id: 'property-validation' });
     } finally {
       setSubmitting(false);
     }
   };
 
+  useEffect(() => {
+    const messages = Object.values(validationErrors).filter(Boolean);
+    if (!messages.length) return;
+    toast.error([...new Set(messages)].join(' '), { id: 'property-validation' });
+    if (wizard) {
+      const keys = Object.keys(validationErrors).filter(key => validationErrors[key]);
+      setStep(Math.min(...keys.map(propertyStepForError)));
+    }
+  }, [validationErrors, wizard]);
+
+  useEffect(() => {
+    const key = Object.keys(validationErrors).find(item => validationErrors[item]);
+    if (!key) return;
+    const frame = requestAnimationFrame(() => {
+      const ids: Record<string, string> = { transactionFeePayer: 'property-transaction-fee-payer', bedrooms: 'property-bedrooms', bathrooms: 'property-bathrooms', reservePrice: 'property-detail-reservePrice', price: 'property-price', title: 'property-title', propertyType: 'property-type' };
+      const control = document.getElementById(ids[key] ?? 'property-detail-' + key);
+      if (control && !control.closest('[hidden]')) { control.focus(); control.scrollIntoView?.({ block: 'center' }); }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [validationErrors, step]);
+
   const updateMilestone = (index: number, patch: Partial<OffPlanPaymentMilestone>) => {
     setMilestones((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
   };
 
+  if (wizard && !hydrated) return <p role="status">Loading property form…</p>;
+
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-8" style={{ fontFamily: 'Inter, sans-serif' }}>
+    <form ref={formRef} onSubmit={(e) => e.preventDefault()} className="space-y-8 scroll-mt-24" style={{ fontFamily: 'Inter, sans-serif' }}>
+      {Object.entries(validationErrors).filter(([, message]) => Boolean(message)).map(([key, message]) => <span key={key} id={`form-validation-${key}`} className="sr-only">{message}</span>)}
+      {wizard ? <section aria-label="Property creation progress" className="rounded-2xl border border-outline-variant/20 bg-white p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-bold uppercase tracking-widest text-secondary">Step {step + 1} of 6</p>
+          <span className="text-sm font-semibold text-on-surface">{Math.round((step + 1) / 6 * 100)}% complete</span>
+        </div>
+        <div role="progressbar" aria-label="Property form progress" aria-valuemin={0} aria-valuemax={6} aria-valuenow={step + 1} className="mt-3 h-2 overflow-hidden rounded-full bg-surface-container-low">
+          <div className="h-full rounded-full bg-primary transition-all" style={{ width: ((step + 1) / 6 * 100) + '%' }} />
+        </div>
+        <ol className="mt-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          {['Listing basics', 'Location', 'Property details', 'Payments & amenities', 'Media & documents', 'Review'].map((label, index) =>
+            <li key={label}><button type="button" aria-current={step === index ? 'step' : undefined} onClick={() => goToStep(index)}
+              className={'w-full rounded-lg px-3 py-2 text-left text-xs font-semibold ' + (step === index ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-secondary')}>
+              {index + 1}. {label}
+            </button></li>)}
+        </ol>
+        <p className="mt-4 text-xs text-secondary">Next keeps your progress on this device. Save as draft sends the current listing to REALTIQ.</p>
+      </section> : null}
+      <NotificationMessage kind="warning" message={wizard && localStorageUnavailable ? 'Local progress could not be saved on this device. Use Save as draft to keep your work on the server.' : null} />
+      <NotificationMessage kind="success" message={wizard && restoredNotice ? `Your local progress was restored. ${privateFilesNotice ? 'Private title documents may need to be selected or staged again.' : ''}`.trim() : null} />
+      {mode === 'create' && allowSubmitForReview && !projectUnit ? <fieldset className="rounded-xl border border-outline-variant/20 p-4">
+        <legend className="px-1 text-sm font-bold">Choose an action</legend>
+        <div className="flex flex-wrap gap-4">
+          <label className="flex items-center gap-2"><input type="radio" name="property-action" value="save_draft" checked={action === 'save_draft'} onChange={() => setAction('save_draft')} /> Save draft</label>
+          <label className="flex items-center gap-2"><input type="radio" name="property-action" value="submit_for_review" checked={action === 'submit_for_review'} onChange={() => setAction('submit_for_review')} /> Submit for review</label>
+        </div>
+        {reviewRequired ? <p className="mt-2 text-xs text-secondary">* Required to submit for review.</p> : <p className="mt-2 text-xs text-secondary">You can save an incomplete draft.</p>}
+      </fieldset> : null}
+      {projectUnit ? <p className="text-xs text-secondary">* Required to create a project unit.</p> : null}
       {dictionaryLoading ? <p role="status" className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">Loading available property choices…</p> : null}
-      {dictionaryError ? <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">We couldn’t load the available property choices. New category, type and option selections are unavailable right now. <button type="button" className="font-bold underline" onClick={refreshDictionary}>Try again</button></div> : null}
+      <NotificationMessage kind="warning" message={dictionaryError ? 'We couldn’t load the available property choices. New category, type and option selections are unavailable right now.' : null} actionLabel="Try again" onAction={refreshDictionary} />
+      <div hidden={wizard && step !== 0} className="space-y-6">
       <div className="bg-white rounded-2xl p-6 space-y-5 border border-outline-variant/10">
         <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>
-          Property Details
+          Project and listing mode
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div>
+            <label htmlFor="canonical-listing-kind" className={labelClass}>Listing kind</label>
+            <select id="canonical-listing-kind" value={listingKind} onChange={(event) => setListingKind(event.target.value)} className={inputClass}>
+              <option value="">Not specified</option>{listingKindOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+            {errors.listingKind && <p className={errorClass}>{errors.listingKind}</p>}
+          </div>
+          <div>
+            <label htmlFor="canonical-advertiser-display" className={labelClass}>Advertiser display preference</label>
+            <select id="canonical-advertiser-display" value={advertiserDisplay} onChange={(event) => setAdvertiserDisplay(event.target.value)} className={inputClass}>
+              <option value="">No preference supplied</option>{advertiserDisplayOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+            {errors.advertiserDisplay && <p className={errorClass}>{errors.advertiserDisplay}</p>}
+          </div>
+          <div>
+            <label htmlFor="canonical-live-video" className={labelClass}>Live video available</label>
+            <select id="canonical-live-video" value={propertyLiveVideo} onChange={(event) => setPropertyLiveVideo(event.target.value)} className={inputClass}>
+              <option value="">Not specified</option><option value="true">Yes</option><option value="false">No</option>
+            </select>
+            {errors.propertyLiveVideo && <p className={errorClass}>{errors.propertyLiveVideo}</p>}
+          </div>
+          <div>
+            <label htmlFor="property-listing-type" className={labelClass}>Listing type</label>
+            <select id="property-listing-type" value={listingType} onChange={(event) => { setListingType(event.target.value as ListingType | ''); setOffPlanTouched(true); }} className={inputClass}>
+              {mode === 'edit' ? <option value="">Unanswered</option> : null}
+              {LISTING_TYPE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="property-project" className={labelClass}>Project<RequiredMark show={projectUnit} /></label>
+            <select id="property-project" aria-required={projectUnit || undefined} aria-describedby={errors.projectId ? "project-error" : undefined} value={projectId} onChange={(event) => { setProjectId(event.target.value); setCanonicalUnitTypeId(''); }} className={inputClass} disabled={projectsLoading}>
+              <option value="">{projectsLoading ? 'Loading projects...' : 'Standalone property'}</option>
+              {projects.map((project) => (
+                <option key={project._id} value={project._id}>{project.name}</option>
+              ))}
+            </select>
+            <FieldError id="project-error" message={errors.projectId} />
+          </div>
+          {projectId ? (
+            <>
+              <div>
+                <label htmlFor="property-unit-type" className={labelClass}>Project unit type<RequiredMark show={projectUnit} /></label>
+                <select id="property-unit-type" aria-required={projectUnit || undefined} aria-describedby={errors.canonicalUnitTypeId ? "unit-type-error" : undefined} value={canonicalUnitTypeId} onChange={(event) => setCanonicalUnitTypeId(event.target.value)} className={inputClass} disabled={mode === 'edit' || unitTypesLoading}>
+                  <option value="">{unitTypesLoading ? 'Loading unit types…' : 'Choose a unit type'}</option>
+                  {projectUnitTypes.map((unitType) => <option key={unitType.id} value={unitType.id}>{String(unitType.canonicalFields.unitTypeName ?? unitType.id)}</option>)}
+                </select>
+                {mode === 'create' && !projectUnitTypes.length && !unitTypesLoading ? <p className="mt-1 text-xs text-amber-800">Configure a unit type on the project before adding units.</p> : null}
+                <NotificationMessage message={unitTypesError ? `Could not load the project unit types: ${unitTypesError}` : null} actionLabel="Retry" onAction={() => { const requestedProjectId = projectId; setUnitTypesLoading(true); setUnitTypesError(null); void projectService.listUnitTypes(requestedProjectId).then((response) => setProjectUnitTypes(response.unitTypes ?? [])).catch((raw: unknown) => setUnitTypesError(raw instanceof Error ? raw.message : 'Unable to load unit types.')).finally(() => setUnitTypesLoading(false)); }} />
+                <FieldError id="unit-type-error" message={errors.canonicalUnitTypeId} />
+              </div>
+              <div>
+                <label htmlFor="property-project-unit-number" className={labelClass}>Unit number<RequiredMark show={projectUnit} /></label>
+                <input id="property-project-unit-number" aria-required={projectUnit || undefined} aria-describedby={errors.unitNumber ? "unit-number-error" : undefined} value={unitNumber} onChange={(event) => setUnitNumber(event.target.value)} placeholder="e.g. B12" className={inputClass} />
+                <FieldError id="unit-number-error" message={errors.unitNumber} />
+              </div>
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl p-6 space-y-5 border border-outline-variant/10">
+        <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>
+          {wizard ? 'Listing basics' : 'Property Details'}
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="md:col-span-2">
-            <label className={labelClass}>Title</label>
+            <label htmlFor="property-title" className={labelClass}>Title<RequiredMark show={reviewRequired} /></label>
             <input
+              id="property-title" aria-required={reviewRequired || undefined} {...validationProps('title')}
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. 3 Bedroom Flat in Lekki"
               className={inputClass}
             />
-            {errors.title && <p className={errorClass}>{errors.title}</p>}
+            <FieldError id="property-title-error" message={errors.title} />
           </div>
 
           <div>
-            <label className={labelClass}>Property Type</label>
-            <select value={propertyType} onChange={(e) => setPropertyType(e.target.value)} className={inputClass} disabled={!dictionary || propertyTypeOptions.length === 0}>
+            <label htmlFor="property-category" className={labelClass}>Category</label>
+            <select id="property-category" {...validationProps('category')} value={category} onChange={(e) => { setCategory(e.target.value); setPropertyType(''); }} className={inputClass} disabled={!dictionary || categoryOptions.length === 0}>
+              <option value="">Choose a category</option>
+              {category && !categoryOptions.some((option) => option.value === category) ? <option value={category}>Unavailable option: {category}</option> : null}
+              {categoryOptions.map((option) => <option key={option.key ?? option.value} value={option.value}>{option.label}</option>)}
+            </select>
+            {errors.category && <p className={errorClass}>{errors.category}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="property-type" className={labelClass}>Property Type<RequiredMark show={reviewRequired} /></label>
+            <select id="property-type" aria-required={reviewRequired || undefined} {...validationProps('propertyType')} value={propertyType} onChange={(e) => setPropertyType(e.target.value)} className={inputClass} disabled={!dictionary || propertyTypeOptions.length === 0}>
               <option value="">Choose a property type</option>
               {propertyType && !propertyTypeOptions.some((option) => option.value === propertyType) ? <option value={propertyType}>Unavailable option: {propertyType}</option> : null}
               {propertyTypeOptions.map((option) => (
@@ -773,22 +1242,25 @@ const PropertyForm = ({
               ))}
             </select>
             {propertyTypeOptions.find((option) => option.value === propertyType)?.definition ? <p className="mt-1 text-xs text-secondary">{propertyTypeOptions.find((option) => option.value === propertyType)?.definition}</p> : null}
-            {errors.propertyType && <p className={errorClass}>{errors.propertyType}</p>}
+            <FieldError id="property-type-error" message={errors.propertyType} />
           </div>
 
           <div>
-            <label className={labelClass}>Category</label>
-            <select value={category} onChange={(e) => { setCategory(e.target.value); setPropertyType(''); }} className={inputClass} disabled={!dictionary || categoryOptions.length === 0}>
-              <option value="">Choose a category</option>
-              {category && !categoryOptions.some((option) => option.value === category) ? <option value={category}>Unavailable option: {category}</option> : null}
-              {categoryOptions.map((option) => <option key={option.key ?? option.value} value={option.value}>{option.label}</option>)}
+            <label htmlFor="property-currency" className={labelClass}>Currency</label>
+            <select id="property-currency" {...validationProps('currency')} value={currency} onChange={(e) => setCurrency(e.target.value)} className={inputClass} disabled={!dictionary || currencyOptions.length === 0}>
+              <option value="">Choose a currency</option>
+              {currency && !currencyOptions.some((option) => option.value.toUpperCase() === currency) ? <option value={currency}>Unavailable option: {currency}</option> : null}
+              {currencyOptions.map((option) => <option key={option.key ?? option.value} value={option.value.toUpperCase()}>{option.label}</option>)}
             </select>
-            {errors.category && <p className={errorClass}>{errors.category}</p>}
+            {errors.currency && <p className={errorClass}>{errors.currency}</p>}
           </div>
 
+          <label className="flex items-center gap-2 rounded-lg border border-outline-variant/20 p-3 text-sm font-semibold"><input type="checkbox" aria-required={(reviewRequired && priceOnApplication) || undefined} checked={priceOnApplication} onChange={(event) => { const checked = event.target.checked; setPriceOnApplication(checked); if (checked) setPrice(''); }} />Price on application<RequiredMark show={reviewRequired && priceOnApplication} /></label>
+
           <div>
-            <label className={labelClass}>Asking price</label>
+            <label htmlFor="property-price" className={labelClass}>Asking price<RequiredMark show={reviewRequired && !priceOnApplication} /></label>
             <input
+              id="property-price" aria-required={(reviewRequired && !priceOnApplication) || undefined} {...validationProps('price')}
               type="number"
               value={price}
               onChange={(e) => setPrice(e.target.value)}
@@ -798,10 +1270,8 @@ const PropertyForm = ({
               disabled={priceOnApplication}
               className={inputClass}
             />
-            {errors.price && <p className={errorClass}>{errors.price}</p>}
+            <FieldError id="property-price-error" message={errors.price} />
           </div>
-
-          <label className="flex items-center gap-2 self-end rounded-lg border border-outline-variant/20 p-3 text-sm font-semibold"><input type="checkbox" checked={priceOnApplication} onChange={(event) => { const checked = event.target.checked; setPriceOnApplication(checked); if (checked) setPrice(''); }} />Price on application</label>
 
           {priceChanged ? (
             <div>
@@ -820,43 +1290,36 @@ const PropertyForm = ({
           ) : null}
 
           <div>
-            <label className={labelClass}>Currency</label>
-            <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={inputClass} disabled={!dictionary || currencyOptions.length === 0}>
-              <option value="">Choose a currency</option>
-              {currency && !currencyOptions.some((option) => option.value === currency) ? <option value={currency}>Unavailable option: {currency}</option> : null}
-              {currencyOptions.map((option) => <option key={option.key ?? option.value} value={option.value}>{option.label}</option>)}
-            </select>
-            {errors.currency && <p className={errorClass}>{errors.currency}</p>}
-          </div>
-
-          <div>
-            <label className={labelClass}>Optional alternate asking price ({currency === 'NGN' ? 'USD' : currency === 'USD' ? 'NGN' : 'other currency'})</label>
-            <input type="number" min={0} step={1} value={secondAskingPrice} onChange={(event) => setSecondAskingPrice(event.target.value)} disabled={!currency} className={inputClass} placeholder={currency ? 'Seller-stated amount; no conversion is performed' : 'Select the primary currency first'} />
+            <label htmlFor="property-alternate-price" className={labelClass}>Optional alternate asking price ({currency.toUpperCase() === 'NGN' ? 'USD' : currency.toUpperCase() === 'USD' ? 'NGN' : 'other currency'})</label>
+            <input id="property-alternate-price" type="number" min={0} step={1} value={secondAskingPrice} onChange={(event) => setSecondAskingPrice(event.target.value)} disabled={!currency} className={inputClass} placeholder={currency ? 'Seller-stated amount; no conversion is performed' : 'Select the primary currency first'} />
             <p className="mt-1 text-xs text-secondary">The other currency is determined by the primary currency. This is a seller-stated amount, not an exchange-rate calculation.</p>
             {errors.secondAskingPrice && <p className={errorClass}>{errors.secondAskingPrice}</p>}
           </div>
 
-          <div className="md:col-span-2">
-            <label className={labelClass}>Location</label>
+          {!projectUnit && <div className="md:col-span-2">
+            <label htmlFor="property-location" className={labelClass}>Location<RequiredMark show={locationRequired} /></label>
             <input
+              id="property-location" aria-required={locationRequired || undefined} aria-invalid={Boolean(validationErrors.location) || undefined} aria-describedby={validationErrors.location ? "property-location-validation" : undefined}
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="e.g. Lekki, Lagos"
               className={inputClass}
             />
-            {errors.location && <p className={errorClass}>{errors.location}</p>}
-          </div>
+            <FieldError id="property-location-error" message={errors.location} />
+            {validationErrors.location && <span id="property-location-validation" className="sr-only">{validationErrors.location}</span>}
+            <p className="mt-1 text-xs text-secondary">Legacy location fallback, used when street details are empty.</p>
+          </div>}
 
           {!isCommercial ? <>
             <div>
-              <label className={labelClass}>Bedrooms</label>
-              <input type="number" value={bedrooms} onChange={(e) => setBedrooms(e.target.value)} min={0} className={inputClass} />
+              <label htmlFor="property-bedrooms" className={labelClass}>Bedrooms</label>
+              <input id="property-bedrooms" type="number" value={bedrooms} onChange={(e) => setBedrooms(e.target.value)} min={0} className={inputClass} {...validationProps('bedrooms')} />
               {errors.bedrooms && <p className={errorClass}>{errors.bedrooms}</p>}
             </div>
             <div>
-              <label className={labelClass}>Bathrooms</label>
-              <input type="number" value={bathrooms} onChange={(e) => setBathrooms(e.target.value)} min={0} className={inputClass} />
+              <label htmlFor="property-bathrooms" className={labelClass}>Bathrooms</label>
+              <input id="property-bathrooms" type="number" value={bathrooms} onChange={(e) => setBathrooms(e.target.value)} min={0} className={inputClass} {...validationProps('bathrooms')} />
               {errors.bathrooms && <p className={errorClass}>{errors.bathrooms}</p>}
             </div>
           </> : null}
@@ -935,30 +1398,16 @@ const PropertyForm = ({
         </div>
       </div>
 
+      </div>
+
+      <div hidden={wizard && step !== 1} className="space-y-6">
       <div className="bg-white rounded-2xl p-6 space-y-5 border border-outline-variant/10">
         <div>
           <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>Property address</h2>
           <p className="mt-1 text-xs text-secondary">Leave details blank when you do not know them. “No” and “0” are saved as different answers. Only changed details will be updated.</p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <LocationCascadeFields
-            className="md:col-span-2"
-            includeEstate={gatedEstate === 'true'}
-            initialIds={{ state: canonicalText(initialCanonical, 'state'), lga: canonicalText(initialCanonical, 'lga'), area: canonicalText(initialCanonical, 'area') }}
-            initialLabels={gatedEstate === 'true' && canonicalText(initialCanonical, 'estateName') ? { estate: canonicalText(initialCanonical, 'estateName') } : {}}
-            onChange={(selection, labels) => {
-              setLocationSelection(selection);
-              setLocationLabels(labels);
-              setEstateName(selection.estate?.name ?? '');
-              setErrors((current) => ({ ...current, locationDirectory: '' }));
-            }}
-          />
-          {errors.locationDirectory ? <p role="alert" className={`${errorClass} md:col-span-2`}>{errors.locationDirectory}</p> : null}
-          <div>
-            <label htmlFor="canonical-other-amenity" className={labelClass}>Other amenity <span className="normal-case tracking-normal">(optional)</span></label>
-            <input id="canonical-other-amenity" value={otherAmenity} onChange={(event) => setOtherAmenity(event.target.value)} className={inputClass} />
-            {errors.otherAmenity && <p className={errorClass}>{errors.otherAmenity}</p>}
-          </div>
+          {projectUnit ? <div className="md:col-span-2 rounded-lg bg-surface-container-low p-4 text-sm"><p className="font-bold">Inherited project address</p><p className="mt-1 text-secondary">{projectAddressPreview || 'The selected project supplies the address.'}</p></div> : <>
           <div>
             <label className={labelClass}>Gated estate</label>
             <select aria-label="Gated estate" value={gatedEstate} onChange={(e) => { const next = e.target.value; setGatedEstate(next); if (next !== 'true') { setLocationSelection((current) => { const selected = { ...current }; delete selected.estate; return selected; }); setLocationLabels((current) => { const selected = { ...current }; delete selected.estate; return selected; }); setEstateName(''); } }} className={inputClass}>
@@ -966,39 +1415,60 @@ const PropertyForm = ({
             </select>
             {errors.gatedEstate && <p className={errorClass}>{errors.gatedEstate}</p>}
           </div>
+          <LocationCascadeFields
+            className="md:col-span-2"
+            includeEstate={gatedEstate === 'true'}
+            initialIds={{ state: locationSelection.state?.id || canonicalText(initialCanonical, 'state'), lga: locationSelection.lga?.id || canonicalText(initialCanonical, 'lga') }}
+            initialLabels={{ ...locationLabels, area: locationLabels.area || (/^[a-f\d]{24}$/i.test(canonicalText(initialCanonical, 'area')) ? '' : canonicalText(initialCanonical, 'area')), ...(gatedEstate === 'true' ? { estate: estateName } : {}) }}
+            onChange={(selection, labels) => {
+              setLocationSelection(selection);
+              setLocationLabels(labels);
+              setEstateName(labels.estate ?? '');
+              setErrors((current) => ({ ...current, locationDirectory: '' }));
+            }}
+          />
+          {errors.locationDirectory ? <p role="alert" className={`${errorClass} md:col-span-2`}>{errors.locationDirectory}</p> : null}
           {gatedEstate === 'true' ? <>
             <div>
-              <label className={labelClass}>Estate access street</label>
-              <input value={estateAccessStreet} onChange={(e) => setEstateAccessStreet(e.target.value)} className={inputClass} />
-              {errors.estateAccessStreet && <p className={errorClass}>{errors.estateAccessStreet}</p>}
+              <label htmlFor="property-estate-street" className={labelClass}>Estate access street<RequiredMark show={addressRequired && gatedEstate === "true"} /></label>
+              <input id="property-estate-street" aria-required={(addressRequired && gatedEstate === "true") || undefined} aria-invalid={Boolean(validationErrors.estateAccessStreet) || undefined} aria-describedby={validationErrors.estateAccessStreet ? 'estate-access-validation' : undefined} value={estateAccessStreet} onChange={(e) => setEstateAccessStreet(e.target.value)} className={inputClass} />
+              {validationErrors.estateAccessStreet && <span id="estate-access-validation" className="sr-only">{validationErrors.estateAccessStreet}</span>}
+              <FieldError id="estate-street-error" message={errors.estateAccessStreet} />
             </div>
             <div>
-              <label className={labelClass}>Estate internal street <span className="normal-case tracking-normal">(optional)</span></label>
-              <input value={estateInternalStreet} onChange={(e) => setEstateInternalStreet(e.target.value)} className={inputClass} />
+              <label htmlFor="property-estate-internal" className={labelClass}>Estate internal street <span className="normal-case tracking-normal">(optional)</span></label>
+              <input id="property-estate-internal" aria-invalid={Boolean(validationErrors.estateInternalStreet) || undefined} aria-describedby={validationErrors.estateInternalStreet ? 'address-validation-estateInternalStreet' : undefined} value={estateInternalStreet} onChange={(e) => setEstateInternalStreet(e.target.value)} className={inputClass} />
+              <AddressFieldFeedback field="estateInternalStreet" message={validationErrors.estateInternalStreet} />
               {errors.estateInternalStreet && <p className={errorClass}>{errors.estateInternalStreet}</p>}
             </div>
             <div>
-              <label className={labelClass}>Estate house or unit number</label>
-              <input value={estateHouseUnitNumber} onChange={(e) => setEstateHouseUnitNumber(e.target.value)} className={inputClass} />
+              <label htmlFor="property-estate-unit" className={labelClass}>Estate house or unit number</label>
+              <input id="property-estate-unit" aria-invalid={Boolean(validationErrors.estateHouseUnitNumber) || undefined} aria-describedby={validationErrors.estateHouseUnitNumber ? 'address-validation-estateHouseUnitNumber' : undefined} value={estateHouseUnitNumber} onChange={(e) => setEstateHouseUnitNumber(e.target.value)} className={inputClass} />
+              <AddressFieldFeedback field="estateHouseUnitNumber" message={validationErrors.estateHouseUnitNumber} />
               {errors.estateHouseUnitNumber && <p className={errorClass}>{errors.estateHouseUnitNumber}</p>}
             </div>
           </> : gatedEstate === 'false' ? <>
             <div>
-              <label className={labelClass}>Street address</label>
-              <input value={streetAddress} onChange={(e) => setStreetAddress(e.target.value)} className={inputClass} />
-              {errors.streetAddress && <p className={errorClass}>{errors.streetAddress}</p>}
+              <label htmlFor="property-street" className={labelClass}>Street address<RequiredMark show={addressRequired && gatedEstate === "false"} /></label>
+              <input id="property-street" aria-required={(addressRequired && gatedEstate === "false") || undefined} aria-invalid={Boolean(validationErrors.streetAddress) || undefined} aria-describedby={validationErrors.streetAddress ? 'street-address-validation' : undefined} value={streetAddress} onChange={(e) => setStreetAddress(e.target.value)} className={inputClass} />
+              {validationErrors.streetAddress && <span id="street-address-validation" className="sr-only">{validationErrors.streetAddress}</span>}
+              <FieldError id="street-address-error" message={errors.streetAddress} />
             </div>
             <div>
-              <label className={labelClass}>House number</label>
-              <input value={houseNumber} onChange={(e) => setHouseNumber(e.target.value)} className={inputClass} />
+              <label htmlFor="property-house-number" className={labelClass}>House number</label>
+              <input id="property-house-number" aria-invalid={Boolean(validationErrors.houseNumber) || undefined} aria-describedby={validationErrors.houseNumber ? 'address-validation-houseNumber' : undefined} value={houseNumber} onChange={(e) => setHouseNumber(e.target.value)} className={inputClass} />
+              <AddressFieldFeedback field="houseNumber" message={validationErrors.houseNumber} />
               {errors.houseNumber && <p className={errorClass}>{errors.houseNumber}</p>}
             </div>
           </> : <p className="text-xs text-secondary md:col-span-2">Choose Yes or No to enter the corresponding address path.</p>}
-          <div>
-            <label className={labelClass}>Unit or flat number <span className="normal-case tracking-normal">(optional)</span></label>
-            <input value={unitOrFlatNumber} onChange={(e) => setUnitOrFlatNumber(e.target.value)} className={inputClass} />
+          {gatedEstate !== 'true' && <div>
+            <label htmlFor="property-unit-number" className={labelClass}>Unit or flat number <span className="normal-case tracking-normal">(optional)</span></label>
+            <input id="property-unit-number" aria-invalid={Boolean(validationErrors.unitOrFlatNumber) || undefined} aria-describedby={validationErrors.unitOrFlatNumber ? 'address-validation-unitOrFlatNumber' : undefined} value={unitOrFlatNumber} onChange={(e) => setUnitOrFlatNumber(e.target.value)} className={inputClass} />
+            <AddressFieldFeedback field="unitOrFlatNumber" message={validationErrors.unitOrFlatNumber} />
             {errors.unitOrFlatNumber && <p className={errorClass}>{errors.unitOrFlatNumber}</p>}
-          </div>
+          </div>}
+          {addressPreview && <div className="md:col-span-2 rounded-lg bg-surface-container-low p-4 text-sm"><p className="font-bold">Address preview</p><p className="mt-1 text-secondary">{addressPreview}</p></div>}
+          </>}
           <fieldset className="md:col-span-2">
             <legend className={labelClass}>Access road conditions <span className="normal-case tracking-normal">(select every applicable condition)</span></legend>
             <div className="grid gap-2 sm:grid-cols-2">
@@ -1008,9 +1478,9 @@ const PropertyForm = ({
             {!accessRoadConditions.length ? <p className="mt-1 text-xs text-secondary">No condition selected yet. The dictionary requires at least one for complete intake.</p> : null}
           </fieldset>
         </div>
-        {gatedEstate === 'true' && (!estateName.trim() || !estateAccessStreet.trim() || !estateHouseUnitNumber.trim()) ?
+        {!projectUnit && gatedEstate === 'true' && (!estateName.trim() || !estateAccessStreet.trim() || !estateHouseUnitNumber.trim()) ?
           <p className="text-xs text-amber-800">Add the full estate address before submitting this listing for review.</p> : null}
-        {gatedEstate === 'false' && (!streetAddress.trim() || !houseNumber.trim()) ?
+        {!projectUnit && gatedEstate === 'false' && (!streetAddress.trim() || !houseNumber.trim()) ?
           <p className="text-xs text-amber-800">Add the full street address before submitting this listing for review.</p> : null}
         <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
           {incompleteCanonicalIntake.length
@@ -1027,17 +1497,20 @@ const PropertyForm = ({
         </details> : null}
       </div>
 
-      <CanonicalFieldMutationsEditor
-        target="property"
-        title="Additional property details"
-        value={canonicalMutationDrafts}
-        onChange={setCanonicalMutationDrafts}
-        canonicalFields={initialCanonical}
-        effectiveFields={initialData?.effectiveCanonicalFields}
-        fieldSources={initialData?.canonicalFieldProvenance}
-        createMode={mode === 'create'}
-        exclude={['state', 'lga', 'area', 'headline', 'description', 'otherAmenity', 'listingKind', 'advertiserDisplay', 'propertyLiveVideo', 'gatedEstate', 'estateName', 'streetAddress', 'houseNumber', 'unitOrFlatNumber', 'estateAccessStreet', 'estateInternalStreet', 'estateHouseUnitNumber', 'accessRoadConditions', 'commercialFrontage', 'commercialFloorsOrUnits', 'loadingVehicleAccess', 'loadingVehicleAccessType', 'liftCount', 'fitOut', 'internalFloorArea', 'askingPrice', 'secondAskingPrice', 'priceOnApplication', 'currency', 'paymentOptions', 'category', 'propertyType', 'buildStage', 'amenities', ...(mode === 'create' ? ['projectPin'] : [])]}
-      />
+      </div>
+
+      <div hidden={wizard && step !== 2} className="space-y-6">
+      {!projectUnit && <PropertyListingDetails sections={detailSections} definitions={canonicalFieldDefinitions}
+        dictionary={dictionary} initial={initialCanonical} fallback={detailFallback} drafts={canonicalMutationDrafts}
+        setDrafts={setCanonicalMutationDrafts} errors={validationErrors} reviewRequired={reviewRequired} />}
+      {previousDetailDrafts.length > 0 && <section className="space-y-3 rounded-xl border p-4">
+        <h2 className="font-bold">Previously added details</h2>
+        <p className="text-sm text-secondary">These details were added in an earlier draft.</p>
+        {previousDetailDrafts.map((draft) => <div key={draft.field} className="flex items-center justify-between gap-3 text-sm">
+          <span>{canonicalFieldDefinitions.find((field) => field.key === draft.field)?.label ?? draft.field}</span>
+          <button type="button" className="font-bold text-primary" onClick={() => setCanonicalMutationDrafts((current) => current.filter((item) => item.field !== draft.field))}>Remove change</button>
+        </div>)}
+      </section>}
 
       {isCommercial ? <div className="bg-white rounded-2xl p-6 space-y-5 border border-outline-variant/10">
         <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>Commercial details</h2>
@@ -1049,71 +1522,11 @@ const PropertyForm = ({
           <div><label className={labelClass}>Lift count</label><input type="number" min={0} step={1} value={liftCount} onChange={(e) => setLiftCount(e.target.value)} className={inputClass} />{errors.liftCount && <p className={errorClass}>{errors.liftCount}</p>}</div>
           <div><label className={labelClass}>Fit-out</label><select value={fitOut} onChange={(e) => setFitOut(e.target.value)} className={inputClass} disabled={!dictionary || fitOutOptions.length === 0}><option value="">Unanswered</option>{fitOutOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>{errors.fitOut && <p className={errorClass}>{errors.fitOut}</p>}</div>
         </div>
+        {!projectUnit && <CanonicalFieldMutationsEditor target="property" title="Commercial use and power" include={commercialExtraFields}
+          value={canonicalMutationDrafts.filter((draft) => commercialExtraFields.includes(draft.field))}
+          onChange={(next) => setCanonicalMutationDrafts((current) => [...current.filter((draft) => !commercialExtraFields.includes(draft.field)), ...next])}
+          canonicalFields={initialCanonical} createMode={mode === 'create'} />}
       </div> : null}
-
-      <div className="bg-white rounded-2xl p-6 space-y-5 border border-outline-variant/10">
-        <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>
-          Project and listing mode
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div>
-            <label htmlFor="canonical-listing-kind" className={labelClass}>Listing kind</label>
-            <select id="canonical-listing-kind" value={listingKind} onChange={(event) => setListingKind(event.target.value)} className={inputClass}>
-              <option value="">Not specified</option>{listingKindOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-            {errors.listingKind && <p className={errorClass}>{errors.listingKind}</p>}
-          </div>
-          <div>
-            <label htmlFor="canonical-advertiser-display" className={labelClass}>Advertiser display preference</label>
-            <select id="canonical-advertiser-display" value={advertiserDisplay} onChange={(event) => setAdvertiserDisplay(event.target.value)} className={inputClass}>
-              <option value="">No preference supplied</option>{advertiserDisplayOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-            {errors.advertiserDisplay && <p className={errorClass}>{errors.advertiserDisplay}</p>}
-          </div>
-          <div>
-            <label htmlFor="canonical-live-video" className={labelClass}>Live video available</label>
-            <select id="canonical-live-video" value={propertyLiveVideo} onChange={(event) => setPropertyLiveVideo(event.target.value)} className={inputClass}>
-              <option value="">Not specified</option><option value="true">Yes</option><option value="false">No</option>
-            </select>
-            {errors.propertyLiveVideo && <p className={errorClass}>{errors.propertyLiveVideo}</p>}
-          </div>
-          <div>
-            <label htmlFor="property-listing-type" className={labelClass}>Listing type</label>
-            <select id="property-listing-type" value={listingType} onChange={(event) => { setListingType(event.target.value as ListingType | ''); setOffPlanTouched(true); }} className={inputClass}>
-              {mode === 'edit' ? <option value="">Unanswered</option> : null}
-              {LISTING_TYPE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="property-project" className={labelClass}>Project</label>
-            <select id="property-project" value={projectId} onChange={(event) => setProjectId(event.target.value)} className={inputClass} disabled={projectsLoading}>
-              <option value="">{projectsLoading ? 'Loading projects...' : 'Standalone property'}</option>
-              {projects.map((project) => (
-                <option key={project._id} value={project._id}>{project.name}</option>
-              ))}
-            </select>
-          </div>
-          {projectId ? (
-            <>
-              <div>
-                <label htmlFor="property-unit-type" className={labelClass}>Project unit type</label>
-                <select id="property-unit-type" value={canonicalUnitTypeId} onChange={(event) => setCanonicalUnitTypeId(event.target.value)} className={inputClass} disabled={mode === 'edit' || unitTypesLoading}>
-                  <option value="">{unitTypesLoading ? 'Loading unit types…' : 'Choose a unit type'}</option>
-                  {projectUnitTypes.map((unitType) => <option key={unitType.id} value={unitType.id}>{String(unitType.canonicalFields.unitTypeName ?? unitType.id)}</option>)}
-                </select>
-                {mode === 'create' && !projectUnitTypes.length && !unitTypesLoading ? <p className="mt-1 text-xs text-amber-800">Configure a unit type on the project before adding units.</p> : null}
-                {unitTypesError ? <div role="alert" className="mt-1 text-xs text-error">Could not load the documented project unit types: {unitTypesError}<button type="button" className="ml-2 font-bold underline" onClick={() => { const requestedProjectId = projectId; setUnitTypesLoading(true); setUnitTypesError(null); void projectService.listUnitTypes(requestedProjectId).then((response) => setProjectUnitTypes(response.unitTypes ?? [])).catch((raw: unknown) => setUnitTypesError(raw instanceof Error ? raw.message : 'Unable to load unit types.')).finally(() => setUnitTypesLoading(false)); }}>Retry</button></div> : null}
-                {errors.canonicalUnitTypeId ? <p className={errorClass}>{errors.canonicalUnitTypeId}</p> : null}
-              </div>
-              <div>
-                <label htmlFor="property-project-unit-number" className={labelClass}>Unit number</label>
-                <input id="property-project-unit-number" value={unitNumber} onChange={(event) => setUnitNumber(event.target.value)} placeholder="e.g. B12" className={inputClass} />
-                {errors.unitNumber ? <p className={errorClass}>{errors.unitNumber}</p> : null}
-              </div>
-            </>
-          ) : null}
-        </div>
-      </div>
 
       {listingType === 'off_plan' ? (
         <div onChange={() => setOffPlanTouched(true)} className="bg-white rounded-2xl p-6 space-y-5 border border-outline-variant/10">
@@ -1160,10 +1573,6 @@ const PropertyForm = ({
               {errors.minimumInitialDeposit ? <p className={errorClass}>{errors.minimumInitialDeposit}</p> : null}
             </div>
             <div>
-              <label className={labelClass}>Installment duration months</label>
-              <input type="number" min={0} value={installmentDurationMonths} onChange={(event) => setInstallmentDurationMonths(event.target.value)} className={inputClass} />
-            </div>
-            <div>
               <label className={labelClass}>Total units planned</label>
               <input type="number" min={0} value={totalUnitsPlanned} onChange={(event) => setTotalUnitsPlanned(event.target.value)} className={inputClass} />
             </div>
@@ -1176,6 +1585,10 @@ const PropertyForm = ({
               <input type="checkbox" checked={offPlanInstallmentAvailable} onChange={(event) => setOffPlanInstallmentAvailable(event.target.checked)} />
               Installment available
             </label>
+            <div>
+              <label className={labelClass}>Installment duration months</label>
+              <input type="number" min={0} value={installmentDurationMonths} onChange={(event) => setInstallmentDurationMonths(event.target.value)} className={inputClass} />
+            </div>
             <label className="flex items-center gap-2 rounded-lg bg-surface-container-low px-4 py-3 text-sm font-bold">
               <input type="checkbox" checked={floorPlanAvailable} onChange={(event) => setFloorPlanAvailable(event.target.checked)} />
               Floor plan available
@@ -1217,8 +1630,23 @@ const PropertyForm = ({
         </div>
       ) : null}
 
-      <StructuredFactsFields value={structuredFacts} onChange={(facts) => { setStructuredFacts(facts); setStructuredFactsTouched(true); }} errors={errors} sellerMode />
+      <StructuredFactsFields value={structuredFacts} onChange={(facts) => { setStructuredFacts(facts); setStructuredFactsTouched(true); }} errors={errors} sellerMode hideFloors={visibleDetailKeys.has('terraceFloors')} />
 
+      </div>
+
+      <div hidden={wizard && step !== 3} className="space-y-6">
+      {!projectUnit && !initialData?.project ? <fieldset className="rounded-2xl border border-outline-variant/10 bg-white p-6">
+        <legend className="px-1 text-base font-black text-on-surface">Transaction terms</legend>
+        <label htmlFor="property-transaction-fee-payer" className={labelClass}>Transaction fee payer<RequiredMark show={reviewRequired || mode === 'edit'} /></label>
+        <select id="property-transaction-fee-payer" className={inputClass} value={transactionFeePayer}
+          aria-required={reviewRequired || mode === 'edit' || undefined} {...validationProps('transactionFeePayer')}
+          onChange={event => { setTransactionFeePayer(isTransactionFeePayer(event.target.value) ? event.target.value : ''); setErrors(current => ({ ...current, transactionFeePayer: '' })); }}>
+          <option value="">Choose a payer</option>
+          {transactionFeePayers.map(payer => <option key={payer} value={payer}>{payer === 'buyer' ? 'Buyer' : payer === 'seller' ? 'Seller' : 'Split between buyer and seller'}</option>)}
+        </select>
+        <p className="mt-2 text-xs text-secondary">A split defaults to 50/50 unless the locked transaction terms specify another ratio.</p>
+        {validationErrors.transactionFeePayer ? <p className={errorClass}>{validationErrors.transactionFeePayer}</p> : null}
+      </fieldset> : <p className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">Transaction fee payer is inherited from the project or unit type. Edit the owning project or unit type to change it.</p>}
       <fieldset
         aria-describedby={errors.paymentTypes ? 'payment-types-error' : 'payment-types-help'}
         className="rounded-2xl border border-outline-variant/10 bg-white p-6"
@@ -1265,15 +1693,18 @@ const PropertyForm = ({
         {errors.paymentTypes ? <p id="payment-types-error" role="alert" className={errorClass}>{errors.paymentTypes}</p> : null}
       </fieldset>
 
-      <fieldset className="rounded-2xl border border-outline-variant/10 bg-white p-6" aria-describedby={errors.paymentOptions ? 'payment-options-error' : undefined}>
+      <fieldset id="property-payment-options" tabIndex={-1} className="rounded-2xl border border-outline-variant/10 bg-white p-6" aria-describedby={validationErrors.paymentOptions ? 'payment-options-error' : undefined}>
         <legend className="px-1 text-base font-black text-on-surface">Published payment options</legend>
         <p className="mt-1 text-xs text-secondary">Choose from the options shown. Available choices may depend on the property type.</p>
         {paymentOptions.includes('Mortgage Accepted') && !mortgageEnabled ? <label className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><input type="checkbox" checked onChange={() => { setPaymentOptionsTouched(true); setPaymentOptions((current) => current.filter((item) => item !== 'Mortgage Accepted')); }} /><span>Mortgage Accepted is no longer available. Clear this saved option before saving changes.</span></label> : null}
         {!paymentOptionValues.length ? <p role="status" className="mt-3 text-sm text-secondary">Payment options are unavailable right now. Please try again later.</p> : <div className="mt-3 grid gap-2 sm:grid-cols-2">{paymentOptionValues.filter((option) => option.value !== 'Mortgage Accepted' || mortgageEnabled).map((option) => <label key={option.value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentOptions.includes(option.value)} onChange={(event) => { setPaymentOptionsTouched(true); setPaymentOptions((current) => event.target.checked ? [...current, option.value] : current.filter((item) => item !== option.value)); }} />{option.label}</label>)}</div>}
         {!mortgageEnabled ? <p className="mt-2 text-xs text-secondary">Mortgage payments are not available yet.</p> : null}
-        {errors.paymentOptions ? <p id="payment-options-error" role="alert" className={errorClass}>{errors.paymentOptions}</p> : null}
+        {validationErrors.paymentOptions ? <p id="payment-options-error" className={errorClass}>{validationErrors.paymentOptions}</p> : null}
       </fieldset>
 
+      </div>
+
+      <div hidden={wizard && step !== 4} className="space-y-6">
       <div className="bg-white rounded-2xl p-6 space-y-4 border border-outline-variant/10">
         <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>
           Amenities
@@ -1285,149 +1716,84 @@ const PropertyForm = ({
         {amenityGroups.map((group) => <fieldset key={group.label} className="rounded-lg border border-outline-variant/20 p-3">
           <legend className="px-1 text-xs font-bold">{group.label}</legend>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{group.entries.map((amenity) => <label key={amenity.key ?? amenity.value} className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={amenities.includes(amenity.value)} onChange={(event) => setAmenities((current) => event.target.checked ? [...current, amenity.value] : current.filter((item) => item !== amenity.value))} />
+            <input type="checkbox" checked={amenities.some((item) => item === amenity.value || item === amenity.label)} onChange={(event) => setAmenities((current) => {
+              const remaining = current.filter((item) => item !== amenity.value && item !== amenity.label);
+              return event.target.checked ? [...remaining, amenity.value] : remaining;
+            })} />
             <span>{amenity.label}{amenity.priority ? <span className="ml-1 text-xs font-semibold text-secondary">Priority</span> : null}</span>
           </label>)}</div>
         </fieldset>)}
+        <div className="mt-4">
+          <div>
+            <label htmlFor="canonical-other-amenity" className={labelClass}>Other amenity <span className="normal-case tracking-normal">(optional)</span></label>
+            <input id="canonical-other-amenity" value={otherAmenity} onChange={(event) => setOtherAmenity(event.target.value)} className={inputClass} />
+            {errors.otherAmenity && <p className={errorClass}>{errors.otherAmenity}</p>}
+          </div>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl p-6 space-y-4 border border-outline-variant/10">
         <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>
           Media
         </h2>
-        <MediaUploader value={media} onChange={setMedia} error={errors.media} />
+        <MediaUploader value={media} onChange={changeMedia} error={errors.media}
+          section="Photos" savedMedia={mode === 'edit' ? initialData?.media : undefined}
+          itemErrors={mediaItemErrors} onBusyChange={setMediaUploadBusy} onPendingChange={setMediaUploadPending} disabled={saving} />
       </div>
 
-      {mode === 'create' ? (
-        <div className="bg-white rounded-2xl p-6 space-y-4 border border-outline-variant/10">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-            <h2 className="text-base font-black text-on-surface tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>
-              Private title documents
-            </h2>
-            <p className="mt-1 text-xs text-secondary">
-              Add different document types to the private vault. They never become public property media.
-            </p>
-            </div>
-            <button
-              type="button"
-              disabled
-              title="This upload option is not available right now. Contact support for help."
-              onClick={() => setTitleDocumentRows((current) => [...current, createTitleDocumentRow()])}
-              className="rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Add document
-            </button>
-          </div>
-          <p className="text-xs text-amber-800">Title document uploads are temporarily unavailable. You can continue saving the rest of your listing details.</p>
-          {titleDocumentRows.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-outline-variant/20 p-5 text-sm text-secondary">
-              Title documents are optional. You can add or resubmit them later from the property vault.
-            </p>
-          ) : null}
-          {titleDocumentRows.map((row, index) => (
-            <div key={row.key} className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
-              <div className="mb-4 flex items-center justify-between">
-                <p className="text-sm font-bold">Document {index + 1}</p>
-                <button
-                  type="button"
-                  onClick={() => setTitleDocumentRows((current) => current.filter((item) => item.key !== row.key))}
-                  className="text-xs font-bold text-error"
-                >
-                  Remove
-                </button>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2">
-                <div>
-                  <label className={labelClass}>Document type</label>
-                  <select
-                    value={row.documentType}
-                    onChange={(event) => {
-                      const documentType = event.target.value;
-                      setTitleDocumentRows((current) => current.map((item) =>
-                        item.key === row.key ? { ...item, documentType, title: documentTypeLabel(documentType) } : item,
-                      ));
-                    }}
-                    className={inputClass}
-                  >
-                    <option value="">Choose a title document type</option>
-                    {titleDocumentOptions.map((option) => <option key={option.key ?? option.value} value={option.value}>{option.label}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className={labelClass}>Document title</label>
-                  <input
-                    value={row.title}
-                    onChange={(event) => setTitleDocumentRows((current) => current.map((item) =>
-                      item.key === row.key ? { ...item, title: event.target.value } : item,
-                    ))}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Access</label>
-                  <select
-                    value={row.mode}
-                    onChange={(event) => setTitleDocumentRows((current) => current.map((item) =>
-                      item.key === row.key ? { ...item, mode: event.target.value as TitleDocumentPolicyMode } : item,
-                    ))}
-                    className={inputClass}
-                  >
-                    <option value="private">Private</option>
-                    <option value="paid_view_once">Paid — one view</option>
-                    <option value="paid_view_multiple">Paid — multiple views</option>
-                  </select>
-                  {row.mode !== 'private' ? <p className="mt-2 text-xs text-secondary">The current price to view this document is shown here.</p> : null}
-                </div>
-                <div>
-                  <label className={labelClass}>Restricted file</label>
-                  <input
-                    type="file"
-                    accept={TITLE_DOCUMENT_ACCEPT}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0] ?? null;
-                      const fileError = file && file.size > MAX_TITLE_DOCUMENT_BYTES ? 'Maximum file size is 50 MB.' : undefined;
-                      setTitleDocumentRows((current) => current.map((item) =>
-                        item.key === row.key
-                          ? { ...item, file: fileError ? null : file, assetId: undefined, expiresAt: undefined, status: fileError ? 'failed' : 'idle', progress: 0, error: fileError }
-                          : item,
-                      ));
-                    }}
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-              {row.status === 'uploading' ? <p className="mt-3 text-xs text-secondary">Staging securely… {row.progress}%</p> : null}
-              {row.status === 'staged' ? <p className="mt-3 text-xs font-semibold text-emerald-700">Securely staged until {new Date(row.expiresAt!).toLocaleString()}.</p> : null}
-              {row.error ? <p className="mt-3 text-xs text-error">{row.error} Select the file again or submit to retry.</p> : null}
-            </div>
-          ))}
-          {errors.titleDocuments ? <p className={errorClass}>{errors.titleDocuments}</p> : null}
-          <p className="text-xs text-secondary">Accepted: PDF, JPEG, PNG, and WebP, up to 50 MB. If a document is rejected, upload an updated copy. Earlier approved copies remain in your history.</p>
-        </div>
-      ) : null}
+      {mode === 'create' ? <>
+        <TitleDocumentStaging key={stagingRevision} onChange={updateTitleDocuments} onBusyChange={setTitleUploadBusy} />
+        {errors.titleDocuments ? <p role="alert" className={errorClass}>{errors.titleDocuments}</p> : null}
+      </> : null}
 
-      {allowSubmitForReview && !projectId ? (
+      </div>
+
+      {!wizard && allowSubmitForReview && !projectId && mode === 'edit' ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <button type="submit" value="save_draft" disabled={saving} className="w-full rounded-xl border border-outline-variant/30 bg-white py-4 text-sm font-bold text-primary hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-60">
-            {saving ? 'Saving…' : submitLabel}
-          </button>
-          <button type="submit" value="submit_for_review" disabled={saving} className="w-full rounded-xl py-4 text-sm font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60" style={{ background: 'linear-gradient(135deg, #000000 0%, #111c2d 100%)' }}>
-            {saving ? 'Submitting…' : mode === 'edit' ? 'Submit changes for review' : 'Submit for review'}
-          </button>
-          <p className="text-xs text-secondary sm:col-span-2">Drafts remain private. Submitting sends this listing for review. It will not appear publicly until it is approved.</p>
+          <button type="button" onClick={(e) => void handleSubmit(e, 'save_draft')} disabled={saving} className="rounded-xl border py-4 text-sm font-bold">{savingDraft ? 'Saving…' : submitLabel}</button>
+          <button type="button" onClick={(e) => void handleSubmit(e, 'submit_for_review')} disabled={saving} className="rounded-xl bg-primary py-4 text-sm font-bold text-on-primary">{submittingReview ? 'Submitting…' : 'Submit changes for review'}</button>
         </div>
-      ) : (
+      ) : !wizard && allowSubmitForReview && !projectId && !projectUnit ? (
+        <div className="space-y-3">
+          <button type="button" onClick={(e) => void handleSubmit(e, action)} disabled={saving} className="w-full rounded-xl py-4 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60" style={{ background: 'linear-gradient(135deg, #000000 0%, #111c2d 100%)' }}>
+            {savingDraft ? 'Saving…' : submittingReview ? 'Submitting…' : action === 'save_draft' ? submitLabel : mode === 'edit' ? 'Submit changes for review' : 'Submit for review'}
+          </button>
+          <p className="text-xs text-secondary">Drafts remain private. Submitted listings appear publicly only after approval.</p>
+        </div>
+      ) : !wizard ? (
         <button
-          type="submit"
-          value="save_draft"
+          type="button"
+          onClick={(e) => void handleSubmit(e, 'save_draft')}
           disabled={saving}
           className="w-full py-4 rounded-xl text-white font-bold text-sm tracking-tight hover:opacity-90 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed"
           style={{ background: 'linear-gradient(135deg, #000000 0%, #111c2d 100%)' }}
         >
-          {saving ? 'Saving...' : submitLabel}
+          {savingDraft ? 'Saving...' : submitLabel}
         </button>
-      )}
+      ) : null}
+      {wizard ? <>
+        <div hidden={step !== 5} className="rounded-2xl border border-outline-variant/20 bg-white p-6">
+          <h2 className="text-lg font-bold">Review your listing</h2>
+          <p className="mt-2 text-sm text-secondary">Check your details before submitting. You can return to any step to make changes.</p>
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt className="text-secondary">Title</dt><dd className="font-semibold">{title || 'Not entered'}</dd></div>
+            <div><dt className="text-secondary">Category</dt><dd className="font-semibold">{categoryOptions.find((option) => option.value === category)?.label || 'Not selected'}</dd></div>
+            <div><dt className="text-secondary">Property type</dt><dd className="font-semibold">{propertyTypeOptions.find((option) => option.value === propertyType)?.label || 'Not selected'}</dd></div>
+            <div><dt className="text-secondary">Location</dt><dd className="font-semibold">{projectUnit ? projectAddressPreview || 'Inherited from project' : addressPreview || location || 'Not entered'}</dd></div>
+            <div><dt className="text-secondary">Asking price</dt><dd className="font-semibold">{priceOnApplication ? 'Price on application' : !price.trim() ? 'Not entered' : Number.isFinite(Number(price)) ? Number(price).toLocaleString('en-NG') : price}</dd></div>
+            <div><dt className="text-secondary">Media</dt><dd>{media.length} items</dd></div>
+            <div><dt className="text-secondary">Staged title documents</dt><dd>{titleDocuments.length}</dd></div>
+          </dl>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant/20 bg-white p-4">
+          <button type="button" disabled={step === 0 || saving} onClick={() => goToStep(step - 1)} className="rounded-lg border px-4 py-3 text-sm font-bold disabled:opacity-40">Back</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={saving || titleUploadBusy} onClick={(e) => void handleSubmit(e, 'save_draft')} className="rounded-lg border px-4 py-3 text-sm font-bold">{savingDraft ? 'Saving…' : projectUnit ? 'Save unit' : 'Save as draft'}</button>
+            {step < 5 ? <button type="button" disabled={saving} onClick={() => goToStep(step + 1)} className="rounded-lg bg-primary px-5 py-3 text-sm font-bold text-on-primary">Next</button>
+              : allowSubmitForReview && !projectUnit && !projectId ? <button type="button" disabled={saving || titleUploadBusy} onClick={(e) => void handleSubmit(e, 'submit_for_review')} className="rounded-lg bg-primary px-5 py-3 text-sm font-bold text-on-primary">{submittingReview ? 'Submitting…' : 'Submit for review'}</button> : null}
+          </div>
+        </div>
+      </> : null}
     </form>
   );
 };

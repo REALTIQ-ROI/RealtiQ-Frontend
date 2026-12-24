@@ -1,4 +1,6 @@
 import ProfileTrustBadge from '../../../components/trust/ProfileTrustBadge';
+import OutstandingTitleReviews from '../../../components/title/OutstandingTitleReviews';
+import PropertyDetailsSkeleton from '../../../components/property/PropertyDetailsSkeleton';
 ﻿import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import AdminLayout from '../../../components/layout/AdminLayout';
@@ -23,7 +25,7 @@ const AdminPropertyDetails = () => {
   const { adminAccess } = useAuth();
   const canManageFeaturedPlacement = hasAdminCapability(adminAccess, 'marketing.manage');
   const canReadTitleVerification = hasAdminCapability(adminAccess, 'title_verification.read');
-  const { properties, refreshProperties } = useProperties();
+  const { properties, refreshProperties, loading, error } = useProperties();
   const location = useLocation();
   const navigate = useNavigate();
   const { id } = useParams();
@@ -34,6 +36,14 @@ const AdminPropertyDetails = () => {
   const property = propertyId
     ? properties.find((p) => p._id === propertyId || propertyRouteReference(p) === propertyId) ?? null
     : properties[0];
+
+  if (loading) {
+    return <AdminLayout><div className="px-4 pb-12 pt-6 sm:px-8 lg:px-12"><PropertyDetailsSkeleton /></div></AdminLayout>;
+  }
+
+  if (error) {
+    return <AdminLayout><div role="alert" className="px-4 pt-24 text-secondary">{error} <button type="button" className="font-bold text-primary underline" onClick={() => void refreshProperties()}>Retry</button></div></AdminLayout>;
+  }
 
   if (!property) {
     return (
@@ -145,6 +155,7 @@ const AdminPropertyDetails = () => {
           </div>
         </div>
 
+        <div className="mb-6"><OutstandingTitleReviews property={property} /></div>
         {/* Bento Grid */}
         <div className={'mb-8'}><StructuredFactsPanel facts={property.structuredFacts} titleLink={canReadTitleVerification ? '/dashboard/admin/title-verifications' : undefined} /></div>
         <div className="grid grid-cols-12 gap-8">

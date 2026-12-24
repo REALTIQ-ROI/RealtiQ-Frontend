@@ -443,6 +443,7 @@ const Listings = () => {
             <div className="px-4 pt-3 sm:px-5"><CatalogueResultInsights diagnostics={diagnostics} onApplySuggestion={(patch) => handleApplyFilters(patch)} /></div>
             <div
               ref={resultsRef}
+              data-page-scroll
               className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5"
             >
               {error ? (

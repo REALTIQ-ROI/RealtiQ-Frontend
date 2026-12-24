@@ -9,7 +9,7 @@ import PropertyCard from '../../components/property/PropertyCard';
 import FxDisplayControl from '../../components/property/FxDisplayControl';
 import LocationMap from '../../components/property/map/LocationMap';
 import ErrorState from '../../components/ui/ErrorState';
-import LoadingState from '../../components/ui/LoadingState';
+import ProjectDetailsSkeleton from '../../components/project/ProjectDetailsSkeleton';
 import { useAsync } from '../../hooks/useAsync';
 import { projectService } from '../../services/projectService';
 import { formatCurrencyRangesForDisplay, formatDate } from '../../utils/projectFormatters';
@@ -18,8 +18,7 @@ import { fieldVocabularyLabel, vocabularyLabel } from '../../utils/propertyVocab
 import { useAuth } from '../../contexts/AuthContext';
 import { useFxDisplay } from '../../contexts/FxDisplayContext';
 
-const ProjectDetails = () => {
-  const { slug = '' } = useParams();
+const ProjectDetailsContent = ({ slug }: { slug: string }) => {
   const location = useLocation();
   const { activeProfile } = useAuth();
   const { displayCurrency, officialRate } = useFxDisplay();
@@ -57,7 +56,7 @@ const ProjectDetails = () => {
   return (
     <PublicLayout>
       <section className="mx-auto max-w-7xl px-4 py-8 sm:px-8">
-        {loading ? <LoadingState label="Loading project..." /> : null}
+        {loading ? <ProjectDetailsSkeleton /> : null}
         {error ? <ErrorState message={error} onRetry={() => void execute()} /> : null}
         {!loading && !error && project ? (
           <div className="space-y-10">
@@ -190,6 +189,11 @@ const ProjectDetails = () => {
       </section>
     </PublicLayout>
   );
+};
+
+const ProjectDetails = () => {
+  const { slug = '' } = useParams();
+  return <ProjectDetailsContent key={slug} slug={slug} />;
 };
 
 export default ProjectDetails;

@@ -6,7 +6,7 @@ import { titleDocumentService } from '../../services/titleDocumentService';
 import { toast } from 'sonner';
 import PublicTitleDocuments from './PublicTitleDocuments';
 
-vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true, activeProfile: { id: 'buyer-profile', kind: 'buyer' } }) }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'login', isAuthenticated: true, activeProfile: { id: 'buyer-profile', kind: 'buyer' } }) }));
 vi.mock('../../contexts/CartContext', () => ({
   useCart: () => ({ addItem: vi.fn(), refreshCart: vi.fn() }),
 }));
@@ -37,7 +37,7 @@ describe('PublicTitleDocuments', () => {
     );
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'Title-document metadata is not available for this listing.',
+      'Title document details are not available for this listing.',
     );
     expect(screen.getByText('Property details remain available')).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();

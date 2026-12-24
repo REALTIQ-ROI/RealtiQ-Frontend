@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import LandlordPortalLayout from '../../../components/layout/LandlordPortalLayout';
-import MediaPreview from '../../../components/property/MediaPreview';
+import PropertyGallery from '../../../components/property/PropertyGallery';
+import OwnerPropertyDetailsSkeleton from '../../../components/property/OwnerPropertyDetailsSkeleton';
 import TitleVerificationBadge from '../../../components/title/TitleVerificationBadge';
 import TitleDocumentManagement from '../../../components/title/TitleDocumentManagement';
 import ProtectedMediaSection from '../../../components/media/ProtectedMediaSection';
@@ -25,8 +26,7 @@ const formatRelativeDate = (date?: string) => {
   return `${Math.max(1, Math.round(hours / 24))}d ago`;
 };
 
-const LandlordPropertyDetails = () => {
-  const { id } = useParams<{ id: string }>();
+const LandlordPropertyDetailsContent = ({ id }: { id?: string }) => {
   const { activeProfile } = useAuth();
   const { data: ownerDetail, loading: propertyLoading, error: propertyError, execute: refreshProperty } = useAsync(
     () => id ? propertyService.getPropertyOwnerDetail(id) : Promise.reject(new Error('Missing property reference.')),
@@ -37,6 +37,7 @@ const LandlordPropertyDetails = () => {
   const { data: payments } = useAsync(() => paymentService.getPayments(), true);
 
   const property = ownerDetail?.property ?? null;
+  const detailsLoading = propertyLoading || Boolean(id && !ownerDetail && !propertyError);
   const propertyReference = property ? propertyRouteReference(property) : '';
 
   const relatedInquiries = (inquiries ?? []).filter((item) => {
@@ -48,7 +49,6 @@ const LandlordPropertyDetails = () => {
   });
 
   const relatedPayments = (payments ?? []).filter((item) => item.property?._id === property?._id);
-  const heroMedia = property?.media?.[0];
   const latestInquiry = [...relatedInquiries].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0] ?? null;
 
   return (
@@ -57,16 +57,19 @@ const LandlordPropertyDetails = () => {
       title="Property Details"
       topLeft={
         <div className="flex items-center gap-4">
-          <Link to="/dashboard/landlord/my-properties" className="text-slate-400 hover:text-slate-900 transition-colors">
+          {detailsLoading ? <button type="button" disabled aria-label="Back to my properties" className="text-slate-400 opacity-50"><span className="material-symbols-outlined">arrow_back</span></button> : <Link to="/dashboard/landlord/my-properties" className="text-slate-400 hover:text-slate-900 transition-colors">
             <span className="material-symbols-outlined">arrow_back</span>
-          </Link>
+          </Link>}
           <h2 className="text-lg font-bold tracking-tight text-slate-900">Property Details</h2>
         </div>
       }
     >
-      <div className="p-8 max-w-7xl mx-auto">
-        {propertyLoading ? <p role="status" className="mb-5 rounded-lg bg-surface-container-low p-4 text-sm text-secondary">Loading private property details…</p> : null}
-        {propertyError ? <p role="alert" className="mb-5 rounded-lg bg-error-container p-4 text-sm text-on-error-container">{propertyError}<button type="button" onClick={() => void refreshProperty()} className="ml-3 font-bold underline">Retry</button></p> : null}
+      <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+        {detailsLoading ? <OwnerPropertyDetailsSkeleton /> : propertyError ? (
+          <div role="alert" className="rounded-lg bg-error-container p-4 text-sm text-on-error-container">{propertyError}<button type="button" onClick={() => void refreshProperty()} className="ml-3 font-bold underline">Retry</button></div>
+        ) : !property ? (
+          <div className="rounded-lg bg-surface-container-low p-4 text-sm text-secondary">Select a property from <Link to="/dashboard/landlord/my-properties" className="font-bold text-primary underline">My Properties</Link> to view its details.</div>
+        ) : <>
         <div className="mb-12 flex flex-col md:flex-row justify-between items-end gap-6">
           <div>
             <div className="flex items-center gap-3 mb-2">
@@ -150,14 +153,10 @@ const LandlordPropertyDetails = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
           <div className="lg:col-span-8">
-            <div className="relative rounded-xl overflow-hidden aspect-[16/9] mb-8 bg-slate-100 group">
-              <MediaPreview media={heroMedia} alt={property?.title ?? 'Property'} className="w-full h-full object-cover" controls />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-8">
-                <span className="bg-white/20 backdrop-blur-md text-white border border-white/30 px-4 py-2 rounded-full text-xs font-bold uppercase tracking-widest">
-                  Manage Gallery ({property?.media?.length ?? 0} Photos)
-                </span>
-              </div>
-            </div>
+            <section aria-label="Property gallery" className="mb-8 space-y-3">
+              <h2 className="text-xl font-bold text-slate-900">Property gallery</h2>
+              <PropertyGallery property={property} autoPlay={false} showAllThumbnails />
+            </section>
 
             <div className="mb-12 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6">
               <div className="bg-surface-container-low p-6 rounded-xl">
@@ -265,10 +264,20 @@ const LandlordPropertyDetails = () => {
         {property ? <ConstructionUpdateManager property={property} /> : null}
         {property ? <VirtualTourManagement propertyId={propertyReference} summary={property.virtualTour} providerOverride={property.virtualTourProviderOverride} version={property.version} onUpdated={() => { void refreshProperty(); }} /> : null}
         {property ? <TitleDocumentManagement propertyId={propertyReference} sold={property.status === 'sold'} /> : null}
-        {property ? <ProtectedMediaSection resourceKind="property" resourceId={property._id} title={property.title ?? 'This property'} sellerMode property={property} onPropertyUpdated={() => { void refreshProperty(); }} /> : null}
+        {property ? (
+          <div className="mt-8 sm:mt-10">
+            <ProtectedMediaSection resourceKind="property" resourceId={property._id} title={property.title ?? 'This property'} sellerMode property={property} onPropertyUpdated={() => { void refreshProperty(); }} />
+          </div>
+        ) : null}
+        </>}
       </div>
     </LandlordPortalLayout>
   );
+};
+
+const LandlordPropertyDetails = () => {
+  const { id } = useParams<{ id: string }>();
+  return <LandlordPropertyDetailsContent key={id ?? ''} id={id} />;
 };
 
 export default LandlordPropertyDetails;

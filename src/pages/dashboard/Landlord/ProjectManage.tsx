@@ -6,7 +6,7 @@ import PropertyCard from '../../../components/property/PropertyCard';
 import Button from '../../../components/ui/Button';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
 import ErrorState from '../../../components/ui/ErrorState';
-import LoadingState from '../../../components/ui/LoadingState';
+import ProjectDetailsSkeleton from '../../../components/project/ProjectDetailsSkeleton';
 import { useAsync } from '../../../hooks/useAsync';
 import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { projectService, type ProjectPublicationRequest, type UnitGridJob } from '../../../services/projectService';
@@ -54,7 +54,7 @@ const gridJobActionLabels: Record<string, string> = { availability: 'Change avai
 const gridJobStateLabel = (state: string): string => gridJobStateLabels[state] ?? 'Status unavailable';
 const gridJobActionLabel = (action: string): string => gridJobActionLabels[action] ?? 'Property updates';
 
-const ProjectManage = () => {
+const ProjectManageContent = ({ id }: { id: string }) => {
   const { activeProfile } = useAuth();
   const canAddProperty = activeProfile?.kind === 'developer';
   const [savingTourPreference, setSavingTourPreference] = useState(false);
@@ -81,7 +81,6 @@ const ProjectManage = () => {
   const [loadingMoreUnits, setLoadingMoreUnits] = useState(false);
   const [unitPageError, setUnitPageError] = useState<string | null>(null);
   const [unitPagesExhausted, setUnitPagesExhausted] = useState(false);
-  const { id = '' } = useParams();
   const location = useLocation();
   const currentProjectId = useRef(id);
   currentProjectId.current = id;
@@ -282,7 +281,7 @@ const ProjectManage = () => {
     <>
     <LandlordPortalLayout active="projects" title="Manage Project">
       <main className="p-8 lg:p-12">
-        {loading ? <LoadingState label="Loading project..." /> : null}
+        {loading ? <ProjectDetailsSkeleton /> : null}
         {error ? <ErrorState message={error} onRetry={() => void execute()} /> : null}
         {!loading && !error && project ? (
           <div className="space-y-8">
@@ -399,6 +398,11 @@ const ProjectManage = () => {
     <StepUpDialog challenge={publicationStepUp.challenge} busy={publicationStepUp.busy} error={publicationStepUp.error} onCancel={publicationStepUp.cancel} onSubmit={async (code) => finishPublication(code)} />
     </>
   );
+};
+
+const ProjectManage = () => {
+  const { id = '' } = useParams();
+  return <ProjectManageContent key={id} id={id} />;
 };
 
 export default ProjectManage;

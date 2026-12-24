@@ -4,6 +4,7 @@ import { configureMapbox, MAPBOX_STYLE } from '../../../lib/mapbox';
 import { loadGoogleMapsSdk, type GoogleMapInstance, type GoogleMapsApi } from '../../../lib/googleMaps';
 import { useMapConfig } from '../../../contexts/MapConfigContext';
 import Button from '../../ui/Button';
+import { portfolioMapBounds } from '../../../utils/portfolioMapBounds';
 
 interface Props {
   coordinates: { lat: number; lng: number };
@@ -26,6 +27,8 @@ const LocationMap = ({ coordinates: { lat, lng }, title, className = '' }: Props
       setError('This location does not have a valid map position.');
       return undefined;
     }
+    const bounds = portfolioMapBounds([{ lat, lng }]);
+    if (!bounds) return undefined;
     const provider = mapConfigState.config.provider;
     if (!hasCredential(provider)) {
       setError('The map is unavailable right now. You can still use the listing details.');
@@ -34,7 +37,7 @@ const LocationMap = ({ coordinates: { lat, lng }, title, className = '' }: Props
     if (provider === 'mapbox') {
       try {
         if (!configureMapbox()) { setError('Mapbox is selected, but the map is unavailable right now.'); return undefined; }
-        const map = new mapboxgl.Map({ container, style: MAPBOX_STYLE, center: [lng, lat], zoom: 14 });
+        const map = new mapboxgl.Map({ container, style: MAPBOX_STYLE, center: [lng, lat], bounds: [[bounds.west, bounds.south], [bounds.east, bounds.north]], fitBoundsOptions: { padding: 24 } });
         dispose = () => map.remove();
         map.addControl(new mapboxgl.NavigationControl(), 'top-right');
         const marker = new mapboxgl.Marker({ color: '#173d32' }).setLngLat([lng, lat]).addTo(map);
@@ -61,6 +64,10 @@ const LocationMap = ({ coordinates: { lat, lng }, title, className = '' }: Props
         center: { lat, lng }, zoom: 14, mapTypeControl: false, streetViewControl: false,
         fullscreenControl: false, clickableIcons: false,
       });
+      const area = new googleMaps.LatLngBounds();
+      area.extend({ lat: bounds.south, lng: bounds.west });
+      area.extend({ lat: bounds.north, lng: bounds.east });
+      googleMap.fitBounds(area, 24);
       marker = new googleMaps.Marker({ map: googleMap, position: { lat, lng }, title });
       googleMap.addListener('tilesloaded', () => setError(null));
       resize = new ResizeObserver(() => { if (maps && googleMap) maps.event.trigger(googleMap, 'resize'); });

@@ -27,15 +27,29 @@ import type {
 } from '../types';
 import { normalizePropertyPaymentTypes } from '../utils/propertyPaymentTypes';
 import { canonicalCatalogueSearchParams } from '../utils/catalogueQuery';
+import { readProjectPin } from '../utils/projectPin';
 
 export interface TitleDocumentUploadMetadata {
   assetId: string;
-  title: string;
+  title?: string;
   documentType: TitleDocumentType;
   accessPolicy: {
-    enabled: boolean;
+    enabled?: boolean;
     mode: TitleDocumentPolicyMode;
   };
+}
+
+export interface ListingMediaReference {
+  assetId: string;
+  versionId: string;
+  isCover: boolean;
+  uploadSection?: string;
+  caption?: string;
+  altText?: string;
+  source?: string;
+  attribution?: string;
+  capturedAt?: string;
+  milestone?: string;
 }
 
 export interface CreatePropertyPayload {
@@ -68,12 +82,16 @@ export interface CreatePropertyPayload {
   offPlan?: OffPlan;
 }
 
+export type CreatePropertyRequest = Omit<CreatePropertyPayload, 'media'> & { media?: ListingMediaReference[] };
+
 export interface UpdatePropertyPayload extends Omit<Partial<CreatePropertyPayload>, 'publicationAction'> {
   publicationAction?: 'save_draft' | 'submit_for_review';
   status?: PropertyStatus;
   featured?: boolean;
   expectedVersion?: number;
 }
+
+export type UpdatePropertyRequest = Omit<UpdatePropertyPayload, 'media'> & { media?: ListingMediaReference[] };
 
 export interface ArchivePropertyRequest {
   expectedVersion?: number;
@@ -92,6 +110,7 @@ export interface PropertiesResponse {
 }
 
 export interface MediaUploadResponse {
+  profileId: string;
   media: MediaItem[];
   url?: string;
 }
@@ -100,6 +119,7 @@ export interface CreatePropertyResponse {
   property: Property;
   titleDocuments?: TitleDocumentRecord[];
   titleVerifications?: TitleVerification[];
+  titleDocumentSubmissionResults?: Array<{ documentId: string; state: 'submitted' | 'already_submitted' | 'submission_required' | 'content_validation_required' | string; verificationId?: string }>;
   riskDetected?: boolean;
   message?: string;
 }
@@ -295,13 +315,21 @@ export interface ConstructionUpdateRequest {
   title: string;
   description?: string;
   reason?: string;
-  media?: MediaItem[];
+  media?: Array<MediaItem | ListingMediaReference>;
 }
 
-const normalizeProperty = <T extends Property>(property: T): T => ({
-  ...property,
-  paymentTypes: normalizePropertyPaymentTypes(property.paymentTypes, property.price),
-}) as T;
+const normalizeProperty = <T extends Property>(property: T): T => {
+  const point = property.locationPoint;
+  const geoPin = point?.coordinates && (point.type === undefined || point.type === 'Point')
+    ? readProjectPin({ longitude: point.coordinates[0], latitude: point.coordinates[1] }) : null;
+  const canonicalPin = property.effectiveCanonicalFields ?? property.canonicalFields;
+  const pin = readProjectPin(property.coordinates) ?? geoPin ?? readProjectPin(canonicalPin?.projectPin);
+  return {
+    ...property,
+    ...(pin ? { coordinates: { lat: pin.latitude, lng: pin.longitude } } : {}),
+    paymentTypes: normalizePropertyPaymentTypes(property.paymentTypes, property.price),
+  } as T;
+};
 
 const normalizePropertiesResponse = (response: PropertiesResponse): PropertiesResponse => ({
   ...response,
@@ -376,7 +404,7 @@ export const propertyService = {
     return normalizeProperty(data.property);
   },
 
-  async createPropertyWithResponse(payload: CreatePropertyPayload, challengeId?: string): Promise<CreatePropertyResponse> {
+  async createPropertyWithResponse(payload: CreatePropertyRequest, challengeId?: string): Promise<CreatePropertyResponse> {
     const { data } = challengeId
       ? await api.post<CreatePropertyResponse>('/properties', payload, { headers: { 'X-Step-Up-Challenge': challengeId } })
       : await api.post<CreatePropertyResponse>('/properties', payload);
@@ -401,7 +429,7 @@ export const propertyService = {
     return normalizePropertiesResponse(ownerResponse as PropertiesResponse);
   },
 
-  async updateProperty(id: string, payload: UpdatePropertyPayload, challengeId?: string): Promise<Property> {
+  async updateProperty(id: string, payload: UpdatePropertyPayload | UpdatePropertyRequest, challengeId?: string): Promise<Property> {
     const { data } = challengeId
       ? await api.patch<Property>(`/properties/${encodeURIComponent(id)}`, payload, { headers: { 'X-Step-Up-Challenge': challengeId } })
       : await api.patch<Property>(`/properties/${encodeURIComponent(id)}`, payload);
@@ -536,12 +564,14 @@ export const propertyService = {
     return data;
   },
 
-  async uploadMedia(files: File[], onProgress?: (percent: number) => void): Promise<MediaUploadResponse> {
+  async uploadMedia(files: File[], onProgress?: (percent: number) => void, section?: string, profileId?: string): Promise<MediaUploadResponse> {
     const validationError = validatePublicMediaBatch(files);
     if (validationError) throw new Error(validationError);
     const formData = new FormData();
     files.forEach((file) => formData.append('files', file));
+    if (section) formData.append('section', section);
     const { data } = await api.post<MediaUploadResponse>('/media/upload', formData, {
+      ...(profileId ? { headers: { 'X-Profile-ID': profileId } } : {}),
       onUploadProgress: (event) => {
         if (event.total && onProgress) {
           onProgress(Math.round((event.loaded * 100) / event.total));
@@ -554,6 +584,13 @@ export const propertyService = {
     }
 
     throw new Error('Media upload did not return the documented safe media array.');
+  },
+
+  async removeUnusedMedia(assetId: string, profileId: string): Promise<{ asset: { assetId: string; state: 'cleanup_pending' | 'deleted' } }> {
+    const { data } = await api.delete(`/media/assets/${encodeURIComponent(assetId)}`, {
+      headers: { 'X-Profile-ID': profileId },
+    });
+    return data;
   },
 
   // Legacy shim kept so existing callers continue to compile while they are migrated.

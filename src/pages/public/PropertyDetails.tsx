@@ -12,6 +12,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import InquiryForm from '../../components/forms/InquiryForm';
 import PropertyGallery from '../../components/property/PropertyGallery';
+import PropertyDetailsSkeleton from '../../components/property/PropertyDetailsSkeleton';
 import PropertyMap from '../../components/property/map/PropertyMap';
 import LocationMap from '../../components/property/map/LocationMap';
 import PropertyMeta from '../../components/property/PropertyMeta';
@@ -100,8 +101,7 @@ const liveTourAvailabilityMessage = (state: string) => ({
   provider_unverified: 'Live video availability is being checked.',
 }[state] ?? 'Live video bookings are temporarily unavailable.');
 
-const PropertyDetails = () => {
-  const { id = '' } = useParams();
+const PropertyDetailsContent = ({ id }: { id: string }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const returnTo = typeof (location.state as { from?: unknown } | null)?.from === 'string' &&
@@ -117,7 +117,6 @@ const PropertyDetails = () => {
     data: property,
     loading,
     error,
-    execute,
   } = useAsync(() => propertyService.getPublicProperty(id), true);
   const areaValue = effectiveCanonicalValue(property, 'internalFloorArea');
   const areaLabel = formatCanonicalArea(areaValue);
@@ -143,7 +142,6 @@ const PropertyDetails = () => {
     () => installmentService.getInstallments(),
     isBuyerProfile,
   );
-  const hasMounted = useRef(false);
   const tourAvailabilityRequest = useRef(0);
   const [requestingTour, setRequestingTour] = useState(false);
   const [nearby, setNearby] = useState<NearbyPropertySummary[]>([]);
@@ -331,14 +329,6 @@ const PropertyDetails = () => {
       .finally(() => setConstructionUpdatesLoading(false));
   }, [property?.listingType, propertyReference]);
 
-  useEffect(() => {
-    if (hasMounted.current) {
-      void execute();
-    } else {
-      hasMounted.current = true;
-    }
-  }, [id, execute]);
-
   const owner = useMemo(
     () =>
       property?.owner ??
@@ -489,7 +479,7 @@ const PropertyDetails = () => {
   if (loading) {
     return (
       <PublicLayout>
-        <LoadingState label='Loading property details...' />
+        <PropertyDetailsSkeleton />
       </PublicLayout>
     );
   }
@@ -998,8 +988,7 @@ const PropertyDetails = () => {
                 Verified title documents
               </h2>
               <p className='mb-4 text-sm text-secondary'>
-                Safe metadata is shown here. Restricted files open only through
-                a short-lived protected viewer session.
+                View available title documents or request access from the property owner.
               </p>
               <PublicTitleDocuments
                 propertyId={propertyReference}
@@ -1462,6 +1451,11 @@ const PropertyDetails = () => {
       </section>
     </PublicLayout>
   );
+};
+
+const PropertyDetails = () => {
+  const { id = '' } = useParams();
+  return <PropertyDetailsContent key={id} id={id} />;
 };
 
 export default PropertyDetails;
