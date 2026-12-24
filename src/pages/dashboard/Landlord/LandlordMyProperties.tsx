@@ -40,7 +40,7 @@ const askingPriceLabel = (property: Property) => {
 
 const LandlordMyProperties = () => {
   const { user, token, activeProfile } = useAuth();
-  const canAddProperty = isVerifiedOwner(user);
+  const canAddProperty = isVerifiedOwner(user, activeProfile);
   const { deleteProperty } = useProperties();
   const archiveStepUp = useBoundStepUp<void>();
   const [page, setPage] = useState(1);

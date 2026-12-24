@@ -14,6 +14,7 @@ import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
 import { adminService } from '../../../services/adminService';
 import { propertyService } from '../../../services/propertyService';
 import { effectiveCanonicalValue, formatCanonicalArea } from '../../../utils/propertyVocabulary';
+import { featuredPropertyAction, handleFeaturedChangeFailure } from '../../../utils/featuredProperty';
 
 const formatNGN = (value: number) =>
   new Intl.NumberFormat('en-NG', {
@@ -25,7 +26,7 @@ const formatNGN = (value: number) =>
 const FeaturedListings = () => {
   const { adminAccess } = useAuth();
   const canReadAnalytics = hasAdminCapability(adminAccess, 'analytics.read');
-  const { properties, loading, error, refreshProperties } = useProperties();
+  const { properties, loading, error, refreshProperties, applyFeaturedProperty } = useProperties();
   const { data: stats, loading: statsLoading, error: statsError, execute: refreshStats } = useAsync(() => adminService.fetchAdminStats(), canReadAnalytics);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const stepUp = useBoundStepUp<Awaited<ReturnType<typeof propertyService.toggleFeatured>>>();
@@ -39,26 +40,24 @@ const FeaturedListings = () => {
     .map(({ property }) => property);
   const featured = candidates.filter((property) => property.featured);
 
-  const toggleFeatured = async (id: string, featuredState: boolean) => {
-    if (!hasAdminCapability(adminAccess, 'marketing.manage') || updatingId || stepUp.busy || stepUp.challenge) return;
+  const toggleFeatured = async (property: (typeof candidates)[number]) => {
+    const id = property._id;
+    if (!id || !hasAdminCapability(adminAccess, 'marketing.manage') || updatingId || stepUp.busy || stepUp.challenge) return;
     setUpdatingId(id);
-    const body = { featured: !featuredState };
-    const started = await stepUp.begin({
-      method: 'PATCH',
-      path: `/api/properties/${encodeURIComponent(id)}/featured`,
-      body,
-      label: `${body.featured ? 'Feature' : 'Unfeature'} this listing`,
-      execute: (challengeId, exactBody) => propertyService.toggleFeatured(id, exactBody.featured, challengeId),
-    });
+    const started = await stepUp.begin(featuredPropertyAction(property));
     if (!started) {
       setUpdatingId(null);
+      toast.error(stepUp.getError() || 'Could not start security confirmation.');
     }
   };
 
   const completeFeaturedChange = async (code: string): Promise<boolean> => {
     const result = await stepUp.complete(code);
-    if (!result.ok) return false;
-    await refreshProperties();
+    if (!result.ok) {
+      await handleFeaturedChangeFailure(result, refreshProperties, stepUp.cancel, () => setUpdatingId(null));
+      return false;
+    }
+    applyFeaturedProperty(result.value);
     toast.success(result.value.featured ? 'Listing marked as featured.' : 'Listing removed from featured.');
     setUpdatingId(null);
     return true;
@@ -162,9 +161,9 @@ const FeaturedListings = () => {
                           View
                         </Link>
                         <button
-                          disabled={Boolean(updatingId)}
+                          disabled={!property._id || Boolean(updatingId)}
                           aria-busy={updatingId === property._id || undefined}
-                          onClick={() => void toggleFeatured(property._id, Boolean(property.featured))}
+                          onClick={() => void toggleFeatured(property)}
                           className={`inline-flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                             property.featured
                               ? 'bg-surface-container-low text-secondary hover:bg-surface-container'

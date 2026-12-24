@@ -59,4 +59,13 @@ describe('FxDisplayControl', () => {
     render(<MemoryRouter><FxDisplayProvider><FxDisplayControl /></FxDisplayProvider></MemoryRouter>);
     expect(screen.getByText(/Currency conversion is unavailable/)).toHaveTextContent('Currency conversion is unavailable. Original listing prices are shown.');
   });
+
+  it('groups the property detail rate and its metadata with accessible controls', () => {
+    render(<MemoryRouter><FxDisplayProvider><FxDisplayControl variant="details" /></FxDisplayProvider></MemoryRouter>);
+    const controls = screen.getByRole('region', { name: 'Currency display settings' });
+    expect(controls).toContainElement(screen.getByLabelText('Display currency'));
+    expect(screen.getByRole('status')).toHaveTextContent('1 USD = ₦1,500.25');
+    expect(screen.getByRole('status')).toHaveTextContent('CBN NFEM');
+    expect(screen.getByRole('button', { name: 'Refresh rate' })).toBeEnabled();
+  });
 });

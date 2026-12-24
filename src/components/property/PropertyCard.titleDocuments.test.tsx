@@ -5,11 +5,12 @@ import { titleDocumentService } from '../../services/titleDocumentService';
 import type { Property } from '../../types';
 import PropertyCard from './PropertyCard';
 
+const auth = vi.hoisted(() => ({ isAuthenticated: true, activeProfile: { id: 'buyer-profile', kind: 'buyer' } as { id: string; kind: string } | null }));
 vi.mock('../../services/titleDocumentService', () => ({
-  titleDocumentService: { listPublic: vi.fn() },
+  titleDocumentService: { listPublic: vi.fn(), listVisitorDocuments: vi.fn() },
 }));
 vi.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({ isAuthenticated: true, activeProfile: { id: 'buyer-profile', kind: 'buyer' } }),
+  useAuth: () => auth,
 }));
 
 const property: Property = {
@@ -37,6 +38,8 @@ const property: Property = {
 describe('PropertyCard title-document summary', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.isAuthenticated = true;
+    auth.activeProfile = { id: 'buyer-profile', kind: 'buyer' };
   });
 
   it('renders the verified document count for mixed statuses', () => {
@@ -48,6 +51,39 @@ describe('PropertyCard title-document summary', () => {
 
     expect(screen.getByText('2 of 3 Title Documents Verified')).toBeInTheDocument();
     expect(screen.queryByText('Title Document Not Verified')).not.toBeInTheDocument();
+  });
+
+  it('shows an approved title summary as verified when references are unavailable', () => {
+    vi.mocked(titleDocumentService.listPublic).mockResolvedValue([]);
+    render(
+      <MemoryRouter>
+        <PropertyCard property={{ ...property, titleVerification: { status: 'approved' }, titleDocumentReferences: undefined }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Title Document Verified')).toBeInTheDocument();
+    expect(screen.queryByText('Title Document Not Verified')).not.toBeInTheDocument();
+  });
+
+  it('uses the listing title status when the summary is missing', () => {
+    vi.mocked(titleDocumentService.listPublic).mockResolvedValue([]);
+    render(
+      <MemoryRouter>
+        <PropertyCard property={{ ...property, titleVerification: undefined, titleDocumentStatus: 'published', titleDocumentReferences: undefined }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Title Document Verified')).toBeInTheDocument();
+  });
+
+  it('loads published document summaries for visitors when listing references are absent', async () => {
+    auth.isAuthenticated = false;
+    auth.activeProfile = null;
+    vi.mocked(titleDocumentService.listVisitorDocuments).mockResolvedValue([{
+      id: 'doc-1', documentType: 'registered_survey', title: 'Survey', verificationStatus: 'published',
+      verified: true, accessMode: 'on_request', price: null,
+    }]);
+    render(<MemoryRouter><PropertyCard property={{ ...property, titleDocumentReferences: undefined }} /></MemoryRouter>);
+    expect(await screen.findByText('Title Document Verified')).toBeInTheDocument();
+    expect(titleDocumentService.listVisitorDocuments).toHaveBeenCalledWith('RTQ-PROP-1');
   });
 
   it('loads safe document metadata when the property list omits document references', async () => {
@@ -87,7 +123,7 @@ describe('PropertyCard title-document summary', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText('2 of 3 Title Documents Verified')).toBeInTheDocument();
+    expect(await screen.findByText('2 of 2 Title Documents Verified')).toBeInTheDocument();
     expect(titleDocumentService.listPublic).toHaveBeenCalledWith('RTQ-PROP-1');
   });
 

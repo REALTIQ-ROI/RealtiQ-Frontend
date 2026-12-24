@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import useHasScrolled from '../../hooks/useHasScrolled';
 import usePreservedSidebarScroll from '../../hooks/usePreservedSidebarScroll';
 import BuyerKycNotice from '../verification/BuyerKycNotice';
+import { isApprovedVerificationStatus } from '../../utils/userVerification';
 import ProfileSwitcher from './ProfileSwitcher';
 
 interface BuyerPortalLayoutProps {
@@ -47,11 +48,16 @@ const BuyerPortalLayout = ({
   pageEyebrow = 'Buyer Portal',
   topbarRight,
 }: BuyerPortalLayoutProps) => {
-  const { activeProfile, user, logout } = useAuth();
+  const { activeProfile, user, logout, refreshProfiles } = useAuth();
   const { itemCount } = useCart();
   const hasScrolled = useHasScrolled(8);
   const sidebarRef = usePreservedSidebarScroll('buyer');
   const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!activeProfile?.id || typeof refreshProfiles !== 'function') return;
+    void refreshProfiles().catch(() => undefined);
+  }, [activeProfile?.id, refreshProfiles]);
 
   return (
     <div className="bg-surface text-on-background antialiased min-h-screen">
@@ -139,7 +145,11 @@ const BuyerPortalLayout = ({
             </div>
             {pageSubtitle ? <p className="text-on-surface-variant max-w-2xl mt-3 text-sm leading-relaxed">{pageSubtitle}</p> : null}
           </section>
-          {activeProfile?.kind === 'buyer' ? <BuyerKycNotice status={activeProfile.verification?.status ?? user?.kyc?.status} /> : null}
+          {activeProfile?.kind === 'buyer' ? <BuyerKycNotice status={
+            isApprovedVerificationStatus(user?.kyc?.status)
+              ? user?.kyc?.status
+              : activeProfile.verification?.status ?? user?.kyc?.status
+          } /> : null}
           {children}
         </div>
       </main>

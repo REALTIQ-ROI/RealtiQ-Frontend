@@ -8,30 +8,35 @@ import { externalAnchorLabel, titleStatusClasses, titleStatusLabel } from '../..
 
 interface TitleDocumentVerificationItem {
   verificationStatus?: TitleVerificationStatus | PropertyTitleVerificationStatus | 'not_submitted';
+  verified?: boolean;
 }
 
 interface TitleVerificationBadgeProps {
   summary?: PropertyTitleVerificationSummary | null;
   context?: 'public' | 'owner' | 'admin';
   documents?: TitleDocumentVerificationItem[];
+  fallbackStatus?: PropertyTitleVerificationStatus | 'not_uploaded' | 'not_submitted';
 }
 
 const TitleVerificationBadge = ({
   summary,
   context = 'public',
   documents,
+  fallbackStatus,
 }: TitleVerificationBadgeProps) => {
-  const status = summary?.status ?? 'not_submitted';
+  const status = summary?.status ?? (fallbackStatus === 'not_uploaded' ? 'not_submitted' : fallbackStatus);
   const documentCount = documents?.length ?? 0;
   const verifiedDocumentCount =
     documents?.filter((document) =>
       document.verificationStatus === 'approved' ||
-      document.verificationStatus === 'published',
+      document.verificationStatus === 'published' ||
+      (!document.verificationStatus && document.verified === true),
     ).length ?? 0;
-  const hasDocumentAggregate = documentCount > 0;
+  const hasDocumentAggregate = Boolean(documents?.some(document => document.verificationStatus || typeof document.verified === 'boolean'));
   const allDocumentsVerified =
     hasDocumentAggregate && verifiedDocumentCount === documentCount;
-  const displayStatus = context === 'public' && status !== 'published' ? 'not_submitted' : status;
+  const isVerified = status === 'approved' || status === 'published';
+  const displayStatus = context === 'public' && !isVerified ? 'not_submitted' : status;
   const label = hasDocumentAggregate
     ? verifiedDocumentCount === 0
       ? documentCount === 1
@@ -40,8 +45,8 @@ const TitleVerificationBadge = ({
       : documentCount === 1
         ? 'Title Document Verified'
         : `${verifiedDocumentCount} of ${documentCount} Title Documents Verified`
-    : context === 'public' && status !== 'published'
-      ? 'Title Document Not Verified'
+    : context === 'public'
+      ? isVerified ? 'Title Document Verified' : status ? 'Title Document Not Verified' : 'Title status unavailable'
       : summary?.badgeLabel || titleStatusLabel(status);
   const badgeStatus = hasDocumentAggregate && verifiedDocumentCount > 0
     ? allDocumentsVerified ? 'published' : 'approved'

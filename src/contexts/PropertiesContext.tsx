@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { propertyService, type ArchivePropertyRequest, type CreatePropertyRequest, type CreatePropertyResponse, type UpdatePropertyPayload, type UpdatePropertyRequest } from '../services/propertyService';
+import { propertyService, type ArchivePropertyRequest, type CreatePropertyRequest, type CreatePropertyResponse, type FeaturedPropertyResult, type UpdatePropertyPayload, type UpdatePropertyRequest } from '../services/propertyService';
 import type { Property } from '../types';
 import { isPublicPropertyVisible } from '../utils/projectPublication';
 import { useAuth } from './AuthContext';
@@ -10,6 +10,7 @@ interface PropertiesContextValue {
   loading: boolean;
   error: string | null;
   refreshProperties: (limitOverride?: number) => Promise<void>;
+  applyFeaturedProperty: (updated: FeaturedPropertyResult) => void;
   addProperty: (ownerId: string, payload: CreatePropertyRequest, challengeId?: string) => Promise<CreatePropertyResponse>;
   updateProperty: (propertyId: string, payload: UpdatePropertyPayload | UpdatePropertyRequest, challengeId?: string) => Promise<Property>;
   deleteProperty: (propertyId: string, body: ArchivePropertyRequest, challengeId: string) => Promise<void>;
@@ -186,6 +187,14 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
     return updated;
   };
 
+  const applyFeaturedProperty = (updated: FeaturedPropertyResult) => {
+    if (scopeRef.current.userId !== userId || scopeRef.current.profileId !== selectedProfileId ||
+      scopeRef.current.role !== role || scopeRef.current.token !== sessionToken) return;
+    setProperties((current) => current.map((property) =>
+      property._id === updated._id ? { ...property, ...updated } : property,
+    ));
+  };
+
   const deleteProperty = async (propertyId: string, body: ArchivePropertyRequest, challengeId: string): Promise<void> => {
     await propertyService.deleteProperty(propertyId, body, challengeId);
     await refreshProperties();
@@ -204,6 +213,7 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
       loading: visibleLoading,
       error: visibleError,
       refreshProperties,
+      applyFeaturedProperty,
       addProperty,
       updateProperty,
       deleteProperty,

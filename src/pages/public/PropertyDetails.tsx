@@ -712,6 +712,7 @@ const PropertyDetailsContent = ({ id }: { id: string }) => {
                 ) : null}
                 <TitleVerificationBadge
                   summary={titleSummary}
+                  fallbackStatus={property.titleDocumentStatus}
                   context='public'
                   documents={
                     publicTitleDocuments.length
@@ -1255,17 +1256,15 @@ const PropertyDetailsContent = ({ id }: { id: string }) => {
           </div>
 
           <div className='space-y-6'>
-            <Card className='p-8 h-fit space-y-4'>
-              <p className='text-xs text-secondary uppercase tracking-[0.2em] mb-2'>
-                List Price
-              </p>
-              <FxDisplayControl />
-              <p className='text-4xl font-extrabold tracking-tighter'>
-                <FxPriceDisplay amount={property.price} currency={currency} priceOnApplication={effectiveCanonicalValue(property, 'priceOnApplication') === true} />
-              </p>
-              <p className='text-xs text-secondary'>
-                {areaLabel}
-              </p>
+            <Card className='h-fit space-y-4 p-5 sm:p-6'>
+              <div className='space-y-2'>
+                <p className='text-xs font-bold uppercase tracking-[0.2em] text-secondary'>List Price</p>
+                <p className='break-words text-3xl font-extrabold tracking-tighter sm:text-4xl'>
+                  <FxPriceDisplay amount={property.price} currency={currency} priceOnApplication={effectiveCanonicalValue(property, 'priceOnApplication') === true} />
+                </p>
+                <p className='text-sm text-secondary'>{areaLabel}</p>
+              </div>
+              <FxDisplayControl variant='details' />
               {publicAvailabilityLabel ? <div className='text-sm'>
                 Status:{' '}
                 <span

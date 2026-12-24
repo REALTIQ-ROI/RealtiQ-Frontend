@@ -3,11 +3,13 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { titleDocumentService } from '../../services/titleDocumentService';
+import { titleVerificationService } from '../../services/titleVerificationService';
 import {
   propertyPublicReference,
   type Property,
   type PublicTitleDocument,
   type TitleDocumentReference,
+  type PropertyTitleVerificationSummary,
 } from '../../types';
 import TitleVerificationBadge from '../title/TitleVerificationBadge';
 import PaymentTypeBadges from './PaymentTypeBadges';
@@ -56,6 +58,12 @@ const PropertyCard = ({
     propertyReference: string;
     documents: PublicTitleDocument[];
   } | null>(null);
+  const [fetchedTitleSummary, setFetchedTitleSummary] = useState<{
+    propertyReference: string;
+    summary: PropertyTitleVerificationSummary;
+  } | null>(null);
+  const titleSummary = property.titleVerification ??
+    (fetchedTitleSummary?.propertyReference === routeReference ? fetchedTitleSummary.summary : undefined);
   const titleDocuments: PublicTitleDocument[] | TitleDocumentReference[] | undefined =
     property.titleDocumentReferences?.length
       ? property.titleDocumentReferences
@@ -64,18 +72,33 @@ const PropertyCard = ({
         : undefined;
 
   useEffect(() => {
+    if (!routeReference || property.titleVerification?.status || property.titleDocumentStatus || property.titleDocumentReferences?.length) return;
+    let active = true;
+    titleVerificationService.getPropertyTitleVerification(routeReference)
+      .then(({ titleVerification }) => {
+        if (active) setFetchedTitleSummary({ propertyReference: routeReference, summary: titleVerification });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [property.titleDocumentReferences?.length, property.titleDocumentStatus, property.titleVerification?.status, routeReference]);
+
+  useEffect(() => {
     if (property.titleDocumentReferences?.length || !routeReference) return;
-    if (!isAuthenticated || activeProfile?.kind !== 'buyer') {
-      setFetchedTitleDocuments(null);
-      return;
-    }
+    const status = property.titleVerification?.status ?? property.titleDocumentStatus;
+    if ((!isAuthenticated || activeProfile?.kind !== 'buyer') && (status === 'approved' || status === 'published')) return;
+    // The public details page also loads document summaries when the listing
+    // response omits them. Use the public route for visitors and other profiles.
+    const request = isAuthenticated && activeProfile?.kind === 'buyer'
+      ? titleDocumentService.listPublic(routeReference)
+      : titleDocumentService.listVisitorDocuments(routeReference);
 
     let active = true;
-    titleDocumentService
-      .listPublic(routeReference)
+    request
       .then((documents) => {
         if (active) {
-          setFetchedTitleDocuments({ propertyReference: routeReference, documents });
+          const visible = documents.filter(document => document.accessMode !== 'private' && document.verified !== false &&
+            (document.verificationStatus === 'approved' || document.verificationStatus === 'published'));
+          setFetchedTitleDocuments({ propertyReference: routeReference, documents: visible });
         }
       })
       .catch(() => undefined);
@@ -83,7 +106,7 @@ const PropertyCard = ({
     return () => {
       active = false;
     };
-  }, [activeProfile?.id, activeProfile?.kind, isAuthenticated, property.titleDocumentReferences, routeReference]);
+  }, [activeProfile?.id, activeProfile?.kind, isAuthenticated, property.titleDocumentReferences, property.titleDocumentStatus, property.titleVerification?.status, routeReference]);
 
   return (
     <article className={`group bg-surface-container-lowest rounded-xl overflow-hidden border border-outline-variant/10 hover:shadow-lg transition-shadow duration-300 ${discovery ? 'discovery-property-card' : ''}`}>
@@ -180,7 +203,8 @@ const PropertyCard = ({
         <div className="flex flex-wrap gap-2">
           {property.listingType === 'off_plan' ? <OffPlanBadges summary={property.offPlanSummary ?? property.offPlan} /> : null}
           <TitleVerificationBadge
-            summary={property.titleVerification}
+            summary={titleSummary}
+            fallbackStatus={property.titleDocumentStatus}
             context="public"
             documents={titleDocuments}
           />

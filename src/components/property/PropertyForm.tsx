@@ -1750,12 +1750,13 @@ const PropertyForm = ({
 
       {!wizard && allowSubmitForReview && !projectId && mode === 'edit' ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <button type="button" onClick={(e) => void handleSubmit(e, 'save_draft')} disabled={saving} className="rounded-xl border py-4 text-sm font-bold">{savingDraft ? 'Saving…' : submitLabel}</button>
-          <button type="button" onClick={(e) => void handleSubmit(e, 'submit_for_review')} disabled={saving} className="rounded-xl bg-primary py-4 text-sm font-bold text-on-primary">{submittingReview ? 'Submitting…' : 'Submit changes for review'}</button>
+          <button type="button" onClick={(e) => void handleSubmit(e, 'save_draft')} disabled={saving} aria-busy={savingDraft || undefined} className="inline-flex items-center justify-center gap-2 rounded-xl border py-4 text-sm font-bold">{savingDraft ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}{savingDraft ? 'Saving…' : submitLabel}</button>
+          <button type="button" onClick={(e) => void handleSubmit(e, 'submit_for_review')} disabled={saving} aria-busy={submittingReview || undefined} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary py-4 text-sm font-bold text-on-primary">{submittingReview ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}{submittingReview ? 'Submitting…' : 'Submit changes for review'}</button>
         </div>
       ) : !wizard && allowSubmitForReview && !projectId && !projectUnit ? (
         <div className="space-y-3">
-          <button type="button" onClick={(e) => void handleSubmit(e, action)} disabled={saving} className="w-full rounded-xl py-4 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60" style={{ background: 'linear-gradient(135deg, #000000 0%, #111c2d 100%)' }}>
+          <button type="button" onClick={(e) => void handleSubmit(e, action)} disabled={saving} aria-busy={saving || undefined} className="inline-flex w-full items-center justify-center gap-2 rounded-xl py-4 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60" style={{ background: 'linear-gradient(135deg, #000000 0%, #111c2d 100%)' }}>
+            {saving ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}
             {savingDraft ? 'Saving…' : submittingReview ? 'Submitting…' : action === 'save_draft' ? submitLabel : mode === 'edit' ? 'Submit changes for review' : 'Submit for review'}
           </button>
           <p className="text-xs text-secondary">Drafts remain private. Submitted listings appear publicly only after approval.</p>
@@ -1788,9 +1789,9 @@ const PropertyForm = ({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant/20 bg-white p-4">
           <button type="button" disabled={step === 0 || saving} onClick={() => goToStep(step - 1)} className="rounded-lg border px-4 py-3 text-sm font-bold disabled:opacity-40">Back</button>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={saving || titleUploadBusy} onClick={(e) => void handleSubmit(e, 'save_draft')} className="rounded-lg border px-4 py-3 text-sm font-bold">{savingDraft ? 'Saving…' : projectUnit ? 'Save unit' : 'Save as draft'}</button>
+            <button type="button" disabled={saving || titleUploadBusy} aria-busy={savingDraft || undefined} onClick={(e) => void handleSubmit(e, 'save_draft')} className="inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-3 text-sm font-bold">{savingDraft ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}{savingDraft ? 'Saving…' : projectUnit ? 'Save unit' : 'Save as draft'}</button>
             {step < 5 ? <button type="button" disabled={saving} onClick={() => goToStep(step + 1)} className="rounded-lg bg-primary px-5 py-3 text-sm font-bold text-on-primary">Next</button>
-              : allowSubmitForReview && !projectUnit && !projectId ? <button type="button" disabled={saving || titleUploadBusy} onClick={(e) => void handleSubmit(e, 'submit_for_review')} className="rounded-lg bg-primary px-5 py-3 text-sm font-bold text-on-primary">{submittingReview ? 'Submitting…' : 'Submit for review'}</button> : null}
+              : allowSubmitForReview && !projectUnit && !projectId ? <button type="button" disabled={saving || titleUploadBusy} aria-busy={submittingReview || undefined} onClick={(e) => void handleSubmit(e, 'submit_for_review')} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-3 text-sm font-bold text-on-primary">{submittingReview ? <span aria-hidden="true" className="material-symbols-outlined animate-spin text-base">progress_activity</span> : null}{submittingReview ? 'Submitting…' : 'Submit for review'}</button> : null}
           </div>
         </div>
       </> : null}

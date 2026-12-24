@@ -27,7 +27,7 @@ const formatRelativeDate = (date?: string) => {
 
 const LandlordDashboard = () => {
   const { user, activeProfile } = useAuth();
-  const canAddProperty = isVerifiedOwner(user);
+  const canAddProperty = isVerifiedOwner(user, activeProfile);
   const { properties } = useProperties();
   const { data: inquiries } = useAsync(() => inquiryService.getInquiries(), true);
   const { data: payments } = useAsync(() => paymentService.getPayments(), true);

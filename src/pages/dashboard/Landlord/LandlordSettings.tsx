@@ -11,6 +11,7 @@ import { useAsync } from '../../../hooks/useAsync';
 import SellerPayoutAccountSettings from '../../../components/escrow/SellerPayoutAccountSettings';
 import DataProtectionRequests from '../../../components/profile/DataProtectionRequests';
 import { verificationCaseService, type VerificationCase } from '../../../services/verificationCaseService';
+import { isVerifiedOwner } from '../../../utils/landlordPropertyAccess';
 
 type SettingsDialogName = 'security' | 'privacy' | 'payout';
 
@@ -48,7 +49,7 @@ const LandlordSettings = () => {
   const selectedProfileId = activeProfile?.id;
   const currentCases = caseResult && caseResult.profileId === selectedProfileId ? caseResult.cases : null;
   const verification = verificationCopy(
-    account?.ownerVerified === true,
+    isVerifiedOwner(account, activeProfile),
     currentCases?.[0] ?? null,
     Boolean(account?.kyc?.submittedAt && account.kyc.status === 'pending'),
     Boolean(selectedProfileId && (casesLoading || !currentCases) && !casesUnavailable),

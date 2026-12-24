@@ -12,6 +12,8 @@ import { propertyService } from '../../../services/propertyService';
 import type { Property } from '../../../types';
 import { propertyDisplayReference, propertyRouteReference } from '../../../types';
 import { labelize } from '../../../utils/projectFormatters';
+import { toast } from 'sonner';
+import { featuredPropertyAction, handleFeaturedChangeFailure } from '../../../utils/featuredProperty';
 
 type FilterType = 'all' | 'available' | 'sold';
 
@@ -58,7 +60,7 @@ const ownerDisplay = (property: Property) => {
 const ManageProperties = () => {
   const { adminAccess } = useAuth();
   const canManageMarketing = hasAdminCapability(adminAccess, 'marketing.manage');
-  const { properties, refreshProperties } = useProperties();
+  const { properties, refreshProperties, applyFeaturedProperty } = useProperties();
   const navigate = useNavigate();
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'price-desc' | 'price-asc'>('recent');
@@ -103,26 +105,24 @@ const ManageProperties = () => {
 
   const handleFeature = async (property: Property) => {
     if (!canManageMarketing) return;
-    const reference = propertyRouteReference(property);
-    if (!reference || updatingId || featuredStepUp.busy || featuredStepUp.challenge) return;
-    setUpdatingId(reference);
-    const body = { featured: !property.featured };
-    const started = await featuredStepUp.begin({
-      method: 'PATCH',
-      path: `/api/properties/${encodeURIComponent(reference)}/featured`,
-      body,
-      label: `${body.featured ? 'Feature' : 'Unfeature'} ${property.title}`,
-      execute: (challengeId, exactBody) => propertyService.toggleFeatured(reference, exactBody.featured, challengeId),
-    });
+    const id = property._id;
+    if (!id || updatingId || featuredStepUp.busy || featuredStepUp.challenge) return;
+    setUpdatingId(id);
+    const started = await featuredStepUp.begin(featuredPropertyAction(property));
     if (!started) {
       setUpdatingId(null);
+      toast.error(featuredStepUp.getError() || 'Could not start security confirmation.');
     }
   };
 
   const completeFeatureChange = async (code: string): Promise<boolean> => {
     const result = await featuredStepUp.complete(code);
-    if (!result.ok) return false;
-    await refreshProperties();
+    if (!result.ok) {
+      await handleFeaturedChangeFailure(result, refreshProperties, featuredStepUp.cancel, () => setUpdatingId(null));
+      return false;
+    }
+    applyFeaturedProperty(result.value);
+    toast.success(result.value.featured ? 'Listing marked as featured.' : 'Listing removed from featured.');
     setUpdatingId(null);
     return true;
   };
@@ -231,10 +231,10 @@ const ManageProperties = () => {
                 type="button"
                 className="inline-flex items-center gap-1 rounded-lg bg-surface-container-low px-3 py-2 text-xs font-bold text-primary disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={() => void handleFeature(property)}
-                disabled={!propertyRouteReference(property) || Boolean(updatingId)}
-                aria-busy={updatingId === propertyRouteReference(property) || undefined}
+                disabled={!property._id || Boolean(updatingId)}
+                aria-busy={updatingId === property._id || undefined}
               >
-                {updatingId === propertyRouteReference(property) ? (
+                {updatingId === property._id ? (
                   <>
                     <span className="material-symbols-outlined animate-spin text-sm" aria-hidden="true">progress_activity</span>
                     Updating...
@@ -326,15 +326,15 @@ const ManageProperties = () => {
                                 : 'text-secondary hover:text-primary hover:bg-slate-100'
                             }`}
                             title={property.featured ? 'Unfeature' : 'Feature Listing'}
-                            disabled={!propertyReference || Boolean(updatingId)}
-                            aria-busy={updatingId === propertyReference || undefined}
+                            disabled={!property._id || Boolean(updatingId)}
+                            aria-busy={updatingId === property._id || undefined}
                             onClick={() => void handleFeature(property)}
                           >
                             <span
-                              className={`material-symbols-outlined text-lg ${updatingId === propertyReference ? 'animate-spin' : ''}`}
+                              className={`material-symbols-outlined text-lg ${updatingId === property._id ? 'animate-spin' : ''}`}
                               style={property.featured ? { fontVariationSettings: "'FILL' 1" } : undefined}
                             >
-                              {updatingId === propertyReference ? 'progress_activity' : 'star'}
+                              {updatingId === property._id ? 'progress_activity' : 'star'}
                             </span>
                           </button>
                         </div>

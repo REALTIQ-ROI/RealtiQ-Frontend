@@ -21,10 +21,11 @@ const AddProperty = () => {
   const requestedProjectId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('projectId') : null;
   const isProjectUnit = Boolean(requestedProjectId);
   const localDraftScope = user && activeProfile ? [user._id, activeProfile.id, 'create', requestedProjectId ?? 'listing'].join(':') : undefined;
-  const canAddProperty = isProjectUnit ? activeProfile?.kind === 'developer' : isVerifiedOwner(user);
+  const canAddProperty = isProjectUnit ? activeProfile?.kind === 'developer' : isVerifiedOwner(user, activeProfile);
   const { addProperty, refreshProperties } = useProperties();
   const [creationUncertain, setCreationUncertain] = useState(false);
   const [submissionError, setSubmissionError] = useState<ApiRequestError | null>(null);
+  const [stepUpPhase, setStepUpPhase] = useState<'requesting' | 'starting' | 'checking' | null>(null);
   const [mediaIssues, setMediaIssues] = useState<{ scope?: string; issues: Array<{ field: string; code?: string }> }>();
   const navigate = useNavigate();
   const stepUp = useBoundStepUp<CreatePropertyResponse>();
@@ -86,11 +87,14 @@ const AddProperty = () => {
 
     try {
       const createPayload = toCreateRequest(payload);
+      setStepUpPhase(createPayload.publicationAction === 'save_draft' ? null : 'requesting');
       const response = await createSafely(user._id, createPayload);
+      setStepUpPhase(null);
       return response.property ? finishCreation(response, createPayload.publicationAction === 'save_draft') : undefined;
     } catch (raw) {
       if (raw instanceof ApiRequestError && raw.code === 'AUTH_STEP_UP_REQUIRED') {
-        await stepUp.begin({
+        setStepUpPhase('starting');
+        const started = await stepUp.begin({
           method: 'POST',
           path: '/api/properties',
           body: toCreateRequest(payload),
@@ -102,8 +106,10 @@ const AddProperty = () => {
             return created;
           },
         });
+        if (!started) setStepUpPhase(null);
         return undefined;
       }
+      setStepUpPhase(null);
       throw raw;
     }
   };
@@ -177,7 +183,25 @@ const AddProperty = () => {
         )}
       </div>
     </LandlordPortalLayout>
-    <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={stepUp.cancel} onSubmit={async (code) => (await stepUp.complete(code)).ok} />
+    <StepUpDialog
+      challenge={stepUp.challenge}
+      busy={stepUp.busy}
+      error={stepUp.error}
+      status={!stepUp.challenge && (stepUp.busy || stepUpPhase !== null)
+        ? stepUpPhase === 'checking'
+          ? { title: 'Confirming property submission', message: 'Your authenticator code is being checked. The listing will be submitted automatically if it is accepted.' }
+          : stepUpPhase === 'starting'
+            ? { title: 'Preparing security confirmation', message: 'We’re preparing the authenticator confirmation for this property submission.' }
+            : { title: 'Submitting property for review', message: 'Your listing submission request is still being processed.' }
+        : null}
+      onCancel={() => { setStepUpPhase(null); stepUp.cancel(); }}
+      onSubmit={async (code) => {
+        setStepUpPhase('checking');
+        const result = await stepUp.complete(code);
+        if (!result.ok) setStepUpPhase(null);
+        return result.ok;
+      }}
+    />
     </>
   );
 };

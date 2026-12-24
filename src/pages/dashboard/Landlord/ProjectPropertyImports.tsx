@@ -46,9 +46,9 @@ const sessionId = (session: ProjectImportSession | ProjectImportListItem) => 'im
 const ProjectPropertyImports = () => {
   const { id = '', importId = '' } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, activeProfile } = useAuth();
   const { dictionary, loading: dictionaryLoading, error: dictionaryError, refresh: refreshDictionary } = useCanonicalFieldDictionary();
-  const canAddProperty = isVerifiedOwner(user);
+  const canAddProperty = isVerifiedOwner(user, activeProfile);
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [schema, setSchema] = useState<ProjectImportSchema | null>(null);
   const [imports, setImports] = useState<ProjectImportListItem[]>([]);

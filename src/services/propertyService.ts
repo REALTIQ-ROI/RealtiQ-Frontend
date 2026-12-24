@@ -29,6 +29,8 @@ import { normalizePropertyPaymentTypes } from '../utils/propertyPaymentTypes';
 import { canonicalCatalogueSearchParams } from '../utils/catalogueQuery';
 import { readProjectPin } from '../utils/projectPin';
 
+export type FeaturedPropertyResult = Partial<Property> & { _id: string; featured: boolean };
+
 export interface TitleDocumentUploadMetadata {
   assetId: string;
   title?: string;
@@ -520,12 +522,15 @@ export const propertyService = {
     return { ...data, property: normalizeProperty(data.property) };
   },
 
-  async toggleFeatured(id: string, featured: boolean, challengeId: string): Promise<{ _id: string; featured: boolean }> {
+  async toggleFeatured(id: string, featured: boolean, challengeId: string): Promise<FeaturedPropertyResult> {
     if (!challengeId) throw new Error('A fresh authenticator challenge is required to change featured placement.');
-    const { data } = await api.patch<{ _id: string; featured: boolean }>(`/properties/${encodeURIComponent(id)}/featured`, {
+    if (!id || typeof featured !== 'boolean') throw new Error('A property ID and a boolean featured value are required.');
+    const { data } = await api.patch<FeaturedPropertyResult | { property: FeaturedPropertyResult }>(`/properties/${encodeURIComponent(id)}/featured`, {
       featured,
     }, { headers: { 'X-Step-Up-Challenge': challengeId } });
-    return data;
+    const property = 'property' in data ? data.property : data;
+    if (property?._id !== id || typeof property.featured !== 'boolean') throw new Error('The updated featured status could not be confirmed. Refresh the property list.');
+    return property;
   },
 
   async incrementView(id: string): Promise<PropertyViewResponse> {

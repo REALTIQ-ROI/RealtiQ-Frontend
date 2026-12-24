@@ -25,6 +25,7 @@ const EditPropertyWorkspace = () => {
   const { updateProperty } = useProperties();
   const [hasConflict, setHasConflict] = useState(false);
   const [submissionError, setSubmissionError] = useState<ApiRequestError | null>(null);
+  const [stepUpPhase, setStepUpPhase] = useState<'requesting' | 'starting' | 'checking' | null>(null);
   const stepUp = useBoundStepUp<Property>();
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
@@ -57,36 +58,45 @@ const EditPropertyWorkspace = () => {
         ...(mediaEdit ? { media: listingMediaReferences(mediaEdit.legacy),
           ...(mediaEdit.mutations.length ? { canonicalFieldMutations: mediaEdit.mutations } : {}) } : {}),
         ...(typeof property.version === 'number' ? { expectedVersion: property.version } : {}) };
+      setStepUpPhase(requestBody.publicationAction === 'submit_for_review' ? 'requesting' : null);
       const propertyId = propertyRouteReference(property);
+      const beginStepUp = async () => {
+        setStepUpPhase('starting');
+        const started = await stepUp.begin({
+          method: 'PATCH',
+          path: `/api/properties/${encodeURIComponent(propertyId)}`,
+          body: requestBody,
+          label: requestBody.publicationAction === 'submit_for_review' ? 'Submit these listing changes for review' : 'Save these property changes as a draft',
+          execute: async (challengeId, exactBody) => {
+            try {
+              const updated = await updateProperty(propertyId, exactBody, challengeId);
+              toast.success('Property updated successfully.');
+              navigate('/dashboard/landlord/my-properties');
+              return updated;
+            } catch (error) {
+              if (error instanceof ApiRequestError) setSubmissionError(error);
+              throw error;
+            }
+          },
+        });
+        if (!started) setStepUpPhase(null);
+      };
+
       try {
         const updated = await updateProperty(propertyId, requestBody);
+        setStepUpPhase(null);
         toast.success("Property updated successfully");
         navigate("/dashboard/landlord/my-properties");
         return updated;
       } catch (raw) {
         if (raw instanceof ApiRequestError && raw.code === 'AUTH_STEP_UP_REQUIRED') {
-          await stepUp.begin({
-            method: 'PATCH',
-            path: `/api/properties/${encodeURIComponent(propertyId)}`,
-            body: requestBody,
-            label: requestBody.publicationAction === 'submit_for_review' ? 'Submit these listing changes for review' : 'Save these property changes as a draft',
-            execute: async (challengeId, exactBody) => {
-              try {
-                const updated = await updateProperty(propertyId, exactBody, challengeId);
-                toast.success('Property updated successfully.');
-                navigate('/dashboard/landlord/my-properties');
-                return updated;
-              } catch (error) {
-                if (error instanceof ApiRequestError) setSubmissionError(error);
-                throw error;
-              }
-            },
-          });
+          await beginStepUp();
           return undefined;
         }
         throw raw;
       }
     } catch (raw) {
+      setStepUpPhase(null);
       if (raw instanceof ApiRequestError) setSubmissionError(raw);
       if (raw instanceof ApiRequestError && raw.status === 409 && raw.code !== 'LISTING_RESERVE_EXCEEDS_ASKING' && raw.code !== 'DECISION_POA_RESERVE_BOUND_REQUIRED') {
         setHasConflict(true);
@@ -151,7 +161,25 @@ const EditPropertyWorkspace = () => {
         ) : !error ? <NotificationMessage message="The owner listing could not be loaded." actionLabel="Retry" onAction={() => void execute()} /> : null}
       </div>
     </LandlordPortalLayout>
-    <StepUpDialog challenge={stepUp.challenge} busy={stepUp.busy} error={stepUp.error} onCancel={stepUp.cancel} onSubmit={async (code) => (await stepUp.complete(code)).ok} />
+    <StepUpDialog
+      challenge={stepUp.challenge}
+      busy={stepUp.busy}
+      error={stepUp.error}
+      status={!stepUp.challenge && (stepUp.busy || stepUpPhase !== null)
+        ? stepUpPhase === 'checking'
+          ? { title: 'Confirming listing changes', message: 'Your authenticator code is being checked. The listing update will continue automatically if it is accepted.' }
+          : stepUpPhase === 'starting'
+            ? { title: 'Preparing security confirmation', message: 'We’re preparing the authenticator confirmation for these listing changes.' }
+            : { title: 'Submitting listing changes', message: 'Your listing update request is still being processed.' }
+        : null}
+      onCancel={() => { setStepUpPhase(null); stepUp.cancel(); }}
+      onSubmit={async (code) => {
+        setStepUpPhase('checking');
+        const result = await stepUp.complete(code);
+        if (!result.ok) setStepUpPhase(null);
+        return result.ok;
+      }}
+    />
     </>
   );
 };

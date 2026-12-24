@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import useHasScrolled from '../../hooks/useHasScrolled';
@@ -65,12 +65,17 @@ const navItems: Array<{ key: LandlordNavKey; to: string; icon: string; label: st
 ];
 
 const LandlordPortalLayout = ({ active, title, topLeft, topRight, children }: LandlordPortalLayoutProps) => {
-  const { logout, user, activeProfile } = useAuth();
+  const { logout, user, activeProfile, refreshProfiles } = useAuth();
   const isDeveloperProfile = activeProfile?.kind === 'developer';
-  const canAddProperty = isVerifiedOwner(user);
+  const canAddProperty = isVerifiedOwner(user, activeProfile);
   const hasScrolled = useHasScrolled(8);
   const sidebarRef = usePreservedSidebarScroll('owner');
   const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!activeProfile?.id || typeof refreshProfiles !== 'function') return;
+    void refreshProfiles().catch(() => undefined);
+  }, [activeProfile?.id, refreshProfiles]);
 
   return (
     <div className="bg-surface text-on-surface min-h-screen">

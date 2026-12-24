@@ -54,6 +54,7 @@ vi.mock('../../components/layout/PublicLayout', () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('../../components/forms/InquiryForm', () => ({ default: () => null }));
+vi.mock('../../components/compare/CompareToggle', () => ({ default: () => null }));
 vi.mock('../../components/property/PropertyGallery', () => ({ default: () => null }));
 vi.mock('../../components/property/PropertyMeta', () => ({ default: () => null }));
 vi.mock('../../components/title/PublicTitleDocuments', () => ({ default: () => null }));

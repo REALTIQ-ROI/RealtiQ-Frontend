@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { isApprovedVerificationStatus } from '../../utils/userVerification';
 
 interface BuyerKycNoticeProps {
   status?: string | null;
@@ -6,7 +7,7 @@ interface BuyerKycNoticeProps {
 
 const BuyerKycNotice = ({ status }: BuyerKycNoticeProps) => {
   const normalizedStatus = status?.trim().toLowerCase() ?? '';
-  if (normalizedStatus === 'approved') return null;
+  if (isApprovedVerificationStatus(normalizedStatus)) return null;
 
   const submitted = ['submitted', 'under_review', 'pending'].includes(normalizedStatus);
   const rejected = normalizedStatus === 'rejected';

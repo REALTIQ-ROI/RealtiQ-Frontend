@@ -1,7 +1,7 @@
 import ProfileTrustBadge from '../../../components/trust/ProfileTrustBadge';
 import OutstandingTitleReviews from '../../../components/title/OutstandingTitleReviews';
 import PropertyDetailsSkeleton from '../../../components/property/PropertyDetailsSkeleton';
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import AdminLayout from '../../../components/layout/AdminLayout';
 import MediaPreview from '../../../components/property/MediaPreview';
@@ -18,6 +18,8 @@ import { normalizePropertyPaymentTypes } from '../../../utils/propertyPaymentTyp
 import { effectiveCanonicalValue, formatCanonicalArea } from '../../../utils/propertyVocabulary';
 import StepUpDialog from '../../../components/auth/StepUpDialog';
 import { useBoundStepUp } from '../../../hooks/useBoundStepUp';
+import { toast } from 'sonner';
+import { featuredPropertyAction, handleFeaturedChangeFailure } from '../../../utils/featuredProperty';
 
 // const sparkHeights = ['50%', '66%', '100%', '75%', '66%', '80%', '83%'];
 
@@ -25,7 +27,7 @@ const AdminPropertyDetails = () => {
   const { adminAccess } = useAuth();
   const canManageFeaturedPlacement = hasAdminCapability(adminAccess, 'marketing.manage');
   const canReadTitleVerification = hasAdminCapability(adminAccess, 'title_verification.read');
-  const { properties, refreshProperties, loading, error } = useProperties();
+  const { properties, refreshProperties, applyFeaturedProperty, loading, error } = useProperties();
   const location = useLocation();
   const navigate = useNavigate();
   const { id } = useParams();
@@ -66,25 +68,23 @@ const AdminPropertyDetails = () => {
     .join('') || 'NA';
 
   const toggleFeatured = async () => {
-    if (!canManageFeaturedPlacement || !propertyReference || updatingFeatured || featuredStepUp.busy || featuredStepUp.challenge) return;
+    if (!canManageFeaturedPlacement || !property._id || updatingFeatured || featuredStepUp.busy || featuredStepUp.challenge) return;
     setUpdatingFeatured(true);
-    const body = { featured: !property.featured };
-    const started = await featuredStepUp.begin({
-      method: 'PATCH',
-      path: `/api/properties/${encodeURIComponent(propertyReference)}/featured`,
-      body,
-      label: `${body.featured ? 'Feature' : 'Unfeature'} ${property.title}`,
-      execute: (challengeId, exactBody) => propertyService.toggleFeatured(propertyReference, exactBody.featured, challengeId),
-    });
+    const started = await featuredStepUp.begin(featuredPropertyAction(property));
     if (!started) {
       setUpdatingFeatured(false);
+      toast.error(featuredStepUp.getError() || 'Could not start security confirmation.');
     }
   };
 
   const completeFeaturedChange = async (code: string): Promise<boolean> => {
     const result = await featuredStepUp.complete(code);
-    if (!result.ok) return false;
-    await refreshProperties();
+    if (!result.ok) {
+      await handleFeaturedChangeFailure(result, refreshProperties, featuredStepUp.cancel, () => setUpdatingFeatured(false));
+      return false;
+    }
+    applyFeaturedProperty(result.value);
+    toast.success(result.value.featured ? 'Listing marked as featured.' : 'Listing removed from featured.');
     setUpdatingFeatured(false);
     return true;
   };
@@ -116,7 +116,7 @@ const AdminPropertyDetails = () => {
             {canManageFeaturedPlacement ? <div className="flex items-center bg-surface-container-low p-1 rounded-lg">
               <button
                 onClick={() => void toggleFeatured()}
-                disabled={!propertyReference || updatingFeatured}
+                disabled={!property._id || updatingFeatured}
                 aria-busy={updatingFeatured || undefined}
                 className="px-4 py-2 text-sm font-semibold rounded-md transition-all bg-white text-primary shadow-sm flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60"
               >
